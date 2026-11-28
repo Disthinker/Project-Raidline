@@ -2097,6 +2097,10 @@ DeployReceipt executeDeploy(
     };
     snapshot.spatialLayout = generateRaidMapLayout(
         *map, snapshot.seed, generationAnchors, map->proceduralOutdoor.roadNetworkV1, certifyRoads);
+    snapshot.outdoorSurfacesV1 = map->id == kFreightCrateMapId &&
+        !snapshot.spatialLayout.roadNetwork.empty() && !command.selfRecoveryRecordId &&
+        !command.outpostRestorationId && !command.baseSiteClearanceId &&
+        !command.basePerimeterSweepId && !command.specialistRescue;
     if (snapshot.rescue && snapshot.rescue->definitionId == kHospitalMedicalRescueId)
     {
         // Choose a reachable transfer point on the finished map without

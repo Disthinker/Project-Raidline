@@ -522,6 +522,7 @@ add_library(raidline_sdl_client STATIC
     src/base_fortification_build_ui.h
     src/app.cpp
     src/frontier_road_art.cpp
+    src/frontier_surface_art.cpp
     src/authored_player_sprite.h
     src/app_weapon_optics.cpp
     src/ui_weapon_optic_view.cpp

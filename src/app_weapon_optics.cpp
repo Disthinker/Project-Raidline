@@ -1,4 +1,5 @@
 #include "app.h"
+#include "ui_raid_world_viewport.h"
 
 #include <algorithm>
 #include <cmath>
@@ -49,7 +50,7 @@ void App::updateWeaponOpticPointerGate()
 }
 
 bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
-    bool inBase, Vec2 aim, Vec2 worldSize)
+    bool inBase, Vec2 aim)
 {
     if (!ensureIndoorObservationTargets())
         return false;
@@ -78,11 +79,10 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
     const auto &raid = gameSession_.world();
     const bool needsObservation = inBase || (raid.isAlphaRaidWorld() &&
         (raid.lightConeObservationEnabled() || !raid.inOutdoorRaidSpace()));
-    const SDL_Rect viewport{
-        -static_cast<int>(projection.camera.x),
-        -static_cast<int>(projection.camera.y),
-        static_cast<int>(std::ceil(std::max(worldSize.x, worldBounds.size.x))),
-        static_cast<int>(std::ceil(std::max(worldSize.y, worldBounds.size.y)))};
+    const SDL_Rect viewport = raidWorldDrawingViewport(
+        -static_cast<int>(projection.camera.x), -static_cast<int>(projection.camera.y),
+        static_cast<int>(std::ceil(worldBounds.size.x)),
+        static_cast<int>(std::ceil(worldBounds.size.y)));
     const int clipX = static_cast<int>(std::floor(visible.position.x));
     const int clipY = static_cast<int>(std::floor(visible.position.y));
     const SDL_Rect sceneClip{clipX, clipY,

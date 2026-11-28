@@ -35,6 +35,7 @@
 #include "raid_tactical_map_presentation.h"
 #include "texture.h"
 #include "frontier_road_art.h"
+#include "frontier_surface_art.h"
 #include "authored_weapon_layer.h"
 #include "authored_weapon_pose.h"
 #include "ui_text_renderer.h"
@@ -215,6 +216,7 @@ private:
     friend struct RunnerInfectedUiTestAccess;
     SDL_Window *window_{nullptr};
     SDL_Renderer *renderer_{nullptr};
+    Texture largeRaidScene_;
     Texture indoorInformationLayer_;
     Texture indoorShadowMask_;
     Texture raidSmokeTerrain_;
@@ -643,6 +645,7 @@ private:
     std::array<std::string, 8U> performanceOverlayLines_{};
 
     FrontierRoadArt frontierRoadArt_;
+    FrontierSurfaceArt frontierSurfaceArt_;
     Texture backgroundTexture_;
     Texture playerAtlas_;
     AuthoredWeaponLayer playerWeaponLayer_;
@@ -964,6 +967,7 @@ private:
         std::size_t animationFrame);
     void renderPlayerPreview(const SDL_FRect &bounds);
     void renderRaidScreen();
+    void renderRaidWorldForPresentation();
     void renderUnscopedRaidWorld();
     [[nodiscard]] bool ensureIndoorObservationTargets();
     [[nodiscard]] bool renderIndoorInformationLayer(const SDL_Rect &worldViewport);
@@ -1032,7 +1036,7 @@ private:
     [[nodiscard]] WeaponOpticMode visibleWeaponOptic() const noexcept;
     [[nodiscard]] const WeaponOpticViewProjection *visibleWeaponOpticView() const noexcept;
     [[nodiscard]] bool renderWeaponOpticWorld(const WeaponOpticViewProjection &,
-        bool inBase, Vec2 aim, Vec2 worldSize);
+        bool inBase, Vec2 aim);
     void renderRaidOpticScene(Rect visible, bool terrainOnly, bool drawAvatar);
     void clearUnavailableOpticView();
     void renderCombatFeedback();

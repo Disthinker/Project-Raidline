@@ -141,12 +141,20 @@ struct RaidLightConeVisibilityUiTestAccess
     {
         return a.renderIndoorInformationLayer(viewport);
     }
+    static bool loadGround(App &a)
+    {
+        const auto assets = std::filesystem::path(__FILE__).parent_path().parent_path() / "assets";
+        const auto root = assets.generic_string() + "/";
+        return a.frontierRoadArt_.load(a.renderer_, root) && a.frontierSurfaceArt_.load(a.renderer_, root);
+    }
+    static void scene(App &a) { a.renderRaidWorldForPresentation(); }
+    static void reticle(App &a) { a.renderAimCrosshair(); }
+    static bool mapOpen(App &a) { return a.tacticalMapOpen_; }
     static void paint(App &a) { a.renderRaidScreen(); }
     static bool paintOptic(App &a, const WeaponOpticViewProjection &view)
     {
         const auto &world = a.gameSession_.world();
-        return a.renderWeaponOpticWorld(view, false, world.weaponAimWorldPosition(),
-                                        world.raidSpaceWorldSize());
+        return a.renderWeaponOpticWorld(view, false, world.weaponAimWorldPosition());
     }
     static std::array<Vec2, 2> observationTargetScales(App &a)
     {
@@ -184,6 +192,9 @@ struct RaidLightConeVisibilityUiTestAccess
     static Vec2 camera(App &a) { return a.raidWorldCameraOffset(); }
     static void detach(App &a)
     {
+        a.frontierSurfaceArt_ = FrontierSurfaceArt{};
+        a.frontierRoadArt_ = FrontierRoadArt{};
+        a.largeRaidScene_.reset();
         a.indoorInformationLayer_.reset();
         a.indoorShadowMask_.reset();
         a.enemyMoveHorizontalTexture_.reset();
@@ -325,6 +336,7 @@ class RaidLightConeVisibilityUiTest : public testing::Test
 {
   protected:
     std::unique_ptr<App> app;
+    SDL_Window *diagnosticWindow{};
     SDL_Surface *surface{};
     SDL_Renderer *renderer{};
     AssetInstanceId box{};
@@ -380,6 +392,7 @@ class RaidLightConeVisibilityUiTest : public testing::Test
         SDL_DestroyRenderer(renderer);
         SDL_DestroySurface(surface);
         app.reset();
+        SDL_DestroyWindow(diagnosticWindow);
         SDL_Quit();
         removeUiSaveDirectory(path);
     }
@@ -1304,4 +1317,132 @@ TEST_F(RaidLightConeVisibilityUiTest, DoorCancelsLowOpticAndRestoresOrdinaryObse
         expectOrdinaryObservationTargetScales();
         A::pointerGate(*app, false, false);
     }
+}
+
+TEST_F(RaidLightConeVisibilityUiTest, LargeMapRoundTripKeepsAvatarAndReticleAlignedAcrossMapAndAds)
+{
+    resize(1920, 1080);
+    // Regular CI uses software; the same assertions also run against a real
+    // scaled D3D11 backbuffer for local Windows candidate verification.
+    if (std::getenv("RAIDLINE_VERIFY_D3D11_VIEWPORT"))
+    {
+        ASSERT_TRUE(SDL_InitSubSystem(SDL_INIT_VIDEO));
+        diagnosticWindow = SDL_CreateWindow("Viewport regression", 1920, 1080, SDL_WINDOW_HIDDEN);
+        ASSERT_NE(diagnosticWindow, nullptr);
+        A::detach(*app);
+        SDL_DestroyRenderer(renderer);
+        renderer = SDL_CreateRenderer(diagnosticWindow, "direct3d11");
+        ASSERT_NE(renderer, nullptr) << SDL_GetError();
+        ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer, 1280, 720,
+                                                     SDL_LOGICAL_PRESENTATION_LETTERBOX));
+        ASSERT_TRUE(A::attach(*app, renderer));
+        A::sprites(*app);
+    }
+    ASSERT_TRUE(A::loadGround(*app));
+    A::clearRecoveryWorld(*app, {1085, 1225});
+    auto &world = const_cast<GameplayWorld &>(session().world());
+    ASSERT_GE(world.raidSpaceWorldSize().x, 25000);
+    using Pixels = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+    const auto capture = [&] { return Pixels{SDL_RenderReadPixels(renderer, nullptr), SDL_DestroySurface}; };
+    Texture reference{SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888,
+        SDL_TEXTUREACCESS_TARGET, 1280, 720)};
+    ASSERT_TRUE(reference.valid());
+    auto inspect = [&](bool expectAvatar) {
+        ASSERT_TRUE(SDL_SetRenderTarget(renderer, reference.get()));
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        ASSERT_TRUE(SDL_RenderClear(renderer));
+        A::scene(*app);
+        ASSERT_EQ(SDL_GetRenderTarget(renderer), reference.get());
+        const auto native = capture();
+        ASSERT_TRUE(native);
+        ASSERT_TRUE(SDL_SetRenderTarget(renderer, nullptr));
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        ASSERT_TRUE(SDL_RenderClear(renderer));
+        A::scene(*app);
+        ASSERT_EQ(SDL_GetRenderTarget(renderer), nullptr);
+        const auto before = capture();
+        ASSERT_TRUE(before);
+        ASSERT_EQ(before->w, 1920);
+        // Scene, terrain and observation must agree with the logical-resolution
+        // reference all across the viewport, including away from the avatar.
+        int differences{};
+        for (int y = 12; y < 720; y += 30)
+            for (int x = 12; x < 1280; x += 30)
+            {
+                Uint8 r{},g{},b{},a{},nr{},ng{},nb{},na{};
+                ASSERT_TRUE(SDL_ReadSurfacePixel(before.get(), x*3/2, y*3/2, &r,&g,&b,&a));
+                ASSERT_TRUE(SDL_ReadSurfacePixel(native.get(), x, y, &nr,&ng,&nb,&na));
+                differences += std::abs(int(r)-nr)>2 || std::abs(int(g)-ng)>2 || std::abs(int(b)-nb)>2;
+            }
+        EXPECT_EQ(differences,0);
+        const auto project = [&](Vec2 p) {
+            const auto *view = A::opticView(*app);
+            return view ? view->worldToScreen(p) : raidWorldToScreen(p, A::camera(*app));
+        };
+        const auto player = project(opticTestPlayerCenter(world));
+        if (expectAvatar)
+        {
+            int green{};
+            for (int y = -18; y < 18; y += 2)
+                for (int x = -12; x < 12; x += 2)
+                {
+                    Uint8 r{},g{},b{},a{};
+                    ASSERT_TRUE(SDL_ReadSurfacePixel(before.get(), int(player.x*1.5F)+x,
+                        int(player.y*1.5F)+y, &r,&g,&b,&a));
+                    green += g > 150 && r < 80 && b > 80;
+                }
+            EXPECT_GT(green, 12) << "avatar must cover its projected position";
+        }
+        A::reticle(*app);
+        const auto after = capture();
+        ASSERT_TRUE(after);
+        const auto aim = project(world.weaponAccuracyProjection().center);
+        int changedLeft{}, changedRight{};
+        for (int dx = -120; dx <= 120; ++dx)
+        {
+            const int x = int(std::lround(aim.x)*1.5F)+dx;
+            const int y = int(std::lround(aim.y)*1.5F);
+            Uint8 r1{},g1{},b1{},a1{},r2{},g2{},b2{},a2{};
+            ASSERT_TRUE(SDL_ReadSurfacePixel(before.get(),x,y,&r1,&g1,&b1,&a1));
+            ASSERT_TRUE(SDL_ReadSurfacePixel(after.get(),x,y,&r2,&g2,&b2,&a2));
+            if (r1!=r2 || g1!=g2 || b1!=b2)
+            {
+                changedLeft += dx < -4;
+                changedRight += dx > 4;
+            }
+        }
+        EXPECT_GT(changedLeft, 3);
+        EXPECT_GT(changedRight, 3);
+    };
+    const Vec2 anchor{840,360};
+    for (float x : {860.0F, 4000.0F, 7200.0F, 24700.0F, 4000.0F, 860.0F})
+    {
+        SCOPED_TRACE(x);
+        position({x, 1400});
+        face(session(), raidScreenToWorld(anchor,A::camera(*app)));
+        inspect(true);
+    }
+    for (const auto mode : {WeaponOpticMode::Low, WeaponOpticMode::High})
+    {
+        A::pointerGate(*app,true,false);
+        prepareTestOptic(session(),mode,anchor);
+        auto input = opticTestInput(world, anchor);
+        for(int i=0;i<64;++i) world.update(input,1.0F/60);
+        ASSERT_NE(A::opticView(*app),nullptr);
+        inspect(mode==WeaponOpticMode::Low);
+        input.aimDownSights=false;
+        world.update(input,1.0F/60);
+        ASSERT_NE(A::opticView(*app),nullptr);
+        inspect(mode==WeaponOpticMode::Low);
+        for(int i=0;i<64;++i) world.update(input,1.0F/60);
+        A::pointerGate(*app,false,false);
+        inspect(true);
+    }
+    key(SDL_SCANCODE_M);
+    ASSERT_TRUE(A::mapOpen(*app));
+    A::paint(*app);
+    key(SDL_SCANCODE_M);
+    ASSERT_FALSE(A::mapOpen(*app));
+    face(session(), raidScreenToWorld(anchor,A::camera(*app)));
+    inspect(true);
 }

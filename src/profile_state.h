@@ -1426,6 +1426,7 @@ struct PendingRaidSnapshot
     RaidTravelSnapshot travel;
     std::optional<BaseWishExpeditionSnapshot> wishFocus;
     bool hospitalNightVisionLoot{};
+    bool outdoorSurfacesV1{};
     std::optional<std::string> freightKeyLootSlotId;
     std::optional<RaidSealedFreightCrateSnapshot> sealedFreightCrate;
     std::optional<AssetInstanceId> fuelExtractionLootAssetId;

@@ -18,6 +18,26 @@ pipeline:
   acceptance_report: art/reviews/batch_reports/phase1_week13_16_acceptance.md
 
 production_packages:
+  - id: frontier_outdoor_surfaces_v1
+    status: local_candidate_pending_gameplay_acceptance
+    scope: frontier_exchange_ordinary_new_deployments_only
+    publication_owner: art_controller
+    plan: RL-ART-PROC-OUTDOOR-SURFACES-v1
+    root: assets/maps/outdoor_surfaces/v1
+    catalog: assets/maps/outdoor_surfaces/v1/surfaces.json
+    catalog_sha256: a4358a6368b92453a2108e07afd2e2b64331458f60e3e658db7b694fc2c8e4cc
+    texture_count: 76
+    tile_size: [64, 64]
+    base_count: 16
+    grass_dirt_edge_and_corner_count: 32
+    short_shoulder_slice_count: 4
+    narrow_curb_count: 16
+    paving_green_edge_count: 4
+    paver_decal_count: 4
+    road_art_dependency: raid_road_generation_v1
+    visual_only: true
+    candidate_decals: [split_slab_v9.png]
+
   - id: raid_road_generation_v1
     status: local_candidate_pending_gameplay_acceptance
     scope: frontier_exchange_new_deployments_only

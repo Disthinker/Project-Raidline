@@ -2623,6 +2623,8 @@ Json profilePayload(const ProfileState &profile, std::uint32_t schemaVersion,
                 {"used_fallback", raid.spatialLayout.usedFallback}};
             if (schemaVersion >= 34)
             {
+                if (raid.outdoorSurfacesV1)
+                    payload["pending_raid"]["spatial_layout"]["outdoor_surface_art"] = 1;
                 if (!raid.spatialLayout.roadNetwork.empty())
                 {
                     Json segments = Json::array();
@@ -5056,6 +5058,9 @@ static SaveLoadResult deserializeParsedProfileEnvelope(
                 {
                     raid.spatialLayout.layoutVersion =
                         layout.at("layout_version").get<std::uint32_t>();
+                    const auto artVersion = layout.find("outdoor_surface_art");
+                    raid.outdoorSurfacesV1 = artVersion != layout.end() &&
+                        artVersion->is_number_integer() && *artVersion == 1;
                     if (layout.contains("road_network_v1"))
                     {
                         const auto &network = layout.at("road_network_v1");

@@ -1,5 +1,6 @@
 // Implementation of the App class
 #include "app.h"
+#include "ui_raid_world_viewport.h"
 #include "authored_player_sprite.h"
 #include "ui_raid_illumination.h"
 #include "ui_weapon_optic_view.h"
@@ -1600,6 +1601,7 @@ bool App::loadTextures()
         std::string{basePath} +
         "assets/";
 
+    frontierSurfaceArt_.load(renderer_, assetRoot); // Optional pack for new Frontier sorties.
     if (!frontierRoadArt_.load(renderer_, assetRoot))
         return false;
     const std::string backgroundPath =
@@ -8130,8 +8132,17 @@ void App::renderBackground(bool drawOutdoorDetails, bool terrainOnly,
             }
             const auto &layout = gameSession_.profile().pendingRaid->spatialLayout;
             if (!layout.roadNetwork.empty())
+            {
+                const auto &raid = *gameSession_.profile().pendingRaid;
+                const bool useSurfaces = raid.outdoorSurfacesV1 &&
+                    raid.mapDefinitionId.value() == "map.raid.frontier_exchange";
+                if (useSurfaces)
+                    frontierSurfaceArt_.draw(renderer_, layout, map->walkableBounds,
+                        {visible.position, visible.size}, map->proceduralOutdoor.columns,
+                        map->proceduralOutdoor.rows, raid.seed);
                 frontierRoadArt_.draw(renderer_, layout, map->walkableBounds,
-                                      {visible.position, visible.size});
+                    {visible.position, visible.size}, useSurfaces ? &frontierSurfaceArt_ : nullptr);
+            }
             else
                 for (const RaidOutdoorRoadCell &road : projection.roadCells)
                 {
@@ -10843,7 +10854,7 @@ void App::renderBaseWorld()
     const Vec2 screen{static_cast<float>(kWindowWidth), static_cast<float>(kWindowHeight)};
     if (const auto *optic = visibleWeaponOpticView())
     {
-        if (!renderWeaponOpticWorld(*optic, true, world.weaponAimWorldPosition(), world.worldSize()))
+        if (!renderWeaponOpticWorld(*optic, true, world.weaponAimWorldPosition()))
             clearUnavailableOpticView();
         renderBaseWorldInteractionHud();
         return;
@@ -14939,14 +14950,9 @@ void App::renderUnscopedRaidWorld()
 {
     const Vec2 cameraOffset = raidWorldCameraOffset();
     const Vec2 shakePixels = raidWorldScreenShakePixels();
-    const Vec2 activeWorldSize = gameSession_.world().raidSpaceWorldSize();
-    const SDL_Rect worldViewport{
+    const SDL_Rect worldViewport = raidWorldDrawingViewport(
         static_cast<int>(std::lround(shakePixels.x - cameraOffset.x)),
-        static_cast<int>(std::lround(shakePixels.y - cameraOffset.y)),
-        static_cast<int>(std::ceil(
-            std::max(activeWorldSize.x, static_cast<float>(kWindowWidth)))),
-        static_cast<int>(std::ceil(
-            std::max(activeWorldSize.y, static_cast<float>(kWindowHeight))))};
+        static_cast<int>(std::lround(shakePixels.y - cameraOffset.y)), kWindowWidth, kWindowHeight);
     const bool worldIsTranslated = worldViewport.x != 0 || worldViewport.y != 0;
     if (worldIsTranslated)
     {
@@ -15024,6 +15030,56 @@ void App::renderUnscopedRaidWorld()
     }
 }
 
+void App::renderRaidWorldForPresentation()
+{
+    const auto size = gameSession_.world().raidSpaceWorldSize();
+    int outputWidth{}, outputHeight{};
+    SDL_GetCurrentRenderOutputSize(renderer_, &outputWidth, &outputHeight);
+    const float scale = std::min(float(outputWidth) / kWindowWidth,
+                                 float(outputHeight) / kWindowHeight);
+    // On a scaled window even a visible-only translated viewport can begin
+    // outside D3D11's signed coordinate range at the far edge of the map.
+    // Composite only the world at its logical resolution in that case.
+    const bool needsLogicalTarget = !SDL_GetRenderTarget(renderer_) &&
+        std::max(size.x, size.y) * scale >= 32767.0F;
+    bool onLogicalTarget = false;
+    if (needsLogicalTarget)
+    {
+        if (!largeRaidScene_.valid())
+        {
+            largeRaidScene_ = Texture{SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA8888,
+                SDL_TEXTUREACCESS_TARGET, kWindowWidth, kWindowHeight)};
+            if (largeRaidScene_.valid())
+            {
+                SDL_SetTextureScaleMode(largeRaidScene_.get(), SDL_SCALEMODE_NEAREST);
+                SDL_SetTextureBlendMode(largeRaidScene_.get(), SDL_BLENDMODE_NONE);
+            }
+        }
+        onLogicalTarget = largeRaidScene_.valid() && SDL_SetRenderTarget(renderer_, largeRaidScene_.get());
+        if (onLogicalTarget)
+        {
+            SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+            SDL_RenderClear(renderer_);
+        }
+    }
+    if (const auto *optic = visibleWeaponOpticView())
+    {
+        const auto &world = gameSession_.world();
+        if (!renderWeaponOpticWorld(*optic, false,
+                                   world.weaponAimWorldPosition()))
+            clearUnavailableOpticView();
+    }
+    else
+    {
+        renderUnscopedRaidWorld();
+    }
+    if (onLogicalTarget)
+    {
+        SDL_SetRenderTarget(renderer_, nullptr);
+        SDL_RenderTexture(renderer_, largeRaidScene_.get(), nullptr, nullptr);
+    }
+}
+
 void App::renderRaidScreen()
 {
     bool wheelBackdrop=quickWheelOpen();
@@ -15033,17 +15089,7 @@ void App::renderRaidScreen()
         uiMessage_="QUICK WHEEL BACKDROP UNAVAILABLE";wheelBackdrop=false;
         SDL_LogError(SDL_LOG_CATEGORY_RENDER,"Quick wheel backdrop: %s",SDL_GetError());
     }
-    if (const auto *optic = visibleWeaponOpticView())
-    {
-        const auto &world = gameSession_.world();
-        if (!renderWeaponOpticWorld(*optic, false,
-                                   world.weaponAimWorldPosition(), world.raidSpaceWorldSize()))
-            clearUnavailableOpticView();
-    }
-    else
-    {
-        renderUnscopedRaidWorld();
-    }
+    renderRaidWorldForPresentation();
     if(wheelBackdrop) {
         if(!quickWheelBackdrop_.compose()) {
             if (gameSession_.tacticalDeviceWheelOpen()) gameSession_.cancelWeaponLightInput();
@@ -15168,6 +15214,7 @@ void App::shutdown()
 
     enemyMoveHorizontalTexture_.reset();
     quickWheelBackdrop_.reset();
+    largeRaidScene_.reset();
     indoorInformationLayer_.reset();
     indoorShadowMask_.reset();
     raidSmokeTerrain_.reset();
@@ -15176,6 +15223,7 @@ void App::shutdown()
     playerAtlas_.reset();
     scavengerMoveTexture_.reset();
     scavengerIdleTexture_.reset();
+    frontierSurfaceArt_ = FrontierSurfaceArt{};
     frontierRoadArt_ = FrontierRoadArt{};
     backgroundTexture_.reset();
     uiTextRenderer_.shutdown();

@@ -1,3 +1,7 @@
+# 边境交换站室外地表与大地图视口 · 联合复验通过
+
+桌面 **Project Raidline Debug** 的候选为 7310e51e57fc，Windows 本地全量 3598/3598 通过。用户已复验地表、地图左侧往返、开收镜及战术地图切换。[地表试玩](../acceptance/frontier-outdoor-surfaces-v1.md) · [视口修复](../exec-plans/active/raid-large-map-viewport-v1.md)
+
 # 边境交换站随机道路 v1 · 已通过人工验收
 
 桌面 **Project Raidline Debug** →「继续游戏」→ 正常出击「边境交换站」。程序指纹 0c48e042b1a6，Windows 全量 3596/3596 通过。[道路试玩说明](../acceptance/frontier-road-generation-v1.md)
