@@ -36,6 +36,7 @@
 #include "texture.h"
 #include "frontier_road_art.h"
 #include "frontier_surface_art.h"
+#include "raid_urban_wildlife_art.h"
 #include "authored_weapon_layer.h"
 #include "authored_weapon_pose.h"
 #include "ui_text_renderer.h"
@@ -44,6 +45,7 @@
 #include "ui_quick_wheel_backdrop.h"
 #include "ui_base_supply_presentation.h"
 #include "ui_weapon_components_presentation.h"
+#include "ui_gunsmith_art.h"
 #include "ui_base_medical_presentation.h"
 #include "ui_base_workshop_presentation.h"
 #include "ui_base_dormitory_presentation.h"
@@ -646,6 +648,9 @@ private:
 
     FrontierRoadArt frontierRoadArt_;
     FrontierSurfaceArt frontierSurfaceArt_;
+    RaidUrbanWildlifeArt urbanWildlifeArt_;
+    std::filesystem::path assetRoot_;
+    bool urbanWildlifeArtLoadAttempted_{};
     Texture backgroundTexture_;
     Texture playerAtlas_;
     AuthoredWeaponLayer playerWeaponLayer_;
@@ -663,6 +668,9 @@ private:
 
     std::array<Texture, itemCount()>
         inventoryItemTextures_{};
+    std::map<ItemDefinitionId, Texture> catalogWeaponIcons_;
+    std::map<ItemDefinitionId, Texture> catalogWorldIcons_;
+    const Texture *inventoryIconFor(const ItemDefinitionId &id) const;
 
     bool loadTextures();
     bool initialize(std::string_view testProfile);
@@ -875,6 +883,11 @@ private:
     void handleProfileContextMenuClick(MousePosition position, bool inRaid);
     AssetInstanceId componentWeapon_{};
     AssetInstanceId componentChoice_{};
+    UiGunsmithArt gunsmithArt_;
+    bool componentPickerOpen_{};
+    bool componentWeaponSelectorOpen_{};
+    std::optional<AssetInstanceId> componentHover_;
+    std::optional<WeaponComponentPlan> componentHoverPlan_;
     WeaponComponentSlot componentSlot_{WeaponComponentSlot::Barrel};
     std::size_t componentWeaponPage_{};
     std::size_t componentChoicePage_{};
@@ -889,7 +902,11 @@ private:
     UiLanguage componentRowsLanguage_{};
     std::optional<WeaponComponentPlan> componentPreview_;
     WeaponComponentCommand componentPreviewCommand_;
+    WeaponComponentCommand dragComponentCommand_{};
+    std::optional<WeaponComponentPlan> dragComponentPlan_;
+    std::string dragComponentProfile_;
     std::string componentPreviewProfile_;
+    [[nodiscard]] WeaponComponentCommand weaponComponentCommand(AssetInstanceId choice) const;
     const WeaponComponentPlan &weaponComponentPreview();
     void renderWeaponComponents();
     void clearWeaponComponentAction();
@@ -967,6 +984,7 @@ private:
         std::size_t animationFrame);
     void renderPlayerPreview(const SDL_FRect &bounds);
     void renderRaidScreen();
+    void renderRaidUrbanWildlife(const Rect &visible);
     void renderRaidWorldForPresentation();
     void renderUnscopedRaidWorld();
     [[nodiscard]] bool ensureIndoorObservationTargets();

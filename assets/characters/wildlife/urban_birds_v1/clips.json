@@ -1,0 +1,325 @@
+{
+  "schema_version": 1,
+  "package_id": "urban_birds_v1",
+  "source_facing": "right",
+  "anchor_coordinates": "zero_based_pixel_xy",
+  "mirror_anchor_rule": "width_minus_one_minus_x",
+  "species": {
+    "crow": {
+      "ground_canvas": [
+        32,
+        24
+      ],
+      "air_canvas": [
+        48,
+        36
+      ],
+      "ground_pivot": [
+        16,
+        21
+      ],
+      "air_pivot": [
+        24,
+        28
+      ],
+      "mirror_allowed": true,
+      "world_pixels_per_source_pixel": 1,
+      "clips": {
+        "peck": {
+          "canvas_space": "ground",
+          "loop": true,
+          "frames": [
+            {
+              "path": "crow/peck/01.png",
+              "duration_ms": 190
+            },
+            {
+              "path": "crow/peck/02.png",
+              "duration_ms": 100
+            },
+            {
+              "path": "crow/peck/03.png",
+              "duration_ms": 80
+            },
+            {
+              "path": "crow/peck/04.png",
+              "duration_ms": 130
+            }
+          ]
+        },
+        "alert": {
+          "canvas_space": "ground",
+          "loop": false,
+          "frames": [
+            {
+              "path": "crow/alert/01.png",
+              "duration_ms": 280
+            },
+            {
+              "path": "crow/alert/02.png",
+              "duration_ms": 105
+            },
+            {
+              "path": "crow/alert/03.png",
+              "duration_ms": 190
+            },
+            {
+              "path": "crow/alert/04.png",
+              "duration_ms": 55
+            },
+            {
+              "path": "crow/alert/03.png",
+              "duration_ms": 170
+            }
+          ]
+        },
+        "hop": {
+          "canvas_space": "ground",
+          "loop": false,
+          "frames": [
+            {
+              "path": "crow/hop/01.png",
+              "duration_ms": 100
+            },
+            {
+              "path": "crow/hop/02.png",
+              "duration_ms": 60
+            },
+            {
+              "path": "crow/hop/03.png",
+              "duration_ms": 70
+            },
+            {
+              "path": "crow/hop/04.png",
+              "duration_ms": 130
+            }
+          ]
+        },
+        "takeoff": {
+          "canvas_space": "air",
+          "loop": false,
+          "frames": [
+            {
+              "path": "crow/takeoff/01.png",
+              "duration_ms": 90
+            },
+            {
+              "path": "crow/takeoff/02.png",
+              "duration_ms": 70
+            },
+            {
+              "path": "crow/takeoff/03.png",
+              "duration_ms": 80
+            },
+            {
+              "path": "crow/takeoff/04.png",
+              "duration_ms": 100
+            }
+          ]
+        },
+        "flight": {
+          "canvas_space": "air",
+          "loop": true,
+          "frames": [
+            {
+              "path": "crow/flight/01.png",
+              "duration_ms": 85
+            },
+            {
+              "path": "crow/flight/02.png",
+              "duration_ms": 65
+            },
+            {
+              "path": "crow/flight/03.png",
+              "duration_ms": 80
+            },
+            {
+              "path": "crow/flight/04.png",
+              "duration_ms": 70
+            }
+          ]
+        },
+        "landing": {
+          "canvas_space": "air",
+          "loop": false,
+          "frames": [
+            {
+              "path": "crow/landing/01.png",
+              "duration_ms": 90
+            },
+            {
+              "path": "crow/landing/02.png",
+              "duration_ms": 75
+            },
+            {
+              "path": "crow/landing/03.png",
+              "duration_ms": 70
+            },
+            {
+              "path": "crow/landing/04.png",
+              "duration_ms": 170
+            }
+          ]
+        }
+      }
+    },
+    "sparrow": {
+      "ground_canvas": [
+        20,
+        18
+      ],
+      "air_canvas": [
+        32,
+        26
+      ],
+      "ground_pivot": [
+        11,
+        15
+      ],
+      "air_pivot": [
+        16,
+        17
+      ],
+      "mirror_allowed": true,
+      "world_pixels_per_source_pixel": 1,
+      "clips": {
+        "peck": {
+          "canvas_space": "ground",
+          "loop": true,
+          "frames": [
+            {
+              "path": "sparrow/peck/01.png",
+              "duration_ms": 160
+            },
+            {
+              "path": "sparrow/peck/02.png",
+              "duration_ms": 80
+            },
+            {
+              "path": "sparrow/peck/03.png",
+              "duration_ms": 60
+            },
+            {
+              "path": "sparrow/peck/04.png",
+              "duration_ms": 100
+            }
+          ]
+        },
+        "alert": {
+          "canvas_space": "ground",
+          "loop": false,
+          "frames": [
+            {
+              "path": "sparrow/alert/01.png",
+              "duration_ms": 200
+            },
+            {
+              "path": "sparrow/alert/02.png",
+              "duration_ms": 85
+            },
+            {
+              "path": "sparrow/alert/03.png",
+              "duration_ms": 170
+            },
+            {
+              "path": "sparrow/alert/04.png",
+              "duration_ms": 70
+            },
+            {
+              "path": "sparrow/alert/03.png",
+              "duration_ms": 180
+            }
+          ]
+        },
+        "hop": {
+          "canvas_space": "ground",
+          "loop": false,
+          "frames": [
+            {
+              "path": "sparrow/hop/01.png",
+              "duration_ms": 75
+            },
+            {
+              "path": "sparrow/hop/02.png",
+              "duration_ms": 45
+            },
+            {
+              "path": "sparrow/hop/03.png",
+              "duration_ms": 55
+            },
+            {
+              "path": "sparrow/hop/04.png",
+              "duration_ms": 110
+            }
+          ]
+        },
+        "takeoff": {
+          "canvas_space": "air",
+          "loop": false,
+          "frames": [
+            {
+              "path": "sparrow/takeoff/01.png",
+              "duration_ms": 65
+            },
+            {
+              "path": "sparrow/takeoff/02.png",
+              "duration_ms": 50
+            },
+            {
+              "path": "sparrow/takeoff/03.png",
+              "duration_ms": 60
+            },
+            {
+              "path": "sparrow/takeoff/04.png",
+              "duration_ms": 70
+            }
+          ]
+        },
+        "flight": {
+          "canvas_space": "air",
+          "loop": true,
+          "frames": [
+            {
+              "path": "sparrow/flight/01.png",
+              "duration_ms": 60
+            },
+            {
+              "path": "sparrow/flight/02.png",
+              "duration_ms": 45
+            },
+            {
+              "path": "sparrow/flight/03.png",
+              "duration_ms": 50
+            },
+            {
+              "path": "sparrow/flight/04.png",
+              "duration_ms": 45
+            }
+          ]
+        },
+        "landing": {
+          "canvas_space": "air",
+          "loop": false,
+          "frames": [
+            {
+              "path": "sparrow/landing/01.png",
+              "duration_ms": 65
+            },
+            {
+              "path": "sparrow/landing/02.png",
+              "duration_ms": 55
+            },
+            {
+              "path": "sparrow/landing/03.png",
+              "duration_ms": 60
+            },
+            {
+              "path": "sparrow/landing/04.png",
+              "duration_ms": 150
+            }
+          ]
+        }
+      }
+    }
+  }
+}

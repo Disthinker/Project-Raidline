@@ -125,16 +125,17 @@ protected:
 }
 
 TEST_F(UiBaseSupplyTest, EveryCatalogRowReachableAndBrowsingNeverTrades) {
-    const auto before=profileStateFingerprint(profile());const auto ids=content.fixedSupplyItemIds();ASSERT_EQ(ids.size(),31);
+    const auto before=profileStateFingerprint(profile());const auto ids=content.fixedSupplyItemIds();ASSERT_EQ(ids.size(),42);
     EXPECT_NE(std::find(ids.begin(), ids.end(), kRaidSmokeItemId), ids.end());
-    EXPECT_NE(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.suppressor_5_45"}), ids.end());
+    EXPECT_EQ(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.suppressor_5_45"}), ids.end());
+    EXPECT_NE(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.x_comp_grip"}), ids.end());
     EXPECT_NE(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.throwable.frag_grenade_basic"}), ids.end());
     for(const auto &id:ids) {select(id);draw("catalog");}
     tab(Tab::Recycle);control(Control::Next);tab(Tab::Maintenance);tab(Tab::Purchase);
     EXPECT_EQ(profileStateFingerprint(profile()),before);EXPECT_FALSE(A::state(*app).selection);
 }
 TEST_F(UiBaseSupplyTest, OnlyLowOpticAppearsForSaleAndCosts120) {
-    const ItemDefinitionId low{"item.component.optic_1_5x_5_45"}, high{"item.component.optic_4x_5_45"};
+    const ItemDefinitionId low{"item.component.panoramic_red_dot"}, high{kFirstBatchFixedRaidOpticId};
     const auto purchase = rows();
     const auto row = std::find_if(purchase.begin(), purchase.end(),
         [&](const auto &offer) { return offer.key.definitionId == low; });
@@ -259,8 +260,7 @@ TEST_F(UiBaseSupplyTest, ComponentRoundTripClearsSelectionAndDoesNotTrade) {
 }
 TEST_F(UiBaseSupplyTest, InstalledComponentsAreIncludedInWholeWeaponRecycleValueOnce) {
     const ItemDefinitionId weaponId{"item.weapon.rifle_5_45_service"}, partId{"item.component.precision_barrel"};
-    AssetInstanceId weapon{},part{};
-    for(const auto &[id,a]:profile().assets.records()) {if(a.definitionId==weaponId)weapon=id;if(a.definitionId==partId)part=id;}
+    const auto weapon = create(weaponId), part = create(partId);
     ASSERT_NE(weapon,0);ASSERT_NE(part,0);
     ASSERT_TRUE(executeWeaponComponentChange(profile(),content,{weapon,WeaponComponentSlot::Barrel,part},{profile().revision,"ui-install-part"}).succeeded);
     tab(Tab::Recycle);const auto list=rows();EXPECT_FALSE(std::any_of(list.begin(),list.end(),[&](const auto &r){return r.key.instanceId==part;}));

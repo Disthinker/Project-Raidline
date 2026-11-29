@@ -45,7 +45,7 @@ constexpr InventoryGridSize kStashSize{24, 16};
 constexpr InventoryGridSize kBaseIntakeSize{20, 12};
 const std::string kWarehouseCatalogGrantTransaction{
     "bootstrap.warehouse_catalog.content_54"};
-const std::string kDeveloperWarehouseCatalogGrantTransaction{
+const std::string kHistoricalDeveloperWarehouseCatalogGrantTransaction{
     "developer.warehouse_catalog.content_63"};
 
 class WarehouseCatalogCapacityError final : public std::runtime_error
@@ -345,6 +345,7 @@ std::size_t populatePublishedWarehouseCatalog(
     definitions.reserve(content.items().size());
     for (const ItemDefinition &definition : content.items())
     {
+        if (definition.compatibilityOnly) continue;
         // Workshop-only outputs and fixed field loot are earned in play.
         if (definition.definitionId.value() == "item.medical.bandage_roll_basic" ||
             definition.definitionId == kExpanding545AmmunitionId ||
@@ -684,7 +685,8 @@ WarehouseCatalogGrantReceipt grantDeveloperWarehouseCatalog(
     return grantWarehouseCatalog(
         profile,
         content,
-        kDeveloperWarehouseCatalogGrantTransaction,
+        content.contentVersion() == kGunsmithFirstBatchContentVersion
+            ? kFirstBatchDeveloperWarehouseCatalogTransaction : kHistoricalDeveloperWarehouseCatalogGrantTransaction,
         "developer warehouse catalog cannot be granted during a Raid");
 }
 
@@ -749,8 +751,9 @@ ProfileState makeNewAlphaProfile(
     }
     initializeBaseFacilityLayouts(profile, content);
 
-    placeNewAsset(profile, content, alpha_content::rifle);
-    placeNewAsset(profile, content, alpha_content::pistol);
+    const bool currentArsenal = content.contentVersion() == kGunsmithFirstBatchContentVersion;
+    placeNewAsset(profile, content, currentArsenal ? alpha_content::rifle : ItemDefinitionId{"item.weapon.rifle_basic"});
+    placeNewAsset(profile, content, currentArsenal ? alpha_content::pistol : ItemDefinitionId{"item.weapon.pistol_basic"});
     placeNewAsset(profile, content, alpha_content::chestRig);
     placeNewAsset(profile, content, alpha_content::backpack);
     for (int index = 0; index < 3; ++index)
@@ -3578,7 +3581,7 @@ ProfileValidationResult validateProfileState(
             {
                 districtVersionValid = frozenVersion == kHospitalLegacyOutdoorLayoutVersion ||
                     (isHospitalHybridLayoutVersion(frozenVersion) && regionalMissionCount == 0U &&
-                     content.contentVersion() == kHospitalHybridOutdoorContentVersion);
+                     supportsHospitalHybridOutdoorContent(content.contentVersion()));
             }
             const bool layoutVersionValid = !playableOutdoorRules ||
                 (!procedural.enabled
@@ -5008,7 +5011,7 @@ ProfileValidationResult validateProfileState(
                     {
                         if (interior.id == kHospitalDepotSpaceId)
                         {
-                            const auto &materials = content.lootTable(interior.lootTableId).entries;
+                            const auto &materials = content.lootTable(interior.lootTableId).snapshotEntries(raid.firstBatchItemSources);
                             const bool matchesRoll = std::any_of(materials.begin(), materials.end(),
                                 [&](const LootContentEntry &entry) {
                                     return loot.definitionId == entry.itemDefinitionId &&
@@ -5079,11 +5082,12 @@ ProfileValidationResult validateProfileState(
                 {
                     const LootTableDefinition &table = content.lootTable(
                         raid.highRiskCrisis->advancedLootTableId);
+                    const auto &entries = table.snapshotEntries(raid.firstBatchItemSources);
                     const auto entry = std::find_if(
-                        table.entries.begin(), table.entries.end(),
+                        entries.begin(), entries.end(),
                         [&](const LootContentEntry &value)
                         { return value.itemDefinitionId == loot.definitionId; });
-                    if (entry == table.entries.end() ||
+                    if (entry == entries.end() ||
                         loot.quantity < entry->minimumQuantity ||
                         loot.quantity > entry->maximumQuantity)
                     {
@@ -5106,18 +5110,19 @@ ProfileValidationResult validateProfileState(
                     });
                 if (point == raid.spatialLayout.resourcePoints.end())
                     return {false, "pending Raid Loot resource point is invalid"};
-                fixedResourceOptic = loot.definitionId == kFixedRaidOpticId &&
+                fixedResourceOptic = loot.definitionId == fixedRaidOpticId(raid.firstBatchItemSources) &&
                     loot.quantity == 1U && hasFixedRaidResourceOptic(
                         content, raid, *point, loot.resourcePointSlotIndex);
                 if (!fixedResourceOptic)
                 {
                     const LootTableDefinition &table = content.lootTable(
                         point->lootTableId);
+                    const auto &entries = table.snapshotEntries(raid.firstBatchItemSources);
                     const auto entry = std::find_if(
-                        table.entries.begin(), table.entries.end(),
+                        entries.begin(), entries.end(),
                         [&](const LootContentEntry &value)
                         { return value.itemDefinitionId == loot.definitionId; });
-                    if (entry == table.entries.end() ||
+                    if (entry == entries.end() ||
                         loot.quantity < entry->minimumQuantity ||
                         loot.quantity > entry->maximumQuantity)
                         return {false, "pending Raid Loot table result is invalid"};
@@ -5146,7 +5151,7 @@ ProfileValidationResult validateProfileState(
                     return {false, "pending Raid armor repair blueprint is invalid"};
                 blueprintSlot = loot.slotIndex;
             }
-            if (loot.definitionId == kFixedRaidOpticId &&
+            if (loot.definitionId == fixedRaidOpticId(raid.firstBatchItemSources) &&
                 !fixedResourceOptic && recoveryRoot == nullptr)
                 return {false, "pending Raid optic is outside its fixed loot slot"};
             if (nightVisionSlot && raid.hospitalNightVisionLoot)
@@ -6358,6 +6363,7 @@ std::uint64_t profileStateFingerprint(const ProfileState &profile) noexcept
         hashBytes(hash, raid.raidId);
         hashBytes(hash, raid.settlementId);
         hashBytes(hash, raid.rulesVersion);
+        if (raid.firstBatchItemSources) hashBytes(hash, "gunsmith-first-batch-v1");
         if (raid.backpackRecoveryEnabled) hashBytes(hash, "raid-backpack-recovery-v1");
         if (raid.freightBreachEnabled) hashBytes(hash, "raid-freight-breach-route-v1");
         if (raid.hospitalMedicalReserveEnabled) hashBytes(hash, "hospital-medical-reserve-v1");

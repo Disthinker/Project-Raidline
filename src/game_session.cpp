@@ -3782,6 +3782,8 @@ ArmorMaintenanceReceipt GameSession::executeBaseArmorMaintenance(
 
 InventoryReceipt GameSession::executeBaseWeaponComponentChange(const WeaponComponentCommand &command, std::string transactionId)
 {
+    if (alphaRaidActive_ || profile_.pendingRaid)
+        return {false, false, DomainErrorCode::IllegalDestination, "BASE COMMAND UNAVAILABLE DURING RAID", profile_.revision};
     ProfileState candidate = profile_;
     auto receipt = executeWeaponComponentChange(candidate, publishedContentRegistry(), command,
         CommandContext{profile_.revision, std::move(transactionId)});
@@ -3973,7 +3975,7 @@ WarehouseCatalogGrantReceipt GameSession::grantDeveloperWarehouseCatalog()
 bool GameSession::developerWarehouseCatalogGranted() const noexcept
 {
     return profile_.committedTransactions.contains(
-        "developer.warehouse_catalog.content_63");
+        kFirstBatchDeveloperWarehouseCatalogTransaction);
 }
 
 BaseThreatProjection GameSession::baseThreatProjection() const noexcept

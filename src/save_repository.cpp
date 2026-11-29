@@ -3460,7 +3460,7 @@ std::string serializeProfileEnvelope(
         (schemaVersion < 75 || !supportsRaidVolatileBarrelsContent(contentVersion)))
         throw std::invalid_argument{"volatile barrels require current hospital outdoor content"};
     if (profile.pendingRaid && profile.pendingRaid->rescue && profile.pendingRaid->rescue->escortStart &&
-        (schemaVersion < 75 || contentVersion != kHospitalHybridOutdoorContentVersion))
+        (schemaVersion < 75 || !supportsHospitalHybridOutdoorContent(contentVersion)))
         throw std::invalid_argument{"hospital survivor escort requires schema 75 and compatible content"};
     if (profile.pendingRaid && profile.pendingRaid->fieldIntelligenceTrade &&
         profile.pendingRaid->fieldIntelligenceTrade->hasBarteredOffer() &&
@@ -3490,7 +3490,7 @@ std::string serializeProfileEnvelope(
         (!scavengerContract && profile.pendingRaid && !profile.pendingRaid->armedScavengers.empty()))
         throw std::invalid_argument("armed scavengers require schema 75 and compatible content");
     if (profile.pendingRaid && isHospitalHybridLayoutVersion(profile.pendingRaid->spatialLayout.layoutVersion) &&
-        (schemaVersion < 75 || contentVersion != kHospitalHybridOutdoorContentVersion))
+        (schemaVersion < 75 || !supportsHospitalHybridOutdoorContent(contentVersion)))
         throw std::invalid_argument("hybrid hospital geometry requires schema 75 and compatible content");
     const bool fireSupportContract = scavengerContract ||
         (schemaVersion == 74 && contentVersion == kRaidFireSupportContentVersion);
@@ -3572,18 +3572,20 @@ std::string serializeProfileEnvelope(
     {
         throw std::invalid_argument{"unsupported save schema version"};
     }
-    if ((schemaVersion < 75 || contentVersion != kHospitalHybridOutdoorContentVersion) &&
+    if ((schemaVersion < 75 || !supportsHospitalHybridOutdoorContent(contentVersion)) &&
         containsRaidTacticalSupplies(profile))
         throw std::invalid_argument{"tactical supplies require current hospital outdoor content"};
     if ((usesRationPolicy(profile) && (schemaVersion < 75 || !supportsBaseRationPolicyContent(contentVersion))) ||
         (profile.rationPolicy != BaseRationPolicy::Standard && profile.rationPolicy != BaseRationPolicy::Conserve))
         throw std::invalid_argument{"base ration policy requires current hospital outdoor content"};
-    if ((schemaVersion == 76 && contentVersion != kHospitalHybridOutdoorContentVersion) ||
+    if ((schemaVersion == 76 && !supportsHospitalHybridOutdoorContent(contentVersion)) ||
         (schemaVersion < 76 && hasRaidSquadSaveData(profile)))
         throw std::invalid_argument{"specialist squad requires schema 76 and current content"};
     const auto legacy = schemaVersion < 56 ? std::optional<ProfileState>{legacyChestRigSnapshot(profile)} : std::nullopt;
     Json payload = profilePayload(legacy ? *legacy : profile, schemaVersion, freightContract,
         fuelContract, armorContract, illuminationContract, backpackContract);
+    if (profile.pendingRaid && contentVersion == kGunsmithFirstBatchContentVersion && schemaVersion >= 75)
+        payload["pending_raid"]["first_batch_item_sources"] = profile.pendingRaid->firstBatchItemSources;
     if (schemaVersion == 76) payload["specialist_squad"] = writeRaidSquadSave(profile);
     const std::string payloadText = payload.dump();
     Json envelope{
@@ -3778,7 +3780,9 @@ static SaveLoadResult deserializeParsedProfileEnvelope(
             (schemaVersion == 73 && contentVersion == kRaidNightRendezvousContentVersion) ||
             (schemaVersion == 74 && contentVersion == kRaidFireSupportContentVersion) ||
             (schemaVersion == 75 && contentVersion == kRiversideArmedScavengersContentVersion &&
-             content.contentVersion() == kHospitalHybridOutdoorContentVersion);
+             supportsHospitalHybridOutdoorContent(content.contentVersion())) ||
+            ((schemaVersion == 75 || schemaVersion == 76) && contentVersion == kHospitalHybridOutdoorContentVersion &&
+             content.contentVersion() == kGunsmithFirstBatchContentVersion);
         if ((schemaVersion != 1 && schemaVersion != 2 &&
              schemaVersion != 3 && schemaVersion != 4 &&
              schemaVersion != 5 && schemaVersion != 6 &&
@@ -3807,7 +3811,7 @@ static SaveLoadResult deserializeParsedProfileEnvelope(
             return {SaveLoadStatus::Failed, std::nullopt, "unsupported save envelope"};
         }
         const Json &payload = envelope.at("payload");
-        if ((schemaVersion == 76 && contentVersion != kHospitalHybridOutdoorContentVersion) ||
+        if ((schemaVersion == 76 && !supportsHospitalHybridOutdoorContent(contentVersion)) ||
             (schemaVersion == 76) != payload.contains("specialist_squad"))
             throw std::invalid_argument{"invalid specialist squad envelope"};
         if (!payload.is_object() ||
@@ -4687,6 +4691,10 @@ static SaveLoadResult deserializeParsedProfileEnvelope(
         {
             const Json &value = payload.at("pending_raid");
             PendingRaidSnapshot raid;
+            if (contentVersion == kGunsmithFirstBatchContentVersion && schemaVersion >= 75)
+                raid.firstBatchItemSources = value.at("first_batch_item_sources").get<bool>();
+            else if (value.contains("first_batch_item_sources"))
+                throw std::invalid_argument{"unsupported Raid item sources"};
             if (schemaVersion >= 57 && !value.at("credential_extraction").is_null())
             {
                 const Json &credential = value.at("credential_extraction");
@@ -5291,7 +5299,7 @@ static SaveLoadResult deserializeParsedProfileEnvelope(
                         {}});
             }
             if (isHospitalHybridLayoutVersion(raid.spatialLayout.layoutVersion) &&
-                (schemaVersion < 75 || contentVersion != kHospitalHybridOutdoorContentVersion))
+                (schemaVersion < 75 || !supportsHospitalHybridOutdoorContent(contentVersion)))
                 return {SaveLoadStatus::Failed, std::nullopt, "incompatible hybrid hospital layout version"};
             if (schemaVersion >= 22)
             {
@@ -5817,7 +5825,7 @@ static SaveLoadResult deserializeParsedProfileEnvelope(
                     rescue.at("secured").get<bool>()};
                 if (rescue.contains("escort_start"))
                 {
-                    if (schemaVersion < 75 || contentVersion != kHospitalHybridOutdoorContentVersion)
+                    if (schemaVersion < 75 || !supportsHospitalHybridOutdoorContent(contentVersion))
                         return {SaveLoadStatus::Failed, std::nullopt, "unsupported hospital survivor escort snapshot"};
                     raid.rescue->escortStart = parseVector(rescue.at("escort_start"));
                 }
@@ -6053,7 +6061,7 @@ static SaveLoadResult deserializeParsedProfileEnvelope(
             if (!raidPursuitGeometryValid(content.map(raid.mapDefinitionId), raid, *raid.selfRecovery->pursuit))
                 return {SaveLoadStatus::Failed, std::nullopt, "invalid frozen lost weapon pursuit geometry"};
         }
-        if ((schemaVersion < 75 || contentVersion != kHospitalHybridOutdoorContentVersion) &&
+        if ((schemaVersion < 75 || !supportsHospitalHybridOutdoorContent(contentVersion)) &&
             containsRaidTacticalSupplies(profile))
             return {SaveLoadStatus::Failed, std::nullopt, "tactical supplies require current hospital outdoor content"};
         if (usesRationPolicy(profile) && (schemaVersion < 75 || !supportsBaseRationPolicyContent(contentVersion)))
@@ -6240,6 +6248,7 @@ SaveWriteResult SaveRepository::save(
         {
             // The former primary can remain in the rolling backup after upgrade.
             const std::string_view marker =
+                contentVersion == kGunsmithFirstBatchContentVersion ? "gunsmith-first-batch-v1" :
                 schema == 76 ? "specialist-squad-expedition-v1" :
                 contentVersion == kHospitalHybridOutdoorContentVersion ? "proc-map-hospital-outdoor-v1" :
                 scavengers ? "raid-riverside-armed-scavengers-v1" :

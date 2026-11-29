@@ -10,7 +10,11 @@
 
 namespace
 {
-const ItemDefinitionId kPistol{"item.weapon.pistol_basic"};
+const ItemDefinitionId &scavengerPistol(bool firstBatch)
+{
+    static const ItemDefinitionId oldPistol{"item.weapon.pistol_basic"}, pistol{"item.weapon.g17"};
+    return firstBatch ? pistol : oldPistol;
+}
 const ItemDefinitionId kMagazine{"item.magazine.9mm_15_pistol"};
 const ItemDefinitionId kRound{"item.ammunition.9mm_basic"};
 const ItemDefinitionId kContainer{"item.container.base_storage_crate"};
@@ -53,12 +57,12 @@ bool ordinaryRound(const MagazineRoundRecord &round)
     return round.definitionId == kRound && !round.reliefBatchId;
 }
 
-bool validHeldEquipment(const AssetRegistry &assets, const RaidArmedScavengerSnapshot &actor)
+bool validHeldEquipment(const AssetRegistry &assets, const RaidArmedScavengerSnapshot &actor, bool firstBatch)
 {
     const auto *gun = assets.find(actor.pistolAssetId);
     const auto *first = assets.find(actor.firstMagazineId);
     const auto *second = assets.find(actor.secondMagazineId);
-    if (!gun || !first || !second || gun->definitionId != kPistol || first->definitionId != kMagazine ||
+    if (!gun || !first || !second || gun->definitionId != scavengerPistol(firstBatch) || first->definitionId != kMagazine ||
         second->definitionId != kMagazine || !storedIn(*gun, actor.corpseAssetId) ||
         (gun->chamberedRound && !ordinaryRound(*gun->chamberedRound))) return false;
     const bool swapped = installedIn(*second, gun->instanceId);
@@ -105,7 +109,7 @@ ProfileValidationResult freezeRaidArmedScavengersInCandidate(ProfileState &profi
         const auto root = profile.assets.create(content.item(kContainer), RaidCorpseContainerAssetLocation{
             raid.raidId, outdoorRaidSpaceId(), enemy.sourceEnemyId, std::nullopt, RaidCorpseSourceKind::ArmedScavenger});
         const auto container = ProfileContainerId::compartment(root, 0);
-        const auto pistol = profile.assets.create(content.item(kPistol), StoredAssetLocation{container, {0, 0}});
+        const auto pistol = profile.assets.create(content.item(scavengerPistol(raid.firstBatchItemSources)), StoredAssetLocation{container, {0, 0}});
         const auto first = profile.assets.create(content.item(kMagazine), InstalledMagazineLocation{pistol});
         const auto fit = findFirstProfileFit(profile, content, container, content.item(kMagazine), ItemOrientation::Degrees0);
         if (!fit) return {false, "armed encounter magazine cannot fit"};
@@ -115,7 +119,7 @@ ProfileValidationResult freezeRaidArmedScavengersInCandidate(ProfileState &profi
         profile.assets.findMutable(first)->magazineRounds.assign(5, round);
         profile.assets.findMutable(second)->magazineRounds.assign(6, round);
         loot.assetId = pistol;
-        loot.definitionId = kPistol;
+        loot.definitionId = scavengerPistol(raid.firstBatchItemSources);
         loot.quantity = 1;
         loot.corpseContainerAssetId = root;
         raid.armedScavengers.push_back({enemy.sourceEnemyId, root, pistol, first, second});
@@ -168,10 +172,10 @@ ProfileValidationResult validateRaidArmedScavengers(const ProfileState &profile,
         const auto loot = std::find_if(raid.loot.begin(), raid.loot.end(),
             [&](const auto &entry) { return entry.assetId == actor.pistolAssetId; });
         if (loot == raid.loot.end() || loot->corpseContainerAssetId != actor.corpseAssetId ||
-            loot->definitionId != kPistol || loot->quantity != 1 || loot->requiresHighRisk ||
+            loot->definitionId != scavengerPistol(raid.firstBatchItemSources) || loot->quantity != 1 || loot->requiresHighRisk ||
             loot->sceneContainerAssetId || loot->spaceId != outdoorRaidSpaceId() ||
             (!loot->collected && raidSceneContainerRoot(profile, loot->assetId) != actor.corpseAssetId) ||
-            (!corpse->deathPosition && (loot->collected || !validHeldEquipment(profile.assets, actor))))
+            (!corpse->deathPosition && (loot->collected || !validHeldEquipment(profile.assets, actor, profile.pendingRaid->firstBatchItemSources))))
             return {false, "invalid armed encounter equipment or budget"};
     }
     return {true, {}};
@@ -223,7 +227,7 @@ bool syncRaidArmedScavengerAmmo(ProfileState &profile, const ContentRegistry &, 
         if (actor.escaped) return false;
         const auto *root = profile.assets.find(actor.corpseAssetId);
         const auto *corpse = root ? std::get_if<RaidCorpseContainerAssetLocation>(&root->location) : nullptr;
-        if (!corpse || corpse->deathPosition || !validHeldEquipment(profile.assets, actor)) return false;
+        if (!corpse || corpse->deathPosition || !validHeldEquipment(profile.assets, actor, profile.pendingRaid->firstBatchItemSources)) return false;
         auto &gun = *profile.assets.findMutable(actor.pistolAssetId);
         auto &first = *profile.assets.findMutable(actor.firstMagazineId);
         auto &second = *profile.assets.findMutable(actor.secondMagazineId);

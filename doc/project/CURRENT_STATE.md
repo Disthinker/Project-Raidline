@@ -1,3 +1,11 @@
+# 边境交换站鸟群密度 v4 · 用户已验收
+
+桌面 **Project Raidline Debug** 使用程序 `f894d841acb5`。用户要求调慢乌鸦和麻雀的警觉帧后直接按验收通过交付。固定试玩档修订 35，39 件资产、200 资金。存档与枪匠、出击、地表与视口已通过玩家复验。
+
+Windows 全量 3653/3653 通过，沿用 3/5/8 ms 门槛。四个地图种子的六条步行路线均达标，另从固定档副本普通出击验证两条路线。上一版回滚程序为 `9871499ae6a9`。
+
+[鸟群复验](../acceptance/raid-bird-encounter-v4.md) · [整合记录](../exec-plans/active/raid-continuity-and-urban-birds-v2.md)
+
 # 边境交换站室外地表与大地图视口 · 联合复验通过
 
 桌面 **Project Raidline Debug** 的候选为 7310e51e57fc，Windows 本地全量 3598/3598 通过。用户已复验地表、地图左侧往返、开收镜及战术地图切换。[地表试玩](../acceptance/frontier-outdoor-surfaces-v1.md) · [视口修复](../exec-plans/active/raid-large-map-viewport-v1.md)

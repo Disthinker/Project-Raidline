@@ -6,8 +6,8 @@ namespace alpha_content
 {
 inline const ItemDefinitionId noiseDecoy{"item.throwable.noise_decoy"};
 inline const ItemDefinitionId utilityKnife{"item.weapon.utility_knife"};
-inline const ItemDefinitionId rifle{"item.weapon.rifle_basic"};
-inline const ItemDefinitionId pistol{"item.weapon.pistol_basic"};
+inline const ItemDefinitionId rifle{"item.weapon.mp5"};
+inline const ItemDefinitionId pistol{"item.weapon.g17"};
 inline const ItemDefinitionId magazine{"item.magazine.9mm_30"};
 inline const ItemDefinitionId pistolMagazine{"item.magazine.9mm_15_pistol"};
 inline const ItemDefinitionId ammunition{"item.ammunition.9mm_basic"};

@@ -1627,7 +1627,9 @@ ContentRegistry ContentRegistry::fromJson(
             {
                 legacyId = ::legacyItemId(*legacyName);
                 if (!legacyId.has_value() ||
-                    legacyItemDefinitionId(*legacyId) != definitionId)
+                    (legacyItemDefinitionId(*legacyId) != definitionId &&
+                     !(*legacyId == ItemId::Pistol && definitionId.value() == "item.weapon.pistol_basic") &&
+                     !(*legacyId == ItemId::Rifle && definitionId.value() == "item.weapon.rifle_basic")))
                 {
                     fail("item legacy adapter does not match its stable ID");
                 }
@@ -1680,6 +1682,8 @@ ContentRegistry ContentRegistry::fromJson(
                 std::move(inventoryTexture),
                 std::move(worldTexture)};
 
+            definition.compatibilityOnly = itemValue.value("compatibility_only", false) &&
+                registry.contentVersion_ == kGunsmithFirstBatchContentVersion;
             definition.equipmentSlot = parseEquipmentSlot(itemValue);
             definition.compatibleEquipmentSlots =
                 parseEquipmentSlots(itemValue);
@@ -1859,15 +1863,53 @@ ContentRegistry ContentRegistry::fromJson(
             {
                 const auto &c = itemValue.at("weapon_component");
                 WeaponComponentDefinition component;
-                component.weaponDefinitionId = ItemDefinitionId{c.at("weapon").get<std::string>()};
-                const auto slot = c.at("slot").get<std::string>();
-                if (slot == "barrel") component.slot = WeaponComponentSlot::Barrel;
-                else if (slot == "handguard") component.slot = WeaponComponentSlot::Handguard;
-                else if (slot == "grip") component.slot = WeaponComponentSlot::Grip;
-                else if (slot == "light") component.slot = WeaponComponentSlot::Light;
-                else if (slot == "muzzle") component.slot = WeaponComponentSlot::Muzzle;
-                else if (slot == "optic") component.slot = WeaponComponentSlot::Optic;
-                else fail("unknown weapon component slot");
+                const auto parseSlot = [](const std::string &name) -> WeaponComponentSlot {
+                    for (int i = 0; i < static_cast<int>(WeaponComponentSlot::Count); ++i) {
+                        const auto slot = static_cast<WeaponComponentSlot>(i);
+                        if (weaponComponentSlotKey(slot) == name) return slot;
+                    }
+                    fail("unknown weapon component slot");
+                };
+                component.unassigned = c.value("unassigned", false);
+                if (component.unassigned && (!c.contains("mounts") || c.contains("weapon")))
+                    fail("unassigned component must use an empty explicit mount list");
+                if (c.contains("mounts"))
+                {
+                    std::set<ItemDefinitionId> platforms;
+                    const auto &mounts = c.at("mounts");
+                    if (!mounts.is_array() || mounts.empty() != component.unassigned)
+                        fail("component mount list disagrees with its assignment");
+                    for (const auto &row : mounts)
+                    {
+                        WeaponMountRule rule{ItemDefinitionId{requiredString(row, "weapon")},
+                            parseSlot(requiredString(row, "slot")), {}, {}};
+                        if (!platforms.insert(rule.weapon).second) fail("duplicate component platform");
+                        const auto readRefs = [&](const char *key, auto &out) {
+                            if (!row.contains(key)) return;
+                            if (!row.at(key).is_array()) fail("weapon mount references must be an array");
+                            for (const auto &value : row.at(key)) {
+                                ItemDefinitionId id{value.get<std::string>()};
+                                if (id == definition.definitionId || std::find(out.begin(),out.end(),id)!=out.end())
+                                    fail("invalid component mount reference");
+                                out.push_back(id);
+                            }
+                        };
+                        readRefs("requires_all", rule.requiresAll);
+                        readRefs("excludes", rule.excludes);
+                        component.mounts.push_back(std::move(rule));
+                    }
+                    if (component.unassigned) {
+                        component.slot = parseSlot(requiredString(c, "slot"));
+                    } else {
+                        component.weaponDefinitionId = component.mounts.front().weapon;
+                        component.slot = component.mounts.front().slot;
+                    }
+                }
+                else
+                {
+                    component.weaponDefinitionId = ItemDefinitionId{requiredString(c, "weapon")};
+                    component.slot = parseSlot(requiredString(c, "slot"));
+                }
                 if (c.contains("optic_mode"))
                 {
                     const auto mode = requiredString(c, "optic_mode");
@@ -1899,10 +1941,10 @@ ContentRegistry ContentRegistry::fromJson(
                     (component.slot != WeaponComponentSlot::Muzzle && acoustics != WeaponAcousticsDefinition{}))
                     fail("invalid weapon component acoustics");
                 const bool optic = component.slot == WeaponComponentSlot::Optic;
-                if (optic != (component.optic != WeaponOpticMode::None) ||
+                if (!component.unassigned && component.mounts.empty() && (optic != (component.optic != WeaponOpticMode::None) ||
                     (optic && (definition.inventoryWidthCells != 1 || definition.inventoryHeightCells != 1 ||
                      definition.marketRecyclePrice != 0U || component.recoilControl || component.stability ||
-                     component.handlingSpeed || component.ergonomics || component.accuracy || component.effectiveRange != 0.0F)))
+                     component.handlingSpeed || component.ergonomics || component.accuracy || component.effectiveRange != 0.0F))))
                     fail("invalid weapon optic capability");
                 if (definition.category != ItemCategory::WeaponComponent || definition.maxStackSize != 1 ||
                     (component.providesUnderbarrel && component.slot != WeaponComponentSlot::Handguard) ||
@@ -2305,6 +2347,8 @@ ContentRegistry ContentRegistry::fromJson(
                 fail("only magazines may declare caliber");
             }
 
+            // Archived definitions remain resolvable for existing asset instances.
+            if (definition.compatibilityOnly) definition.marketBuyPrice = 0;
             const std::size_t index = registry.items_.size();
             if (!registry.itemIndex_
                      .emplace(definitionId, index)
@@ -2319,11 +2363,27 @@ ContentRegistry ContentRegistry::fromJson(
         {
             if (definition.weaponComponent)
             {
-                const auto &platform = registry.item(definition.weaponComponent->weaponDefinitionId).weaponUse;
-                if (!platform)
-                    fail("component platform must be a weapon");
-                if (definition.weaponComponent->slot == WeaponComponentSlot::Optic && !platform->providesOpticMount)
-                    fail("optic platform requires an upper receiver mount");
+                const auto &part = *definition.weaponComponent;
+                if (!part.unassigned && part.mounts.empty()) {
+                    const auto &platform = registry.item(part.weaponDefinitionId).weaponUse;
+                    if (!platform) fail("component platform must be a weapon");
+                    if (part.slot == WeaponComponentSlot::Optic && !platform->providesOpticMount)
+                        fail("optic platform requires an upper receiver mount");
+                }
+                for (const auto &mount : part.mounts) {
+                    if (!registry.item(mount.weapon).weaponUse) fail("component platform must be a weapon");
+                    if (part.optic != WeaponOpticMode::None && mount.slot != WeaponComponentSlot::Optic)
+                        fail("magnifying optic requires optic mount");
+                    for (const auto &id : mount.requiresAll) {
+                        const auto &required = registry.item(id).weaponComponent;
+                        const auto slot = required ? weaponComponentSlotFor(*required, mount.weapon) : std::nullopt;
+                        if (!slot || *slot == mount.slot ||
+                            std::find(mount.excludes.begin(), mount.excludes.end(), id) != mount.excludes.end())
+                            fail("unreachable weapon mount prerequisite");
+                    }
+                    for (const auto &id : mount.excludes)
+                        if (!registry.item(id).weaponComponent) fail("weapon mount excludes a non-component");
+                }
             }
 
             if (definition.marketBuyPrice > 0U)
@@ -2335,7 +2395,7 @@ ContentRegistry ContentRegistry::fromJson(
 
         if (opticsCompatibleContent(registry.contentVersion_))
         {
-            const auto &fixedOptic = registry.item(kFixedRaidOpticId);
+            const auto &fixedOptic = registry.item(fixedRaidOpticId(registry.contentVersion_ == kGunsmithFirstBatchContentVersion));
             if (!fixedOptic.weaponComponent ||
                 fixedOptic.weaponComponent->optic != WeaponOpticMode::High ||
                 fixedOptic.marketBuyPrice != 0U)
@@ -2653,43 +2713,52 @@ ContentRegistry ContentRegistry::fromJson(
             definition.rollCount =
                 requiredPositiveUint(lootValue, "roll_count");
 
-            std::uint64_t totalWeight{};
-            for (const Json &entryValue :
-                 requiredArray(lootValue, "entries"))
+            const auto readEntries = [&](const char *key, std::vector<LootContentEntry> &entries)
             {
-                const ItemDefinitionId itemId{
-                    requiredString(entryValue, "item")};
-                const auto itemIndex = registry.itemIndex_.find(itemId);
-                if (itemIndex == registry.itemIndex_.end())
+                std::uint64_t totalWeight{};
+                for (const Json &entryValue :
+                     requiredArray(lootValue, key))
                 {
-                    fail("loot table references an unknown item");
+                    const ItemDefinitionId itemId{
+                        requiredString(entryValue, "item")};
+                    const auto itemIndex = registry.itemIndex_.find(itemId);
+                    if (itemIndex == registry.itemIndex_.end())
+                    {
+                        fail("loot table references an unknown item");
+                    }
+
+                    LootContentEntry entry{
+                        itemId,
+                        requiredPositiveUint(entryValue, "weight"),
+                        requiredPositiveUint(entryValue, "minimum_quantity"),
+                        requiredPositiveUint(entryValue, "maximum_quantity")};
+                    const ItemDefinition &item =
+                        registry.items_[itemIndex->second];
+                    if (entry.minimumQuantity > entry.maximumQuantity ||
+                        entry.maximumQuantity > item.maxStackSize)
+                    {
+                        fail("loot entry violates its item definition");
+                    }
+
+                    totalWeight += entry.weight;
+                    if (totalWeight >
+                        std::numeric_limits<std::uint32_t>::max())
+                    {
+                        fail("loot table weight exceeds uint32 range");
+                    }
+                    entries.push_back(std::move(entry));
                 }
 
-                LootContentEntry entry{
-                    itemId,
-                    requiredPositiveUint(entryValue, "weight"),
-                    requiredPositiveUint(entryValue, "minimum_quantity"),
-                    requiredPositiveUint(entryValue, "maximum_quantity")};
-                const ItemDefinition &item =
-                    registry.items_[itemIndex->second];
-                if (entry.minimumQuantity > entry.maximumQuantity ||
-                    entry.maximumQuantity > item.maxStackSize)
+                if (entries.empty())
                 {
-                    fail("loot entry violates its item definition");
+                    fail("loot table must contain at least one entry");
                 }
-
-                totalWeight += entry.weight;
-                if (totalWeight >
-                    std::numeric_limits<std::uint32_t>::max())
-                {
-                    fail("loot table weight exceeds uint32 range");
-                }
-                definition.entries.push_back(std::move(entry));
-            }
-
-            if (definition.entries.empty())
-            {
-                fail("loot table must contain at least one entry");
+            };
+            readEntries("entries", definition.entries);
+            if (lootValue.contains("legacy_gunsmith_entries")) {
+                readEntries("legacy_gunsmith_entries", definition.legacyGunsmithEntries);
+                if (registry.contentVersion_ != kGunsmithFirstBatchContentVersion)
+                    definition.entries = std::move(definition.legacyGunsmithEntries);
             }
 
             const std::size_t index = registry.lootTables_.size();

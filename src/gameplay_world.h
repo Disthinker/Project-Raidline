@@ -28,6 +28,8 @@
 #include "logical_ballistics.h"
 #include "raid_session.h"
 #include "raid_map_generation.h"
+#include "raid_urban_wildlife_habitat.h"
+#include "raid_urban_wildlife_runtime.h"
 #include "raid_space_query.h"
 #include "raid_space_spatial_index.h"
 #include "raid_tactical_map.h"
@@ -201,6 +203,7 @@ struct RaidWorldConfig
     bool deferPlayerDamageResolution{};
     std::vector<BallisticBlocker> ballisticBlockers;
     RaidGeneratedMapLayout outdoorLayout;
+    std::vector<RaidUrbanWildlifeHabitat> urbanWildlifeHabitats;
     std::uint32_t outdoorColumns{};
     std::uint32_t outdoorRows{};
     std::uint32_t outdoorChunkSizeCells{};
@@ -418,6 +421,8 @@ public:
     void confirmRaidInteriorLayout(const RaidSpaceDefinitionId &spaceId) noexcept;
     [[nodiscard]] const RaidOutdoorPresentationProjection &
     outdoorPresentation(ContentRect visibleWorldBounds) const;
+    [[nodiscard]] std::span<const RaidUrbanBirdProjection>
+    urbanWildlife() const noexcept { return urbanWildlife_.projections(); }
 
     [[nodiscard]]
     const std::vector<Particle> &
@@ -869,6 +874,7 @@ private:
     std::vector<BallisticBlocker> ballisticBlockers_;
     std::optional<Vec2> fieldIntelligenceContact_;
     RaidGeneratedMapLayout outdoorLayout_;
+    RaidUrbanWildlifePopulation urbanWildlife_;
     std::uint32_t outdoorColumns_{};
     std::uint32_t outdoorRows_{};
     std::uint32_t outdoorChunkSizeCells_{};

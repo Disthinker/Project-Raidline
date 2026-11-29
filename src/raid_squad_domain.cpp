@@ -17,6 +17,13 @@ const ItemDefinitionId &weapon(RaidSquadRole role)
     if (role == RaidSquadRole::Sniper) return kRaidSquadSniperWeaponId;
     return kRaidFireSupportRifleId;
 }
+bool matchesRole(const ItemDefinitionId &id, RaidSquadRole role)
+{
+    if (id == weapon(role)) return true;
+    if (role == RaidSquadRole::Support) return id.value() == "item.weapon.pistol_basic";
+    if (role == RaidSquadRole::Sniper) return id.value() == "item.weapon.dmr_7_62x51_service";
+    return id == kHistoricalFireSupportRifleId;
+}
 const ItemDefinitionId &ammunition(RaidSquadRole role)
 {
     if (role == RaidSquadRole::Support) return kRaidSquadSupportAmmoId;
@@ -45,7 +52,7 @@ bool validCargo(const ContentRegistry &content, const AssetRecord &asset, RaidSq
 }
 bool availableWeapon(const AssetRegistry &assets, const AssetRecord &asset, RaidSquadRole role)
 {
-    if (asset.definitionId != weapon(role) || asset.quantity != 1U || !asset.currentDurability ||
+    if (!matchesRole(asset.definitionId, role) || asset.quantity != 1U || !asset.currentDurability ||
         asset.chamberedRound || asset.weaponMalfunction != WeaponMalfunctionType::None) return false;
     return std::ranges::none_of(assets.records(), [&](const auto &entry) {
         const auto *installed = std::get_if<InstalledMagazineLocation>(&entry.second.location);
@@ -177,9 +184,9 @@ bool isRaidSquadLossRoot(const ContentRegistry &content, LostRaidRecordKind kind
             ((slot == EquipmentSlotKind::Backpack || slot == EquipmentSlotKind::SecondaryWeapon) &&
              validCargo(content,asset,RaidSquadRole::Fire));
     if (kind == LostRaidRecordKind::SpecialistSniper)
-        return slot == EquipmentSlotKind::PrimaryWeapon && asset.definitionId == kRaidSquadSniperWeaponId;
+        return slot == EquipmentSlotKind::PrimaryWeapon && matchesRole(asset.definitionId, RaidSquadRole::Sniper);
     return kind == LostRaidRecordKind::SpecialistSupport &&
-        ((slot == EquipmentSlotKind::Sidearm && asset.definitionId == kRaidSquadSupportWeaponId) ||
+        ((slot == EquipmentSlotKind::Sidearm && matchesRole(asset.definitionId, RaidSquadRole::Support)) ||
          ((slot == EquipmentSlotKind::ChestRig || slot == EquipmentSlotKind::Backpack) &&
           validCargo(content,asset,RaidSquadRole::Support)));
 }

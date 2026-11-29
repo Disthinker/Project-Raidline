@@ -34,7 +34,9 @@ InventoryReceipt install(ProfileState &p,const ItemDefinitionId &d,const std::st
     return executeWeaponComponentChange(p,c(),{find(p,rifle),c().item(d).weaponComponent->slot,find(p,d)},{p.revision,tx});
 }
 ProfileState ready() {
-    auto p=makeNewPublishedProfile("weapon-light-test",c()); add(p,lamp); add(p,cell,3);
+    auto p=makeNewAlphaProfile("weapon-light-test",c());
+    for (const auto &item : {rifle, rail, grip, lamp}) add(p,item);
+    add(p,cell,3);
     EXPECT_TRUE(install(p,rail,"rail").succeeded); EXPECT_TRUE(install(p,grip,"grip").succeeded);
     EXPECT_TRUE(install(p,lamp,"lamp").succeeded);
     EXPECT_TRUE(executeDeviceBatteryChange(p,c(),{find(p,lamp),find(p,cell)},{},{p.revision,"cell"}).succeeded);
@@ -55,16 +57,26 @@ Vec2 polar(Vec2 o,float degrees,float r) { const float a=degrees*3.14159265359F/
 
 TEST(WeaponLightTest, SupplyHasExplicitPricesAndNoStarterGrant) {
     auto p=makeNewPublishedProfile("supply",c()); EXPECT_EQ(find(p,lamp),0); EXPECT_EQ(find(p,cell),0);
-    EXPECT_EQ(c().item(lamp).marketBuyPrice,150U); EXPECT_EQ(c().item(cell).marketBuyPrice,20U);
     p.currency=1000;
-    ASSERT_TRUE(executeEconomy(p,c(),PurchaseCommand{lamp,1},{p.revision,"buy-light"}).succeeded);
-    ASSERT_TRUE(executeEconomy(p,c(),PurchaseCommand{cell,11},{p.revision,"buy-cell"}).succeeded);
+    const auto before=profileStateFingerprint(p);
+    EXPECT_EQ(c().item(lamp).marketBuyPrice,0U);
+    EXPECT_FALSE(executeEconomy(p,c(),PurchaseCommand{lamp,1},{p.revision,"retired-light"}).succeeded);
+    EXPECT_EQ(profileStateFingerprint(p),before);
+
+    auto catalog=nlohmann::json::parse(publishedContentJson());
+    catalog["content_version"]=std::string{kHospitalHybridOutdoorContentVersion};
+    const auto previous=ContentRegistry::fromJson(catalog.dump());
+    p=makeNewAlphaProfile("historical-light-sale",previous);
+    EXPECT_EQ(previous.item(lamp).marketBuyPrice,150U); EXPECT_EQ(previous.item(cell).marketBuyPrice,20U);
+    p.currency=1000;
+    ASSERT_TRUE(executeEconomy(p,previous,PurchaseCommand{lamp,1},{p.revision,"buy-light"}).succeeded);
+    ASSERT_TRUE(executeEconomy(p,previous,PurchaseCommand{cell,11},{p.revision,"buy-cell"}).succeeded);
     EXPECT_EQ(p.currency,630U);
     std::uint32_t batteries=0; for(const auto &[id,a]:p.assets.records()) if(a.definitionId==cell) { batteries+=a.quantity; EXPECT_LE(a.quantity,10U); EXPECT_EQ(a.remainingCharges,600000U); }
     EXPECT_EQ(batteries,11U); EXPECT_TRUE(validateProfileState(p,c()).valid);
 }
 TEST(WeaponLightTest, IndependentMountRequiresRailAndCascadesWithGripAndBattery) {
-    auto p=makeNewPublishedProfile("mount",c()); add(p,lamp);
+    auto p=makeNewAlphaProfile("mount",c()); add(p,rifle); add(p,lamp);
     const auto before=profileStateFingerprint(p); EXPECT_FALSE(install(p,lamp,"invalid").succeeded); EXPECT_EQ(before,profileStateFingerprint(p));
     p=ready(); auto b=binding(p); p.assets.findMutable(b.batteryAssetId)->remainingCharges=123456;
     const auto plan=queryWeaponComponentChange(p,c(),{find(p,rifle),WeaponComponentSlot::Handguard,0});

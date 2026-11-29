@@ -89,8 +89,12 @@ DeployReceipt deployPursuit(ProfileState &profile, const ContentRegistry &conten
 
 TEST(SelfRecoveryDomainTest, LostWeaponPursuitSelectsOneOriginalGunAndPreservesOrdinaryRolls)
 {
-    // Recovery still uses the ordinary enemy and loot rolls from before the armed encounter.
-    const auto previous = contentBeforeRiversideArmedScavengers();
+    // Isolate the encounter change. Both deployments roll the same active item table.
+    auto ordinaryDefinition = contentBeforeHospitalHybridOutdoorJson();
+    ordinaryDefinition["content_version"] = kRaidFireSupportContentVersion;
+    for (auto &table : ordinaryDefinition.at("loot_tables"))
+        table.erase("legacy_gunsmith_entries");
+    const auto previous = ContentRegistry::fromJson(ordinaryDefinition.dump());
     const auto &content = publishedContentRegistry();
     auto profile = makeNewAlphaProfile("pursuit-stable", content);
     const std::string record = createLoss(profile, "pursuit-stable", kFieldIntelligenceSourceMapId);

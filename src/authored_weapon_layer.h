@@ -5,8 +5,10 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 
 struct SDL_Renderer;
+struct SDL_Texture;
 struct AuthoredWeaponPoseFrame;
 
 enum class AuthoredSpritePart { Body, FarFoot, UpperBody, NearFoot, FarHand, Gun, NearHand };
@@ -19,6 +21,15 @@ struct AuthoredSpriteDraw
     SDL_FPoint position{}; // world-space pivot inside the character's tile
     SDL_FPoint pivot{};    // local pivot inside the source rectangle
     double angle{};
+    bool attached{};
+};
+
+struct AuthoredGunSprite {
+    SDL_Texture* texture{};
+    SDL_FRect source{};
+    // Native texture coordinates, including the source rectangle's offset.
+    std::optional<SDL_FPoint> nearGrip, farGrip;
+    bool nativeWorldPixels{};
 };
 
 struct AuthoredWeaponComposition
@@ -37,7 +48,8 @@ public:
     bool load(SDL_Renderer *, const std::filesystem::path &assetRoot);
     [[nodiscard]] bool valid() const noexcept { return static_cast<bool>(data_); }
     [[nodiscard]] AuthoredWeaponComposition compose(const AuthoredWeaponPoseFrame &) const;
-    void draw(SDL_Renderer *, const SDL_FRect &bodyBounds, const AuthoredWeaponComposition &) const;
+    void draw(SDL_Renderer *, const SDL_FRect &bodyBounds, const AuthoredWeaponComposition &,
+              const AuthoredGunSprite *replacement = nullptr) const;
 private:
     struct Data;
     std::unique_ptr<Data> data_;

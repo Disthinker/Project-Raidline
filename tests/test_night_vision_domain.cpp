@@ -46,6 +46,7 @@ protected:
     void SetUp() override
     {
         EXPECT_EQ(existing(kHospitalNightVisionId), 0U);
+        ASSERT_NE(stored(kRifle), 0U);
         helmet = existing(kHelmet);
         if (!helmet) helmet = stored(kHelmet);
         device = stored(kHospitalNightVisionId);

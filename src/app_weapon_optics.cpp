@@ -197,6 +197,7 @@ void App::renderRaidOpticScene(Rect visible, bool terrainOnly, bool drawAvatar)
         renderStorageCabinet();
         renderGroundItems();
     }
+    renderRaidUrbanWildlife(visible);
     renderEnemyAttackTelegraphs();
     renderEnemies();
     if (drawAvatar)

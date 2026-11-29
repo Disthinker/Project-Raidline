@@ -126,8 +126,8 @@ TEST(ProfileStateTest, NewPublishedProfileCreatesLegacyCatalogAndExcludesPurchas
 
     EXPECT_EQ(profile.revision, 1U);
     // Purchased, manufactured and fixed field items preserve the accepted bootstrap inventory.
-    EXPECT_EQ(profile.assets.records().size(), 59U);
-    EXPECT_EQ(profile.assets.nextAssetId(), 60U);
+    EXPECT_EQ(profile.assets.records().size(), 71U);
+    EXPECT_EQ(profile.assets.nextAssetId(), 72U);
     EXPECT_TRUE(profile.committedTransactions.contains(
         "bootstrap.warehouse_catalog.content_54"));
     EXPECT_TRUE(validateProfileState(profile, content).valid);
@@ -146,7 +146,7 @@ TEST(ProfileStateTest, NewPublishedProfileCreatesLegacyCatalogAndExcludesPurchas
                     (!entry.second.reliefBatchId.has_value() ||
                      definition.maxStackSize == 1U);
             });
-        if (definition.weaponLight || definition.nightVision || definition.battery ||
+        if (definition.compatibilityOnly || definition.weaponLight || definition.nightVision || definition.battery ||
             definition.meleeUse || definition.noiseDecoyUse || definition.grenadeUse ||
             (definition.weaponComponent &&
              (definition.weaponComponent->slot == WeaponComponentSlot::Muzzle ||
@@ -279,7 +279,7 @@ TEST(ProfileStateTest, WarehouseCatalogGrantIsAtomicAndIdempotent)
     profile.committedTransactions.erase(
         "bootstrap.warehouse_catalog.content_54");
     const ItemDefinitionId missingDefinition{
-        "item.weapon.lmg_7_62x51_service"};
+        "item.weapon.pkm"};
     std::vector<AssetInstanceId> removed;
     for (const auto &[assetId, asset] : profile.assets.records())
     {
@@ -383,7 +383,7 @@ TEST(ProfileStateTest, DeveloperCatalogRejectsPendingRaidWithoutMutation)
     EXPECT_EQ(profileStateFingerprint(profile), before);
     EXPECT_EQ(profile.assets.nextAssetId(), highWater);
     EXPECT_FALSE(profile.committedTransactions.contains(
-        "developer.warehouse_catalog.content_63"));
+        kFirstBatchDeveloperWarehouseCatalogTransaction));
 }
 
 TEST(ProfileStateTest, FullWarehouseRejectsDeveloperCatalogWithoutMutation)
@@ -424,7 +424,7 @@ TEST(ProfileStateTest, FullWarehouseRejectsDeveloperCatalogWithoutMutation)
     EXPECT_EQ(profileStateFingerprint(profile), before);
     EXPECT_EQ(profile.assets.nextAssetId(), highWater);
     EXPECT_FALSE(profile.committedTransactions.contains(
-        "developer.warehouse_catalog.content_63"));
+        kFirstBatchDeveloperWarehouseCatalogTransaction));
 }
 
 TEST(ProfileStateTest, BackwardHighWaterMarkIsRejected)

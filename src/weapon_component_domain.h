@@ -24,6 +24,7 @@ struct WeaponComponentPlan
     std::vector<WeaponComponentReturn> returned;
 };
 
+[[nodiscard]] bool weaponComponentAccessible(const ProfileState &, AssetInstanceId) noexcept;
 [[nodiscard]] ProfileValidationResult validateWeaponComponents(const ProfileState &, const ContentRegistry &);
 [[nodiscard]] WeaponUseDefinition effectiveWeaponUse(const ProfileState &, const ContentRegistry &, AssetInstanceId);
 [[nodiscard]] WeaponComponentPlan queryWeaponComponentChange(const ProfileState &, const ContentRegistry &, const WeaponComponentCommand &);

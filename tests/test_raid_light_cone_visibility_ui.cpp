@@ -1,5 +1,7 @@
 #include "app.h"
 #include "raid_camera.h"
+#include "player_transition.h"
+#include "test_temp_directory.h"
 #include "save_repository.h"
 #include <algorithm>
 #include <array>
@@ -9,7 +11,11 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <iostream>
+#include <map>
 #include <memory>
+#include <set>
+#include <thread>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -56,6 +62,7 @@ struct RaidLightConeVisibilityUiTestAccess
         a.gameSession_.world_ = std::make_unique<GameplayWorld>(c);
     }
     static GameFlow &flow(App &a) { return a.gameFlow_; }
+    static void pumpPersistence(App &a, float seconds) { a.updateInventoryUiPersistence(seconds); }
     static void frame(App &a)
     {
         a.windowHasInputFocus_ = true;
@@ -146,6 +153,22 @@ struct RaidLightConeVisibilityUiTestAccess
         const auto assets = std::filesystem::path(__FILE__).parent_path().parent_path() / "assets";
         const auto root = assets.generic_string() + "/";
         return a.frontierRoadArt_.load(a.renderer_, root) && a.frontierSurfaceArt_.load(a.renderer_, root);
+    }
+    static bool loadEncounterAssets(App &a)
+    {
+        if (!a.loadTextures()) return false;
+        a.urbanWildlifeArtLoadAttempted_ = true;
+        return a.urbanWildlifeArt_.load(a.renderer_, a.assetRoot_);
+    }
+    static const RaidUrbanWildlifeArt &birds(const App &a) { return a.urbanWildlifeArt_; }
+    static void sceneWithoutBirdPixels(App &a)
+    {
+        // Preserve every object and the current simulation frame; remove only
+        // the bird textures for the control image. Production code still runs
+        // the same outdoor lighting, occlusion and compositing passes.
+        auto textures = std::move(a.urbanWildlifeArt_);
+        a.renderRaidWorldForPresentation();
+        a.urbanWildlifeArt_ = std::move(textures);
     }
     static void scene(App &a) { a.renderRaidWorldForPresentation(); }
     static void reticle(App &a) { a.renderAimCrosshair(); }
@@ -1446,3 +1469,236 @@ TEST_F(RaidLightConeVisibilityUiTest, LargeMapRoundTripKeepsAvatarAndReticleAlig
     face(session(), raidScreenToWorld(anchor,A::camera(*app)));
     inspect(true);
 }
+
+// Each route is determined by the terrain and its destination before seeing any
+// bird positions. Two consecutive rendered samples are required for an encounter.
+namespace
+{
+struct BirdWalkCase
+{
+    std::uint64_t seed;
+    bool toLandmark;
+};
+class BirdEncounterWalkTest : public testing::TestWithParam<BirdWalkCase>
+{
+protected:
+    raidline::test::TemporaryDirectory scratch;
+    std::unique_ptr<App> app;
+    SDL_Renderer *renderer{};
+    SDL_Surface *surface{};
+
+    void SetUp() override
+    {
+        scratch.claim("raidline-birdwalk-", "walk");
+        ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
+        surface = SDL_CreateSurface(1280, 720, SDL_PIXELFORMAT_RGBA32);
+        ASSERT_NE(surface, nullptr);
+        renderer = SDL_CreateSoftwareRenderer(surface);
+        ASSERT_NE(renderer, nullptr);
+        app = std::make_unique<App>();
+        ASSERT_TRUE(A::attach(*app, renderer));
+        ASSERT_TRUE(A::loadEncounterAssets(*app)) << SDL_GetError();
+        const char *optionalProfile = std::getenv("RAIDLINE_BIRD_WALK_PROFILE_DIR");
+        const bool useProfile = optionalProfile && GetParam().seed == 4430206199210330501ULL;
+        if (useProfile)
+        {
+            for (const char *slot : {"profile.json", "profile.backup.json"})
+                std::filesystem::copy_file(std::filesystem::u8path(optionalProfile) / slot, scratch.path() / slot);
+        }
+        else
+        {
+            const auto profile = makeNewAlphaProfile("frontier-bird-walk", publishedContentRegistry());
+            ASSERT_TRUE(SaveRepository{scratch.path()}.save(profile, publishedContentRegistry().contentVersion()).succeeded);
+        }
+        auto &flow = A::flow(*app);
+        flow.configurePersistence(scratch.path());
+        ASSERT_TRUE(flow.continueGame());
+        auto &session = flow.gameSession();
+        const auto submission = useProfile ? flow.requestDeploy(kFreightCrateMapId)
+            : session.requestDeployAlpha({GetParam().seed, kFreightCrateMapId});
+        ASSERT_TRUE(submission.accepted) << submission.message;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
+        while (flow.state() == GameFlowState::Base && std::chrono::steady_clock::now() < deadline)
+        {
+            session.updateInventoryPersistence(0);
+            for (const auto &reply : session.takeProfileUiCompletions())
+            {
+                if (reply.requestId != submission.requestId) continue;
+                ASSERT_TRUE(reply.succeeded) << reply.message;
+                ASSERT_TRUE(flow.completeDeploy(reply.requestId));
+            }
+            if (flow.state() == GameFlowState::Base) std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        ASSERT_EQ(flow.state(), GameFlowState::Raid);
+        ASSERT_EQ(session.profile().pendingRaid->seed, GetParam().seed);
+        ASSERT_TRUE(session.world().lightConeObservationEnabled());
+    }
+    void TearDown() override
+    {
+        if (app) A::detach(*app);
+        app.reset();
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroySurface(surface);
+        SDL_Quit();
+    }
+
+    using OwnedPixels = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+    struct Candidate
+    {
+        std::uint64_t flock;
+        SDL_Rect screen;
+        OwnedPixels withBird{nullptr, SDL_DestroySurface};
+    };
+
+    void readVisibleFlocks(const std::set<std::uint64_t> &seen, std::set<std::uint64_t> &visible)
+    {
+        const auto &world = A::flow(*app).gameSession().world();
+        const Vec2 camera = A::camera(*app);
+        const SDL_Rect full{0, 0, 1280, 720};
+        std::vector<Candidate> candidates;
+        for (const auto &bird : world.urbanWildlife())
+        {
+            if (!bird.grounded || seen.contains(bird.flockId)) continue;
+            const auto pose = A::birds(*app).project(bird);
+            ASSERT_TRUE(pose);
+            const auto &box = pose->destination;
+            SDL_Rect screen{static_cast<int>(std::floor(box.x - camera.x)) - 1,
+                static_cast<int>(std::floor(box.y - camera.y)) - 1,
+                static_cast<int>(box.w) + 3, static_cast<int>(box.h) + 3};
+            SDL_Rect intersection{};
+            if (SDL_GetRectIntersection(&screen, &full, &intersection) &&
+                world.raidBoundsObservable({{box.x, box.y}, {box.w, box.h}}))
+                candidates.push_back({bird.flockId, intersection});
+        }
+        if (candidates.empty()) return;
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        ASSERT_TRUE(SDL_RenderClear(renderer));
+        A::scene(*app);
+        for (auto &candidate : candidates)
+        {
+            candidate.withBird.reset(SDL_RenderReadPixels(renderer, &candidate.screen));
+            ASSERT_TRUE(candidate.withBird) << SDL_GetError();
+        }
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        ASSERT_TRUE(SDL_RenderClear(renderer));
+        A::sceneWithoutBirdPixels(*app);
+        for (auto &candidate : candidates)
+        {
+            OwnedPixels control{SDL_RenderReadPixels(renderer, &candidate.screen), SDL_DestroySurface};
+            ASSERT_TRUE(control) << SDL_GetError();
+            int changed{};
+            for (int y = 0; y < control->h && changed < 8; ++y)
+            {
+                for (int x = 0; x < control->w && changed < 8; ++x)
+                {
+                    Uint8 r{}, g{}, b{}, a{}, cr{}, cg{}, cb{}, ca{};
+                    ASSERT_TRUE(SDL_ReadSurfacePixel(candidate.withBird.get(), x, y, &r, &g, &b, &a));
+                    ASSERT_TRUE(SDL_ReadSurfacePixel(control.get(), x, y, &cr, &cg, &cb, &ca));
+                    if (std::max({std::abs(int(r) - cr), std::abs(int(g) - cg), std::abs(int(b) - cb)}) >= 12)
+                        ++changed;
+                }
+            }
+            if (changed >= 8) visible.insert(candidate.flock);
+        }
+    }
+};
+
+TEST_P(BirdEncounterWalkTest, GroundedBirdsAreVisibleAlongOrdinaryWalkingRoute)
+{
+    auto &session = A::flow(*app).gameSession();
+    const auto initialBirds = session.world().urbanWildlife();
+    const auto birdCount = initialBirds.size();
+    std::map<std::uint64_t, unsigned> flockSizes;
+    for (const auto &bird : initialBirds)
+        ++flockSizes[bird.flockId];
+    ASSERT_GE(flockSizes.size(), 24U);
+    ASSERT_LE(flockSizes.size(), 32U);
+    for (const auto &[id, size] : flockSizes)
+    {
+        ASSERT_NE(id, 0U);
+        ASSERT_GE(size, 1U);
+        ASSERT_LE(size, 2U);
+    }
+    const auto &map = publishedContentRegistry().map(kFreightCrateMapId);
+    const auto &raid = *session.profile().pendingRaid;
+    const auto routesFrom = [&](Vec2 origin)
+    {
+        return raidWildlifeApproachRoutes(map.walkableBounds, origin, raid.extractionPoint,
+            raid.spatialLayout, map.proceduralOutdoor.columns, map.proceduralOutdoor.rows);
+    };
+    auto routes = routesFrom(raid.playerSpawn);
+    auto route = GetParam().toLandmark ? std::move(routes.landmark) : std::move(routes.extraction);
+    ASSERT_FALSE(route.empty());
+    const auto distance = [](Vec2 a, Vec2 b) { return std::hypot(a.x - b.x, a.y - b.y); };
+    const Vec2 start = opticTestPlayerCenter(session.world());
+    ASSERT_LT(distance(start, route.front()), 160.0F);
+    // Having reached a nearby landmark, continue naturally towards extraction.
+    if (GetParam().toLandmark)
+    {
+        const auto onward = routesFrom(route.back()).extraction;
+        route.insert(route.end(), onward.begin(), onward.end());
+    }
+    constexpr float step = 1.0F / 30.0F;
+    std::size_t waypoint = 1; // route.front() is the cell which already contains the player spawn
+    std::set<std::uint64_t> seen, previous;
+    std::vector<float> times;
+    Vec2 firstLook{}, firstOffset{}, finish = start;
+    unsigned elapsedFrames{};
+    for (unsigned frame = 1; frame <= 5400 && times.size() < 3; ++frame)
+    {
+        elapsedFrames = frame;
+        A::pumpPersistence(*app, step);
+        const auto &world = session.world();
+        const Vec2 player = opticTestPlayerCenter(world);
+        while (waypoint < route.size() && std::abs(route[waypoint].x - player.x) <= 8 &&
+               std::abs(route[waypoint].y - player.y) <= 8)
+            ++waypoint;
+        if (waypoint >= route.size() || !session.alphaRaidActive()) break;
+        const Vec2 next = route[waypoint];
+        const Vec2 look = route[std::min(route.size() - 1, waypoint + 2)];
+        const float length = std::max(1.0F, distance(look, player));
+        GameplayInput input;
+        input.moveLeft = next.x < player.x - 6;
+        input.moveRight = next.x > player.x + 6;
+        input.moveUp = next.y < player.y - 6;
+        input.moveDown = next.y > player.y + 6;
+        input.aimWorldPosition = {player.x + (look.x - player.x) * 350.0F / length,
+                                  player.y + (look.y - player.y) * 350.0F / length};
+        input.aimViewport = Rect{A::camera(*app), {1280, 720}};
+        A::flow(*app).update(input, step);
+        ASSERT_NE(session.state(), GameSessionState::SettlementBlocked) << session.persistenceMessage();
+        if (!session.alphaRaidActive()) break;
+        finish = opticTestPlayerCenter(session.world());
+        if (frame % 6 != 0) continue;
+        std::set<std::uint64_t> visible;
+        ASSERT_NO_FATAL_FAILURE(readVisibleFlocks(seen, visible));
+        for (const auto flock : visible)
+        {
+            if (!previous.contains(flock) || !seen.insert(flock).second) continue;
+            if (times.empty())
+            {
+                firstOffset = {finish.x - start.x, finish.y - start.y};
+                firstLook = {look.x - player.x, look.y - player.y};
+            }
+            times.push_back(frame * step);
+        }
+        previous = std::move(visible);
+    }
+    const auto routeName = GetParam().toLandmark ? "landmark" : "extraction";
+    std::cout << "Bird walk seed=" << GetParam().seed << " route=" << routeName
+              << " flocks=" << flockSizes.size() << " birds=" << birdCount
+              << " first observer from spawn=(" << firstOffset.x << "," << firstOffset.y
+              << ") looking=(" << firstLook.x << "," << firstLook.y
+              << ") elapsed=" << elapsedFrames * step << " waypoints=" << waypoint << "/" << route.size()
+              << " displacement=(" << finish.x - start.x << "," << finish.y - start.y
+              << ") grounded visible encounter seconds=" << testing::PrintToString(times) << '\n';
+    ASSERT_GE(times.size(), 3U);
+    EXPECT_LE(times[0], 30.0F);
+    EXPECT_LE(times[2], 180.0F);
+}
+
+INSTANTIATE_TEST_SUITE_P(Frontier, BirdEncounterWalkTest, testing::Values(
+    BirdWalkCase{4430206199210330501ULL, true}, BirdWalkCase{4430206199210330501ULL, false},
+    BirdWalkCase{11560031984868847711ULL, true}, BirdWalkCase{11560031984868847711ULL, false},
+    BirdWalkCase{319U, true}, BirdWalkCase{927U, false}));
+} // namespace

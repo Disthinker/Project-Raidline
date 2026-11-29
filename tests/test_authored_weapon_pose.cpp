@@ -181,7 +181,7 @@ TEST(AuthoredWeaponPoseTest, BaseAndRaidSampleTheAcceptedSwitchInsteadOfTheReque
         BaseWorld base;
         GameSession session;
         ASSERT_TRUE(session.startNewProfile("authored-weapon-pose"));
-        const auto rifle = equipStarter(session, alpha_content::rifle, EquipmentSlotKind::PrimaryWeapon);
+        const auto primary = equipStarter(session, ItemDefinitionId{"item.weapon.mp5"}, EquipmentSlotKind::PrimaryWeapon);
         const auto pistol = equipStarter(session, alpha_content::pistol, EquipmentSlotKind::Sidearm);
         if (raid) ASSERT_TRUE(session.deployAlpha(77123));
         const auto tick = [&](GameplayInput input, float dt) {
@@ -193,15 +193,15 @@ TEST(AuthoredWeaponPoseTest, BaseAndRaidSampleTheAcceptedSwitchInsteadOfTheReque
         input.moveRight = true;
         input.aimDownSights = true;
         auto sample = tick(input, 0.02F);
-        ASSERT_EQ(sample.active.id, rifle);
-        ASSERT_EQ(sample.active.kind, AuthoredGunKind::Rifle);
+        ASSERT_EQ(sample.active.id, primary);
+        ASSERT_EQ(sample.active.kind, AuthoredGunKind::Compact);
         EXPECT_EQ(sample.motion.clip, Clip::StandToWalk);
         input.weaponSlotJustPressed = EquipmentSlotKind::SecondaryWeapon; // empty
         EXPECT_EQ(tick(input, 0.03F).target.id, 0U);
         input.weaponSlotJustPressed = EquipmentSlotKind::Sidearm;
         sample = tick(input, 0.03F);
         ASSERT_EQ(sample.target.id, pistol);
-        EXPECT_EQ(sample.active.id, rifle);
+        EXPECT_EQ(sample.active.id, primary);
         EXPECT_EQ(sample.target.kind, AuthoredGunKind::Pistol);
         EXPECT_TRUE(sample.aimRequested);
         ASSERT_GT(sample.switchProgress, 0.0F);
@@ -211,7 +211,7 @@ TEST(AuthoredWeaponPoseTest, BaseAndRaidSampleTheAcceptedSwitchInsteadOfTheReque
         input.reloadGestureJustPressed = true;
         sample = tick(input, 0.01F);
         EXPECT_EQ(sample.target.id, 0U);
-        EXPECT_EQ(sample.active.id, rifle);
+        EXPECT_EQ(sample.active.id, primary);
         input.reloadGestureJustPressed = false;
         input.weaponSlotJustPressed = EquipmentSlotKind::Sidearm;
         ASSERT_EQ(tick(input, 0.01F).target.id, pistol);

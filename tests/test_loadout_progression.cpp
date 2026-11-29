@@ -21,7 +21,7 @@ namespace
         const AssetInstanceId weapon = equip(
             profile,
             content,
-            "item.weapon.rifle_5_45_service",
+            "item.weapon.m4a1",
             EquipmentSlotKind::PrimaryWeapon);
         equip(
             profile,
@@ -123,7 +123,7 @@ TEST(LoadoutProgressionTest, ProjectionReportsEachRealLoadoutGap)
     equip(
         profile,
         content,
-        "item.weapon.pistol_basic",
+        "item.weapon.g17",
         EquipmentSlotKind::Sidearm);
     const AssetInstanceId rig = equip(
         profile,

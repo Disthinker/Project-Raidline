@@ -65,7 +65,7 @@ void armSession(GameSession &session, unsigned startHour, bool withLamp = true)
     if (withLamp)
     {
         const auto weapon = addItem(profile, rifle);
-        const auto sidearm = findItem(profile, pistol);
+        const auto sidearm = addItem(profile, pistol);
         ASSERT_NE(weapon, 0U);
         ASSERT_NE(sidearm, 0U);
         for (const auto &part : {rail, grip, lamp})

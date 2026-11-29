@@ -5,6 +5,29 @@
 #include <set>
 #include <stdexcept>
 
+bool weaponComponentAccessible(const ProfileState &profile, AssetInstanceId id) noexcept
+{
+    return !profile.activeBaseDefense && (profile.pendingRaid ? assetIsCarried(profile, id) : assetIsBaseAccessible(profile, id));
+}
+
+namespace
+{
+std::set<ItemDefinitionId> installedParts(const ProfileState &profile, AssetInstanceId weapon)
+{
+    std::set<ItemDefinitionId> parts;
+    for (const auto &[id, record] : profile.assets.records()) {
+        const auto *owner = std::get_if<InstalledWeaponComponentLocation>(&record.location);
+        if (owner && owner->weaponAssetId == weapon) parts.insert(record.definitionId);
+    }
+    return parts;
+}
+bool prerequisitesMet(const WeaponMountRule &rule, const std::set<ItemDefinitionId> &installed)
+{
+    return std::all_of(rule.requiresAll.begin(), rule.requiresAll.end(),
+        [&](const auto &part) { return installed.contains(part); });
+}
+}
+
 ProfileValidationResult validateWeaponComponents(const ProfileState &profile, const ContentRegistry &content)
 {
     std::set<std::pair<AssetInstanceId, WeaponComponentSlot>> slots;
@@ -18,10 +41,19 @@ ProfileValidationResult validateWeaponComponents(const ProfileState &profile, co
             const auto *weapon = profile.assets.find(location->weaponAssetId);
             if (!definition.weaponComponent || !weapon || id == weapon->instanceId || asset.quantity != 1 ||
                 !content.item(weapon->definitionId).weaponUse ||
-                definition.weaponComponent->weaponDefinitionId != weapon->definitionId ||
-                !slots.emplace(weapon->instanceId, definition.weaponComponent->slot).second)
+                !weaponComponentSlotFor(definition, weapon->definitionId))
                 return {false, "invalid installed weapon component"};
-            if (definition.weaponComponent->slot == WeaponComponentSlot::Optic &&
+            const auto slot = *weaponComponentSlotFor(definition, weapon->definitionId);
+            if (!slots.emplace(weapon->instanceId, slot).second)
+                return {false, "invalid installed weapon component"};
+            if (const auto *rule = definition.weaponComponent->mountFor(weapon->definitionId);
+                rule && (!rule->requiresAll.empty() || !rule->excludes.empty())) {
+                const auto parts = installedParts(profile, weapon->instanceId);
+                if (!prerequisitesMet(*rule, parts)) return {false, "MOUNT PREREQUISITE REQUIRED"};
+                for (const auto &conflict : rule->excludes)
+                    if (parts.contains(conflict)) return {false, "CONFLICTING COMPONENT INSTALLED"};
+            }
+            if (definition.weaponComponent->mounts.empty() && slot == WeaponComponentSlot::Optic &&
                 !content.item(weapon->definitionId).weaponUse->providesOpticMount)
                 return {false, "OPTIC MOUNT REQUIRED"};
             if (profile.recoveryTask && recoveryTaskForAsset(profile, id) &&
@@ -64,7 +96,7 @@ WeaponUseDefinition effectiveWeaponUse(const ProfileState &profile, const Conten
         ergonomics += component.ergonomics;
         accuracy += component.accuracy;
         range += component.effectiveRange;
-        if (component.slot == WeaponComponentSlot::Optic)
+        if (weaponComponentSlotFor(component, weapon->definitionId) == WeaponComponentSlot::Optic)
             result.optic = component.optic;
         result.acoustics.noiseRadiusMultiplier *= component.acoustics.noiseRadiusMultiplier;
         result.acoustics.fireGain *= component.acoustics.fireGain;
@@ -89,31 +121,28 @@ WeaponComponentPlan prepare(ProfileState &candidate, const ContentRegistry &cont
     const auto reject = [&plan](DomainErrorCode error, const char *message) { plan.error = error; plan.message = message; return plan; };
     if (const auto validation = validateProfileState(candidate, content); !validation.valid)
     { plan.error = DomainErrorCode::InvalidProfile; plan.message = validation.message; return plan; }
-    if (candidate.pendingRaid || candidate.activeBaseDefense)
+    if (candidate.activeBaseDefense)
         return reject(DomainErrorCode::IllegalDestination, "MODIFICATION REQUIRES BASE");
     const auto *weapon = candidate.assets.find(command.weaponAssetId);
-    if (!weapon || !assetIsBaseAccessible(candidate, command.weaponAssetId) || !content.item(weapon->definitionId).weaponUse)
+    if (!weapon || !weaponComponentAccessible(candidate, command.weaponAssetId) || !content.item(weapon->definitionId).weaponUse)
         return reject(DomainErrorCode::MissingAsset, "SELECT AN ACCESSIBLE WEAPON");
     // Supported platform is derived from published capabilities, not a display label.
     bool platform = false;
     for (const auto &definition : content.items())
-        platform |= definition.weaponComponent && definition.weaponComponent->weaponDefinitionId == weapon->definitionId;
+        platform |= weaponComponentSlotFor(definition, weapon->definitionId).has_value();
     if (!platform) return reject(DomainErrorCode::IncompatibleEquipment, "UNSUPPORTED WEAPON PLATFORM");
-    if (command.slot != WeaponComponentSlot::Barrel && command.slot != WeaponComponentSlot::Handguard &&
-        command.slot != WeaponComponentSlot::Grip && command.slot != WeaponComponentSlot::Light &&
-        command.slot != WeaponComponentSlot::Muzzle && command.slot != WeaponComponentSlot::Optic)
-        return reject(DomainErrorCode::IncompatibleEquipment, "INVALID COMPONENT SLOT");
-    if (command.slot == WeaponComponentSlot::Optic &&
-        !content.item(weapon->definitionId).weaponUse->providesOpticMount)
-        return reject(DomainErrorCode::IncompatibleEquipment, "OPTIC MOUNT REQUIRED");
+    if (weaponComponentSlotKey(command.slot).empty())
+        return reject(DomainErrorCode::IncompatibleEquipment, "UNSUPPORTED SLOT");
+    std::optional<StoredAssetLocation> freed;
     if (command.componentAssetId)
     {
         const auto *component = candidate.assets.find(command.componentAssetId);
-        if (!component || !assetIsBaseAccessible(candidate, component->instanceId) ||
+        if (!component || !weaponComponentAccessible(candidate, component->instanceId) ||
             !std::holds_alternative<StoredAssetLocation>(component->location))
             return reject(DomainErrorCode::MissingAsset, "SELECT A LOOSE COMPONENT");
         const auto &definition = content.item(component->definitionId).weaponComponent;
-        if (!definition || definition->weaponDefinitionId != weapon->definitionId || definition->slot != command.slot)
+        freed = std::get<StoredAssetLocation>(component->location);
+        if (!definition || weaponComponentSlotFor(*definition, weapon->definitionId) != command.slot)
             return reject(DomainErrorCode::IncompatibleEquipment, "INCOMPATIBLE COMPONENT");
     }
     plan.before = effectiveWeaponUse(candidate, content, command.weaponAssetId);
@@ -121,7 +150,7 @@ WeaponComponentPlan prepare(ProfileState &candidate, const ContentRegistry &cont
     for (const auto &[id, asset] : candidate.assets.records())
     {
         const auto *parent = std::get_if<InstalledWeaponComponentLocation>(&asset.location);
-        if (parent && parent->weaponAssetId == command.weaponAssetId && content.item(asset.definitionId).weaponComponent->slot == command.slot)
+        if (parent && parent->weaponAssetId == command.weaponAssetId && weaponComponentSlotFor(content.item(asset.definitionId), weapon->definitionId) == command.slot)
             removed.push_back(id);
     }
     if (!command.componentAssetId && removed.empty())
@@ -131,44 +160,76 @@ WeaponComponentPlan prepare(ProfileState &candidate, const ContentRegistry &cont
     for (auto id : removed) { outgoing.push_back(*candidate.assets.find(id)); static_cast<void>(candidate.assets.erase(id)); }
     if (command.componentAssetId)
         candidate.assets.findMutable(command.componentAssetId)->location = InstalledWeaponComponentLocation{command.weaponAssetId};
-    bool rail = false, lightMount = false;
-    for (const auto &[id, asset] : candidate.assets.records())
-    {
-        const auto *parent = std::get_if<InstalledWeaponComponentLocation>(&asset.location);
-        if (parent && parent->weaponAssetId == command.weaponAssetId)
-        {
-            rail |= content.item(asset.definitionId).weaponComponent->providesUnderbarrel;
-            lightMount |= content.item(asset.definitionId).weaponComponent->providesLightMount;
+    // Resolve the full dependency chain before finding space for outgoing parts.
+    for (;;) {
+        bool rail = false, lightMount = false;
+        const auto parts = installedParts(candidate, command.weaponAssetId);
+        for (const auto &part : parts) {
+            const auto &cap = *content.item(part).weaponComponent;
+            rail |= cap.providesUnderbarrel;
+            lightMount |= cap.providesLightMount;
         }
-    }
-    if (!rail || !lightMount)
-    {
         removed.clear();
-        for (const auto &[id, asset] : candidate.assets.records())
-        {
-            const auto *parent = std::get_if<InstalledWeaponComponentLocation>(&asset.location);
-            if (parent && parent->weaponAssetId == command.weaponAssetId &&
-                ((!rail && content.item(asset.definitionId).weaponComponent->requiresUnderbarrel) ||
-                 (!lightMount && content.item(asset.definitionId).weaponComponent->requiresLightMount)))
-            {
+        for (const auto &[id, asset] : candidate.assets.records()) {
+            const auto *owner = std::get_if<InstalledWeaponComponentLocation>(&asset.location);
+            if (!owner || owner->weaponAssetId != command.weaponAssetId) continue;
+            const auto &cap = *content.item(asset.definitionId).weaponComponent;
+            const auto *rule = cap.mountFor(weapon->definitionId);
+            if ((rule && !prerequisitesMet(*rule, parts)) || (!rail && cap.requiresUnderbarrel) ||
+                (!lightMount && cap.requiresLightMount)) {
                 if (id == command.componentAssetId)
-                    return reject(DomainErrorCode::IncompatibleEquipment, content.item(asset.definitionId).weaponComponent->requiresLightMount ? "LIGHT MOUNT REQUIRED" : "UNDERBARREL RAIL REQUIRED");
+                    return reject(DomainErrorCode::IncompatibleEquipment, cap.requiresLightMount
+                        ? "LIGHT MOUNT REQUIRED" : cap.requiresUnderbarrel ? "UNDERBARREL RAIL REQUIRED" : "MOUNT PREREQUISITE REQUIRED");
                 removed.push_back(id);
             }
         }
-        for (auto id : removed) { outgoing.push_back(*candidate.assets.find(id)); static_cast<void>(candidate.assets.erase(id)); }
+        if (removed.empty()) {
+            for (const auto &part : parts) {
+                const auto *rule = content.item(part).weaponComponent->mountFor(weapon->definitionId);
+                if (rule && std::any_of(rule->excludes.begin(),rule->excludes.end(),
+                    [&](const auto &conflict){ return parts.contains(conflict); }))
+                    return reject(DomainErrorCode::IncompatibleEquipment,"CONFLICTING COMPONENT INSTALLED");
+            }
+            break;
+        }
+        for (auto id : removed) {
+            outgoing.push_back(*candidate.assets.find(id));
+            static_cast<void>(candidate.assets.erase(id));
+        }
+    }
+    std::vector<ProfileContainerId> containers;
+    if (freed) containers.push_back(freed->container);
+    if (!candidate.pendingRaid) containers.push_back(ProfileContainerId::stash());
+    for (const auto equipment : {EquipmentSlotKind::Backpack, EquipmentSlotKind::ChestRig}) {
+        const auto owner = equippedAsset(candidate, equipment);
+        if (!owner) continue;
+        const auto &storage = content.item(candidate.assets.find(*owner)->definitionId);
+        for (std::size_t i=0; i<storage.containerCompartments.size(); ++i)
+            containers.push_back(ProfileContainerId::compartment(*owner,static_cast<std::uint32_t>(i)));
     }
     for (auto &asset : outgoing)
     {
         const auto &definition = content.item(asset.definitionId);
-        auto position = findFirstProfileFit(candidate, content, ProfileContainerId::stash(), definition, asset.orientation);
-        if (!position && definition.canRotate)
-        {
-            asset.orientation = asset.orientation == ItemOrientation::Degrees0 ? ItemOrientation::Degrees90 : ItemOrientation::Degrees0;
-            position = findFirstProfileFit(candidate, content, ProfileContainerId::stash(), definition, asset.orientation);
+        std::optional<StoredAssetLocation> placement;
+        auto fit = [&](ProfileContainerId container, const std::optional<GridPosition> &preferred) {
+            for (int turn=0; turn<(definition.canRotate?2:1); ++turn) {
+                const auto orientation = turn == 0 ? asset.orientation : rotatedClockwise(asset.orientation);
+                const auto origin = preferred ? preferred : findFirstProfileFit(candidate, content, container, definition, orientation);
+                if (origin && profilePlacementFits(candidate,content,container,*origin,definition,orientation)) {
+                    asset.orientation = orientation;
+                    placement = StoredAssetLocation{container,*origin};
+                    return;
+                }
+            }
+        };
+        if (freed) fit(freed->container,freed->origin);
+        for (const auto &container : containers) {
+            if (placement) break;
+            fit(container,std::nullopt);
         }
-        if (!position) return reject(DomainErrorCode::Capacity, "STASH SPACE REQUIRED FOR ALL REMOVED COMPONENTS");
-        const StoredAssetLocation destination{ProfileContainerId::stash(), *position};
+        if (!placement) return reject(DomainErrorCode::Capacity, candidate.pendingRaid
+            ? "CARRIED SPACE REQUIRED FOR REMOVED COMPONENTS" : "STASH SPACE REQUIRED FOR ALL REMOVED COMPONENTS");
+        const auto destination = *placement;
         asset.location = destination;
         plan.returned.push_back({asset.instanceId, destination});
         if (!candidate.assets.insertLoaded(std::move(asset)))

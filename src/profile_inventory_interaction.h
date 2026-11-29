@@ -34,6 +34,12 @@ struct WeaponInstallTarget
     friend bool operator==(const WeaponInstallTarget &, const WeaponInstallTarget &) = default;
 };
 
+struct WeaponComponentDropTarget
+{
+    AssetInstanceId weaponAssetId{};
+    friend bool operator==(const WeaponComponentDropTarget &, const WeaponComponentDropTarget &) = default;
+};
+
 struct WeaponMaintenanceTarget
 {
     AssetInstanceId weaponAssetId{};
@@ -62,6 +68,7 @@ using ProfileDropTarget = std::variant<
     MagazineLoadTarget,
     WeaponInstallTarget,
     WeaponMaintenanceTarget,
+    WeaponComponentDropTarget,
     ArmorMaintenanceTarget,
     BaseGroundTarget>;
 

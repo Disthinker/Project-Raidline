@@ -7,6 +7,7 @@
 inline nlohmann::json contentBeforeHospitalLandmarkInteriorsJson()
 {
     auto document = nlohmann::json::parse(publishedContentJson());
+    document["content_version"] = kHospitalHybridOutdoorContentVersion;
     auto &recipes = document.at("base_manufacturing").at("recipes");
     std::erase_if(recipes.get_ref<nlohmann::json::array_t &>(), [](const auto &recipe) {
         return recipe.at("id") == "base_manufacturing.noise_decoy" ||

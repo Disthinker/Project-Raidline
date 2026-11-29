@@ -329,6 +329,20 @@ std::shared_ptr<PreparedPlayerTransition> GameSession::prepareAlphaDeployment(
         worldConfig.deferPlayerDamageResolution = true;
         worldConfig.ballisticBlockers = std::move(blockers);
         worldConfig.outdoorLayout = snapshot.spatialLayout;
+        if (ordinaryToolsEnabled && !snapshot.specialistRescue &&
+            snapshot.mapDefinitionId ==
+                MapDefinitionId{"map.raid.frontier_exchange"})
+        {
+            std::vector<Vec2> initialThreats;
+            initialThreats.reserve(worldConfig.initialEnemies.size());
+            for (const auto &enemy : worldConfig.initialEnemies)
+                initialThreats.push_back({enemy.position.x + enemy.size.x * 0.5F,
+                    enemy.position.y + enemy.size.y * 0.5F});
+            worldConfig.urbanWildlifeHabitats = chooseRaidUrbanWildlifeHabitats(
+                snapshot.seed, map.walkableBounds, snapshot.playerSpawn, snapshot.extractionPoint,
+                snapshot.spatialLayout, map.proceduralOutdoor.columns, map.proceduralOutdoor.rows,
+                initialThreats);
+        }
         worldConfig.volatileBarrels = snapshot.volatileBarrels;
         worldConfig.outdoorColumns = map.proceduralOutdoor.columns;
         worldConfig.outdoorRows = map.proceduralOutdoor.rows;

@@ -1,3 +1,4 @@
+#include "historical_gunsmith_fixture.h"
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -124,20 +125,20 @@ TEST(WeaponSuppressorRuntimeTest, ARealEquippedSessionShotUsesTheInstalledCompon
     for (bool quiet : {false, true})
     {
         SCOPED_TRACE(quiet ? "suppressed" : "ordinary");
-        auto profile = makeNewPublishedProfile("session-acoustics", content());
-        const auto gun = find(profile, rifle);
+        auto profile = makeNewAlphaProfile("session-acoustics", content());
+        const auto gun = raidline::test::addHistoricalGunsmithAsset(profile, content(), rifle);
         ASSERT_NE(gun, 0U);
         if (quiet)
         {
-            profile.currency = 1000;
-            ASSERT_TRUE(executeEconomy(profile, content(), PurchaseCommand{suppressor, 1},
-                {profile.revision, "buy"}).succeeded);
+            ASSERT_NE(raidline::test::addHistoricalGunsmithAsset(profile, content(), suppressor), 0U);
             ASSERT_TRUE(executeWeaponComponentChange(profile, content(),
                 {gun, WeaponComponentSlot::Muzzle, find(profile, suppressor)},
                 {profile.revision, "install"}).succeeded);
         }
-        const auto magazine = find(profile, ItemDefinitionId{"item.magazine.5_45x39_30"});
-        const auto ammo = find(profile, ItemDefinitionId{"item.ammunition.5_45x39_standard"});
+        const auto magazine = raidline::test::addHistoricalGunsmithAsset(profile, content(),
+            ItemDefinitionId{"item.magazine.5_45x39_30"});
+        const auto ammo = raidline::test::addHistoricalGunsmithAsset(profile, content(),
+            ItemDefinitionId{"item.ammunition.5_45x39_standard"}, 3);
         ASSERT_NE(magazine, 0U);
         ASSERT_NE(ammo, 0U);
         ASSERT_TRUE(executeWeaponAmmo(profile, content(), LoadMagazineCommand{magazine, ammo, 3},

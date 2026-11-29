@@ -1,3 +1,4 @@
+#include "historical_gunsmith_fixture.h"
 #include <gtest/gtest.h>
 
 #include "economy_domain.h"
@@ -27,11 +28,9 @@ AssetInstanceId looseSuppressor(const ProfileState &profile)
 
 ProfileState supplied()
 {
-    auto profile = makeNewPublishedProfile("suppressor-domain", content());
-    profile.currency = 1000;
-    const auto receipt = executeEconomy(profile, content(), PurchaseCommand{suppressor, 1},
-        {profile.revision, "purchase-suppressor"});
-    EXPECT_TRUE(receipt.succeeded) << receipt.message;
+    auto profile = makeNewAlphaProfile("suppressor-domain", content());
+    for (const auto &item : {rifle, barrel, ItemDefinitionId{"item.weapon.pistol_basic"}, suppressor})
+        EXPECT_NE(raidline::test::addHistoricalGunsmithAsset(profile, content(), item), 0U);
     return profile;
 }
 
@@ -176,8 +175,7 @@ TEST(WeaponSuppressorAcousticsTest, ReplacingMuzzleReturnsTheOldInstanceWithoutS
     const auto weapon = find(profile, rifle), original = looseSuppressor(profile);
     ASSERT_TRUE(change(profile, weapon, WeaponComponentSlot::Muzzle, original,
         "install-first").succeeded);
-    ASSERT_TRUE(executeEconomy(profile, content(), PurchaseCommand{suppressor, 1},
-        {profile.revision, "buy-replacement"}).succeeded);
+    ASSERT_NE(raidline::test::addHistoricalGunsmithAsset(profile, content(), suppressor), 0U);
     const auto replacement = looseSuppressor(profile);
     ASSERT_NE(replacement, 0U);
     ASSERT_NE(original, replacement);

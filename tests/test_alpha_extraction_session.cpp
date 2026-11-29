@@ -44,6 +44,14 @@ private:
     std::filesystem::path path_;
 };
 
+AssetInstanceId historicalStashGun(ProfileState &profile, const ContentRegistry &content, const ItemDefinitionId &id)
+{
+    const auto &item = content.item(id);
+    const auto position = findFirstProfileFit(profile,content,ProfileContainerId::stash(),item,ItemOrientation::Degrees0);
+    if (!position) throw std::logic_error{"historical test weapon has no stash space"};
+    return profile.assets.create(item,StoredAssetLocation{ProfileContainerId::stash(),*position});
+}
+
 std::vector<AssetInstanceId> assets(
     const ProfileState &profile,
     const ItemDefinitionId &definitionId)
@@ -143,13 +151,12 @@ TEST(AlphaExtractionSessionTest, ExpandingAmmoFollowsLootWorkshopMixedFireAndExt
     profile.tutorial = TutorialProgress::Complete;
     for (const auto material : assets(profile, precision))
         ASSERT_TRUE(profile.assets.erase(material));
-    const auto guns = assets(profile, ItemDefinitionId{"item.weapon.rifle_5_45_service"});
+    const auto gun = historicalStashGun(profile,content,ItemDefinitionId{"item.weapon.rifle_5_45_service"});
     const auto magazines = assets(profile, ItemDefinitionId{"item.magazine.5_45x39_30"});
     const auto backpacks = assets(profile, alpha_content::backpack);
-    ASSERT_FALSE(guns.empty());
+    ASSERT_NE(gun,0U);
     ASSERT_FALSE(magazines.empty());
     ASSERT_FALSE(backpacks.empty());
-    const auto gun = guns.front();
     const auto magazine = magazines.front();
     ASSERT_TRUE(executeInventory(profile, content,
         InventoryEquipCommand{backpacks.front(), EquipmentSlotKind::Backpack},
@@ -3850,9 +3857,7 @@ TEST(AlphaExtractionSessionTest, InstalledHighOpticOpensInBaseAndRaidAndBlocksHe
     auto profile = makeNewPublishedProfile("optics-session", content);
     const ItemDefinitionId rifle{"item.weapon.rifle_5_45_service"};
     const auto &optic = content.item(ItemDefinitionId{"item.component.optic_4x_5_45"});
-    const auto guns = assets(profile, rifle);
-    ASSERT_FALSE(guns.empty());
-    const auto gun = guns.front();
+    const auto gun = historicalStashGun(profile,content,rifle);
     const auto grid = findFirstProfileFit(profile, content, ProfileContainerId::stash(),
         optic, ItemOrientation::Degrees0);
     ASSERT_TRUE(grid);
@@ -3926,9 +3931,7 @@ TEST(AlphaExtractionSessionTest, OpticTransitionUsesHandlingAfterInstallation)
         SCOPED_TRACE(fitSuppressor);
         auto profile = makeNewPublishedProfile("optic-handling", content);
         profile.tutorial = TutorialProgress::Complete;
-        const auto guns = assets(profile, rifle);
-        ASSERT_FALSE(guns.empty());
-        const auto gun = guns.front();
+        const auto gun = historicalStashGun(profile,content,rifle);
         std::vector<ItemDefinitionId> parts{optic};
         if (fitSuppressor)
             parts.push_back(suppressor);
