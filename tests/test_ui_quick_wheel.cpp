@@ -440,8 +440,13 @@ TEST_F(UiQuickWheelTest, SameMedicalModelTotalsAllInstancesAndBindsLowestRemaini
     ASSERT_TRUE(session().raidActionState().active());
     const auto *action=std::get_if<MedicalRaidAction>(&*session().raidActionState().active());
     ASSERT_NE(action,nullptr);EXPECT_EQ(action->medicalAssetId,low);
-    A::frame(*app,6);
-    EXPECT_EQ(profile().assets.find(low),nullptr);
+    // Advance the same six seconds in ordinary frames. The first healing pulse
+    // spends the chosen charge before later world interactions can interrupt it.
+    for (int tick=0; tick<120 && profile().assets.find(low); ++tick) A::frame(*app,0.05F);
+    EXPECT_EQ(profile().assets.find(low),nullptr)
+        << "hp=" << profile().currentHealth << " active=" << session().raidActionState().active().has_value()
+        << " session=" << session().persistenceMessage()
+        << " profile=" << validateProfileState(profile(),c).message;
     EXPECT_EQ(profile().assets.find(medicines[0])->remainingCharges,oldUses);
 }
 TEST_F(UiQuickWheelTest, EmptySectorReleaseCannotUseOrAimAnotherItem) {

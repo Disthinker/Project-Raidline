@@ -41,6 +41,8 @@ enum class ProfileContainerKind
 
 inline constexpr InventoryGridSize kMedicalReserveGridSize{4U, 4U};
 
+inline const std::string kFirstBatchDeveloperWarehouseCatalogTransaction{"developer.warehouse_catalog.content_95"};
+
 struct ProfileContainerId
 {
     ProfileContainerKind kind{ProfileContainerKind::Stash};
@@ -1426,6 +1428,7 @@ struct PendingRaidSnapshot
     RaidTravelSnapshot travel;
     std::optional<BaseWishExpeditionSnapshot> wishFocus;
     bool hospitalNightVisionLoot{};
+    bool outdoorSurfacesV1{};
     std::optional<std::string> freightKeyLootSlotId;
     std::optional<RaidSealedFreightCrateSnapshot> sealedFreightCrate;
     std::optional<AssetInstanceId> fuelExtractionLootAssetId;
@@ -1441,6 +1444,8 @@ struct PendingRaidSnapshot
     std::vector<RaidSquadRole> squadOrder;
     std::vector<RaidFireSupportLoan> fireSupportCargo;
     int fireSupportHealth{100};
+    // A running expedition retains the exact item sources used at deployment.
+    bool firstBatchItemSources{};
 };
 
 struct LastRaidResult

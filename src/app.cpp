@@ -1,5 +1,6 @@
 // Implementation of the App class
 #include "app.h"
+#include "ui_raid_world_viewport.h"
 #include "authored_player_sprite.h"
 #include "ui_raid_illumination.h"
 #include "ui_weapon_optic_view.h"
@@ -14,6 +15,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -1193,6 +1195,19 @@ namespace
         const ItemCategory draggedCategory = draggedDefinition != nullptr
             ? draggedDefinition->category
             : ItemCategory::Loot;
+        if (draggedDefinition && draggedDefinition->weaponComponent)
+        {
+            // Equipment remains visible alongside an opened container.
+            for (const auto slot : kWeaponEquipmentSlots) {
+                if (!contains(equipmentSlotRect(slot), position)) continue;
+                if (const auto gun = equippedAsset(profile, slot))
+                    return WeaponComponentDropTarget{*gun};
+            }
+            if (const auto hit = profileAssetHitAt(profile, position, includeStash,
+                                                  externalContainerId, presentation);
+                hit && publishedContentRegistry().item(hit->asset->definitionId).weaponUse)
+                return WeaponComponentDropTarget{hit->asset->instanceId};
+        }
         if (allowBaseGround && contains(profileBaseGroundDropRect(), position))
         {
             return BaseGroundTarget{};
@@ -1600,6 +1615,7 @@ bool App::loadTextures()
         std::string{basePath} +
         "assets/";
 
+    frontierSurfaceArt_.load(renderer_, assetRoot); // Optional pack for new Frontier sorties.
     if (!frontierRoadArt_.load(renderer_, assetRoot))
         return false;
     const std::string backgroundPath =
@@ -1651,6 +1667,9 @@ bool App::loadTextures()
                    assetRoot, kPlayerAtlasPath, SDL_GetError());
         return false;
     }
+    if (!gunsmithArt_.load(renderer_, std::filesystem::u8path(assetRoot) / "gunsmith/v1"))
+        return false;
+    gunsmithArt_.loadHeldScalePilot(renderer_, std::filesystem::u8path(assetRoot) / "gunsmith/held_scale_pilot_v1");
     AuthoredWeaponLayer playerWeaponLayer;
     if (!playerWeaponLayer.load(renderer_, std::filesystem::u8path(assetRoot)))
     {
@@ -1720,12 +1739,31 @@ bool App::loadTextures()
         }
     }
 
+    std::map<ItemDefinitionId, Texture> catalogIcons, worldIcons;
+    for (const auto &item : publishedContentRegistry().items())
+    {
+        if (!item.visualAssetsPublished || legacyItemId(item.definitionId) ||
+            (!item.weaponUse && !item.weaponComponent))
+            continue;
+        auto icon = loadInventoryTexture(renderer_,
+            std::filesystem::u8path(assetRoot + item.inventoryTexturePath));
+        auto world = loadInventoryTexture(renderer_,
+            std::filesystem::u8path(assetRoot + item.worldTexturePath));
+        if (!icon.valid() || !world.valid()) return false;
+        catalogIcons.emplace(item.definitionId, std::move(icon));
+        worldIcons.emplace(item.definitionId, std::move(world));
+    }
+    catalogWeaponIcons_ = std::move(catalogIcons);
+    catalogWorldIcons_ = std::move(worldIcons);
+
     // 所有资源全部成功后，统一提交到 App 成员。
     backgroundTexture_ =
         std::move(backgroundTexture);
 
     playerAtlas_ = std::move(playerAtlas);
     playerWeaponLayer_ = std::move(playerWeaponLayer);
+    assetRoot_ = std::filesystem::u8path(assetRoot);
+    urbanWildlifeArtLoadAttempted_ = false;
     scavengerIdleTexture_ =
         std::move(scavengerIdleTexture);
 
@@ -1744,6 +1782,32 @@ bool App::loadTextures()
         std::move(inventoryItemTextures);
 
     return true;
+}
+
+// Called only after both slots failed the production reader.
+static std::string describeTrialSlotFailure(const std::filesystem::path &path)
+{
+    std::error_code error;
+    const auto status = std::filesystem::symlink_status(path, error);
+    if (error == std::errc::no_such_file_or_directory || (!error && !std::filesystem::exists(status)))
+        return "缺少文件";
+    if (error || !std::filesystem::is_regular_file(status))
+        return "无法安全读取此文件";
+    std::ifstream input(path, std::ios::binary);
+    if (!input) return "无法打开文件";
+    const std::string bytes{std::istreambuf_iterator<char>{input}, {}};
+    if (input.bad()) return "读取文件失败";
+    if (bytes.empty()) return "文件为空";
+    const auto result = deserializeProfileEnvelope(bytes, publishedContentRegistry());
+    if (result.profile) return "文件在检查期间发生变化，请重新启动";
+    const auto &reason = result.message;
+    fmt::print(stderr, "{}: {}\n", path.filename().string(), reason);
+    if (reason == "save checksum mismatch") return "完整性校验失败，文件内容与保存时不符";
+    if (reason.starts_with("unsupported") || reason.find("requires schema") != std::string::npos)
+        return "存档版本或内容格式与当前程序不兼容";
+    if (reason.starts_with("[json.exception.parse_error")) return "文件格式损坏，无法解析";
+    if (reason.starts_with("[json.exception.")) return "存档字段缺失或格式错误";
+    return "存档内容未通过一致性检查";
 }
 
 // Init SDL video subsystem and create window
@@ -1789,19 +1853,48 @@ bool App::initialize(std::string_view testProfile)
         const char *basePath = SDL_GetBasePath();
         std::error_code error;
         const auto base = basePath ? std::filesystem::canonical(basePath, error) : std::filesystem::path{};
-        if (!error && !base.empty())
+        std::string failure;
+        if (error || base.empty())
+            failure = "无法定位游戏程序目录。";
+        else
         {
             persistenceDirectory = base / "test-profiles" / testProfile;
             const auto resolved = std::filesystem::canonical(persistenceDirectory, error);
-            const auto profilePath = persistenceDirectory / "profile.json";
-            const auto profileStatus = std::filesystem::symlink_status(profilePath, error);
-            if (error || resolved != persistenceDirectory ||
-                !std::filesystem::is_regular_file(profileStatus))
-                persistenceDirectory.clear();
+            if (error == std::errc::no_such_file_or_directory)
+                failure = "试玩存档目录不存在。";
+            else if (error || !std::filesystem::is_directory(resolved, error))
+                failure = "无法访问试玩存档目录。";
+            else if (resolved != persistenceDirectory)
+                failure = "试玩存档目录指向其他位置。";
+            else
+            {
+                for (const auto *slot : {"profile.json", "profile.backup.json"})
+                {
+                    const auto status = std::filesystem::symlink_status(resolved / slot, error);
+                    if (error == std::errc::no_such_file_or_directory ||
+                        (!error && !std::filesystem::exists(status)))
+                        continue;
+                    if (error || !std::filesystem::is_regular_file(status))
+                    {
+                        const char *label = std::string_view{slot} == "profile.json" ? "主档" : "备份";
+                        failure = fmt::format("{}{}", label, error ? "的文件状态无法读取。" : "路径指向链接或其他非普通文件。");
+                        break;
+                    }
+                }
+            }
         }
-        if (persistenceDirectory.empty())
+        if (failure.empty() &&
+            !SaveRepository{persistenceDirectory}.load(publishedContentRegistry()).profile)
         {
-            fmt::print(stderr, "Test profile '{}' is unavailable.\n", testProfile);
+            failure = fmt::format("主档：{}\n备份：{}",
+                describeTrialSlotFailure(persistenceDirectory / "profile.json"),
+                describeTrialSlotFailure(persistenceDirectory / "profile.backup.json"));
+        }
+        if (!failure.empty())
+        {
+            fmt::print(stderr, "Test profile '{}': {}\n", testProfile, failure);
+            failure += "\n原存档已保留。";
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "试玩存档无法载入", failure.c_str(), nullptr);
             SDL_Quit();
             return false;
         }
@@ -2098,8 +2191,16 @@ bool App::tryDeployFromBase(
                       }}
                 : RaidDeploymentProgressCallback{},
             std::move(fireSupport), std::move(squad), specialistRescue);
-    trackProfileUiSubmission(submission,[this](const ProfileUiCompletion &completion) {
-        if(!completion.succeeded){uiMessage_=completion.message;return;}
+    trackProfileUiSubmission(submission,[this, regionalMission](const ProfileUiCompletion &completion) {
+        if (!completion.succeeded) {
+            uiMessage_ = completion.message;
+            if (!regionalMission && gameFlow_.activeBaseFacility() == BaseFacilityKind::RaidGate &&
+                !lostRaidRecordsOpen_ && !regionalOperationsOpen_) {
+                deploymentFeedback_ = completion.message;
+                deploymentUi_.feedbackScroll = 0;
+            }
+            return;
+        }
         if(!gameFlow_.completeDeploy(completion.requestId)){uiMessage_="CHANGES SAVED | REOPEN THE PAGE";return;}
         resetBaseDeploymentUi();
         deploymentWarningArmed_=false;lostRaidRecordsOpen_=false;regionalOperationsOpen_=false;
@@ -3961,6 +4062,7 @@ void App::updateInventoryUiPersistence(float deltaTime)
         if(!completion.succeeded) {
             uiMessage_=completion.message;gameAudio_.play(SoundEventId::UiDeny);
             pendingInventoryBarrierAction_={};
+            deploymentUi_.confirmAfterInventorySave = false;
             profileInventoryInteraction_.reset();clearProfileItemContext();
             profileAssetSelection_.reset();profilePresentation_.locateAsset.reset();
         } else if(found!=pendingInventoryUiFeedback_.end()) {
@@ -3972,6 +4074,7 @@ void App::updateInventoryUiPersistence(float deltaTime)
         const auto status=gameSession_.baseDefenseActive()?gameSession_.baseDefenseCheckpointStatus():gameSession_.baseDailyCheckpointStatus();
         if(status.failed || gameSession_.baseDailySaveBlocked() || gameSession_.baseDefenseSaveBlocked()) {
             pendingInventoryBarrierAction_={};
+            deploymentUi_.confirmAfterInventorySave = false;
             uiMessage_=gameSession_.persistenceMessage().empty()?"Save protection is waiting for retry":gameSession_.persistenceMessage();
         }
     }
@@ -4050,6 +4153,20 @@ void App::requestQuitAfterInventory()
     });
 }
 
+namespace {
+std::optional<WeaponComponentCommand> dragMountCommand(const ProfileState &profile,
+                                                       AssetInstanceId gun, AssetInstanceId part)
+{
+    const auto *weapon = profile.assets.find(gun);
+    const auto *component = profile.assets.find(part);
+    if (!weapon || !component) return std::nullopt;
+    const auto &definition = publishedContentRegistry().item(component->definitionId);
+    const auto slot = weaponComponentSlotFor(definition, weapon->definitionId);
+    if (!slot) return std::nullopt;
+    return WeaponComponentCommand{gun, *slot, part};
+}
+}
+
 void App::executeProfileDrop(const ProfileDropRequest &request, bool inRaid)
 {
     const bool inventoryMove=std::holds_alternative<EquipmentSlotTarget>(request.target) ||
@@ -4057,7 +4174,8 @@ void App::executeProfileDrop(const ProfileDropRequest &request, bool inRaid)
          !std::holds_alternative<InstalledMagazineLocation>(request.source.location));
     if(!inventoryMove && deferInventoryBarrier([this,request,inRaid] {
         auto current=request;
-        current.source.expectedRevision=gameSession_.profileForInventoryPresentation().revision;
+        if (!std::holds_alternative<WeaponComponentDropTarget>(current.target))
+            current.source.expectedRevision = gameSession_.profileForInventoryPresentation().revision;
         executeProfileDrop(current,inRaid);
     }))return;
     const ProfileState &profile = gameSession_.profileForInventoryPresentation();
@@ -4072,6 +4190,29 @@ void App::executeProfileDrop(const ProfileDropRequest &request, bool inRaid)
     {
         uiMessage_ = "INVENTORY CHANGED - TRY AGAIN";
         gameAudio_.play(SoundEventId::UiDeny);
+        return;
+    }
+
+    if (const auto *mount = std::get_if<WeaponComponentDropTarget>(&request.target))
+    {
+        const auto command = dragMountCommand(profile, mount->weaponAssetId, request.source.instanceId);
+        if (!command) {
+            uiMessage_ = "配件与枪械不兼容";
+            gameAudio_.play(SoundEventId::UiDeny);
+            return;
+        }
+        const auto plan = queryWeaponComponentChange(profile, publishedContentRegistry(), *command);
+        if (!plan.canCommit) {
+            uiMessage_ = plan.message;
+            gameAudio_.play(SoundEventId::UiDeny);
+            return;
+        }
+        submitProfileUi<InventoryReceipt>(*command, nextProfileTransactionId("drag-mount"),
+            [this](const auto &receipt) {
+                dragComponentPlan_.reset();
+                uiMessage_ = receipt.succeeded ? "配件已安装" : receipt.message;
+                gameAudio_.play(receipt.succeeded ? SoundEventId::UiConfirm : SoundEventId::UiDeny);
+            });
         return;
     }
 
@@ -4855,6 +4996,7 @@ void App::processEvents()
             pendingLostRecoveryEvents_.clear();
             deploymentUi_.press.reset();
             pendingDeploymentEvents_.clear();
+            deploymentUi_.confirmAfterInventorySave = false;
             if (deploymentUi_.confirmationKey) deploymentWarningArmed_ = false;
             deploymentUi_.confirmationKey.reset();
         }
@@ -4920,7 +5062,7 @@ void App::processEvents()
             generatorPress_.cancel();
             pendingGeneratorEvents_.clear();
             medicalUi_.press.reset(); pendingMedicalEvents_.clear(); workshopUi_.cancelInteraction(); pendingWorkshopEvents_.clear(); dormitoryUi_.press.reset(); pendingDormitoryEvents_.clear(); allocationUi_.press.reset(); pendingAllocationEvents_.clear();
-            componentPress_.reset();
+            componentPress_.reset(); componentHover_.reset(); componentHoverPlan_.reset();
             if (inventoryWeaponComponentsOpen_) pendingInventoryUiEvents_.clear();
             pendingSupplyEvents_.clear();
             inventoryInteraction_.cancelPointerGesture();
@@ -5877,6 +6019,7 @@ void App::updateGame(float deltaTime)
         closeFireSupportOrders();
     updateWeaponOpticPointerGate();
     uiClockSeconds_+=std::max(0.0F,deltaTime);
+    deploymentConfirmConsumedThisFrame_ = false;
     updateInventoryUiPersistence(deltaTime);
     if(!failedHomeHintsProfileId_.empty() &&
        (failedHomeHintsProfileId_!=gameSession_.profile().profileId || !gameSession_.profileUiCommitPending())) {
@@ -5889,6 +6032,7 @@ void App::updateGame(float deltaTime)
         gameSession_.cancelRaidFuelExtraction();
         if (gameSession_.tacticalDeviceWheelOpen()) gameSession_.cancelWeaponLightInput();
         pendingBaseClicks_.clear();pendingBaseRightClicks_.clear();pendingInventoryUiEvents_.clear();
+        if (deploymentUi_.confirmAfterInventorySave) pendingDeploymentEvents_.clear();
         return;
     }
     if((gameFlow_.state()!=GameFlowState::Raid && gameFlow_.state()!=GameFlowState::Base) || pauseMenu_.isOpen() ||
@@ -5924,7 +6068,6 @@ void App::updateGame(float deltaTime)
         pendingRaidResultEvents_.clear();
         raidResultConfirmRequested_ = false;
     }
-    deploymentConfirmConsumedThisFrame_ = false;
     if (gameFlow_.state() != GameFlowState::Base ||
         gameFlow_.activeBaseFacility() != BaseFacilityKind::RaidGate || !regionalOperationsOpen_) {
         if (gameFlow_.state() != GameFlowState::Base ||
@@ -8130,8 +8273,17 @@ void App::renderBackground(bool drawOutdoorDetails, bool terrainOnly,
             }
             const auto &layout = gameSession_.profile().pendingRaid->spatialLayout;
             if (!layout.roadNetwork.empty())
+            {
+                const auto &raid = *gameSession_.profile().pendingRaid;
+                const bool useSurfaces = raid.outdoorSurfacesV1 &&
+                    raid.mapDefinitionId.value() == "map.raid.frontier_exchange";
+                if (useSurfaces)
+                    frontierSurfaceArt_.draw(renderer_, layout, map->walkableBounds,
+                        {visible.position, visible.size}, map->proceduralOutdoor.columns,
+                        map->proceduralOutdoor.rows, raid.seed);
                 frontierRoadArt_.draw(renderer_, layout, map->walkableBounds,
-                                      {visible.position, visible.size});
+                    {visible.position, visible.size}, useSurfaces ? &frontierSurfaceArt_ : nullptr);
+            }
             else
                 for (const RaidOutdoorRoadCell &road : projection.roadCells)
                 {
@@ -9937,7 +10089,22 @@ void App::renderPlayerAvatar(Vec2 position, Vec2 bodySize, PlayerMotionFrame fra
 {
     if (playerWeaponDraw_.count)
     {
-        playerWeaponLayer_.draw(renderer_, playerAvatarBounds(position, bodySize), playerWeaponDraw_);
+        const auto& pose = playerWeaponPose_.frame();
+        std::optional<AuthoredGunSprite> replacement;
+        if (pose.weaponId) {
+            if (const auto* sprite = gunsmithArt_.sprite(renderer_, gameSession_.profile(), publishedContentRegistry(),
+                                                       pose.weaponId, pose.motion.left, true)) {
+                const auto grip = [&](const char* name) -> std::optional<SDL_FPoint> {
+                    const auto it = sprite->anchors.find(name);
+                    if (it == sprite->anchors.end()) return std::nullopt;
+                    return it->second;
+                };
+                replacement = AuthoredGunSprite{sprite->texture.get(), sprite->content, grip("grip_near"), grip("grip_far"),
+                    sprite->nativeWorldPixels};
+            }
+        }
+        playerWeaponLayer_.draw(renderer_, playerAvatarBounds(position, bodySize), playerWeaponDraw_,
+                                replacement ? &*replacement : nullptr);
         return;
     }
     if (!playerAtlas_.valid()) return;
@@ -10032,6 +10199,24 @@ void App::renderPlayer()
         const SDL_FRect playerRect = playerAvatarBounds(logicPos, bodySize);
         SDL_RenderRect(renderer_, &playerRect);
     }
+}
+
+void App::renderRaidUrbanWildlife(const Rect &visible)
+{
+    const auto &world = gameSession_.world();
+    const auto birds = world.urbanWildlife();
+    if (!world.inOutdoorRaidSpace() || birds.empty())
+        return;
+    if (!urbanWildlifeArtLoadAttempted_)
+    {
+        urbanWildlifeArtLoadAttempted_ = true;
+        if (!urbanWildlifeArt_.load(renderer_, assetRoot_))
+            fmt::print("Urban wildlife art unavailable: {}\n", SDL_GetError());
+    }
+    if (!urbanWildlifeArt_.valid())
+        return;
+    for (const RaidUrbanBirdProjection &bird : birds)
+        static_cast<void>(urbanWildlifeArt_.draw(renderer_, bird, &visible));
 }
 
 void App::renderEnemies()
@@ -10843,7 +11028,7 @@ void App::renderBaseWorld()
     const Vec2 screen{static_cast<float>(kWindowWidth), static_cast<float>(kWindowHeight)};
     if (const auto *optic = visibleWeaponOpticView())
     {
-        if (!renderWeaponOpticWorld(*optic, true, world.weaponAimWorldPosition(), world.worldSize()))
+        if (!renderWeaponOpticWorld(*optic, true, world.weaponAimWorldPosition()))
             clearUnavailableOpticView();
         renderBaseWorldInteractionHud();
         return;
@@ -12349,26 +12534,27 @@ void App::renderHomeRegionMap()
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
 }
 
+const Texture *App::inventoryIconFor(const ItemDefinitionId &id) const
+{
+    if (const auto icon = catalogWeaponIcons_.find(id); icon != catalogWeaponIcons_.end())
+        return &icon->second;
+    if (const auto legacy = legacyItemId(id))
+        return &inventoryItemTextures_[static_cast<std::size_t>(*legacy)];
+    const auto &definition = publishedContentRegistry().item(id);
+    if (definition.category == ItemCategory::Medical && definition.visualAssetsPublished)
+        return &inventoryItemTextures_[static_cast<std::size_t>(ItemId::Medkit)];
+    return nullptr;
+}
+
 void App::renderProfileAsset(const AssetRecord &asset, const SDL_FRect &bounds,
                              float cellSize, Uint8 alpha,
                              bool showWeaponCondition, bool fitImage, bool showQuantity)
 {
     const ItemDefinition &definition =
         publishedContentRegistry().item(asset.definitionId);
-    const auto legacy = legacyItemId(asset.definitionId);
-    const Texture *texture{};
-    if (legacy.has_value())
-    {
-        texture = &inventoryItemTextures_[static_cast<std::size_t>(*legacy)];
-    }
-    else if (definition.category == ItemCategory::Medical &&
-             definition.visualAssetsPublished)
-    {
-        // The first medical slice deliberately reuses the already approved
-        // Medkit placeholder until formal item art is authorized.
-        texture = &inventoryItemTextures_[
-            static_cast<std::size_t>(ItemId::Medkit)];
-    }
+    const auto* assembled = definition.weaponUse ?
+        gunsmithArt_.sprite(renderer_, gameSession_.profileForInventoryPresentation(), publishedContentRegistry(), asset.instanceId) : nullptr;
+    const Texture *texture = assembled ? &assembled->texture : inventoryIconFor(asset.definitionId);
 
     if (definition.smokeUse || definition.fireZoneUse || definition.alarmUse)
     {
@@ -12380,9 +12566,10 @@ void App::renderProfileAsset(const AssetRecord &asset, const SDL_FRect &bounds,
     else if (texture != nullptr && texture->valid())
     {
         SDL_SetTextureAlphaMod(texture->get(), alpha);
-        if (fitImage)
+        if (assembled && assembled->premultiplied) SDL_SetTextureColorMod(texture->get(), alpha, alpha, alpha);
+        if (assembled || fitImage)
         {
-            const auto source=texture->contentBounds();
+            const auto source = assembled ? assembled->content : texture->contentBounds();
             const auto fit = fitInventoryTexture(
                 source.w, source.h, {bounds.x, bounds.y, bounds.w, bounds.h},
                 asset.orientation, 1.0F);
@@ -12397,6 +12584,7 @@ void App::renderProfileAsset(const AssetRecord &asset, const SDL_FRect &bounds,
                                   definition.inventoryHeightCells * cellSize,
                                   asset.orientation);
         SDL_SetTextureAlphaMod(texture->get(), 255);
+        if (assembled && assembled->premultiplied) SDL_SetTextureColorMod(texture->get(), 255, 255, 255);
     }
     else
     {
@@ -12703,6 +12891,22 @@ void App::renderProfileDragFeedback(
                         : ProfileDropFeedbackKind::Invalid;
                     feedback.label = allowed ? "LOAD" : "BLOCKED";
                 }
+                else if constexpr (std::is_same_v<Target, WeaponComponentDropTarget>)
+                {
+                    const auto command = dragMountCommand(profile, typedTarget.weaponAssetId, source->instanceId);
+                    if (command && (!dragComponentPlan_ || dragComponentPlan_->revision != profile.revision ||
+                        dragComponentCommand_ != *command || dragComponentProfile_ != profile.profileId))
+                    {
+                        dragComponentPlan_ = queryWeaponComponentChange(profile, publishedContentRegistry(), *command);
+                        dragComponentCommand_ = *command;
+                        dragComponentProfile_ = profile.profileId;
+                    }
+                    const bool busy = gameSession_.playerActionState().active().has_value();
+                    const bool allowed = command && !busy && dragComponentPlan_->canCommit;
+                    feedback.kind = allowed ? ProfileDropFeedbackKind::Ordinary : ProfileDropFeedbackKind::Invalid;
+                    feedback.label = allowed ? "松开安装" : busy ? "操作进行中" :
+                        command ? dragComponentPlan_->message.c_str() : "配件与枪械不兼容";
+                }
                 else if constexpr (std::is_same_v<Target, WeaponInstallTarget>)
                 {
                     const bool allowed = queryWeaponAmmo(
@@ -12835,7 +13039,8 @@ void App::renderProfileDragFeedback(
                     {
                         id = typedTarget.magazineAssetId;
                     }
-                    else if constexpr (std::is_same_v<Target, WeaponInstallTarget>)
+                    else if constexpr (std::is_same_v<Target, WeaponInstallTarget> ||
+                                       std::is_same_v<Target, WeaponComponentDropTarget>)
                     {
                         id = typedTarget.weaponAssetId;
                     }
@@ -12857,12 +13062,18 @@ void App::renderProfileDragFeedback(
                 }
             },
             *target);
-        if (targetBounds && std::holds_alternative<StoredCellTarget>(*target))
+        std::optional<ProfileContainerId> targetGrid;
+        if (const auto *cell = std::get_if<StoredCellTarget>(&*target))
+            targetGrid = cell->location.container;
+        if (const auto *mount = std::get_if<WeaponComponentDropTarget>(&*target))
+            if (const auto *gun = profile.assets.find(mount->weaponAssetId))
+                if (const auto *stored = std::get_if<StoredAssetLocation>(&gun->location))
+                    targetGrid = stored->container;
+        if (targetBounds && targetGrid)
             for (const auto &view :
                  profileGridViews(profile, includeStash, externalContainerId,
                                   &profilePresentation_))
-                if (view.container == std::get<StoredCellTarget>(*target)
-                                          .location.container &&
+                if (view.container == *targetGrid &&
                     view.clip)
                 {
                     SDL_FRect visible{};
@@ -12875,6 +13086,19 @@ void App::renderProfileDragFeedback(
                 }
         if (targetBounds.has_value())
         {
+            if (std::holds_alternative<WeaponComponentDropTarget>(*target))
+            {
+                SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+                for (int spread = 5; spread > 0; --spread)
+                {
+                    const float radius = static_cast<float>(spread);
+                    const SDL_FRect halo{targetBounds->x-radius, targetBounds->y-radius,
+                        targetBounds->w+2*radius, targetBounds->h+2*radius};
+                    SDL_SetRenderDrawColor(renderer_, color.r, color.g, color.b,
+                        static_cast<Uint8>(150/(spread+1)));
+                    SDL_RenderRect(renderer_, &halo);
+                }
+            }
             SDL_SetRenderDrawColor(renderer_, color.r, color.g, color.b, 110);
             SDL_RenderFillRect(renderer_, &*targetBounds);
             SDL_SetRenderDrawColor(renderer_, color.r, color.g, color.b, 255);
@@ -13193,7 +13417,6 @@ void App::renderProfileInventory(
         gameSession_.isRaidFreightCrate(*externalContainerId);
     if (freightCrate && !gameSession_.raidSceneContainerAvailable(*externalContainerId))
         return;
-    if(inventoryWeaponComponentsOpen_ && (!inRaid || gameSession_.developerRangeAtConsole())) {renderWeaponComponents();return;}
     if(profileDetailsAsset_) {renderProfileWeaponDetails();return;}
     const auto &profile=gameSession_.profileForInventoryPresentation();
     const bool right=includeStash || externalContainerId.has_value();
@@ -13281,7 +13504,8 @@ void App::renderProfileInventory(
     text({282,646,504,22},"DRAG / R ROTATE / RMB DETAILS",12);
     if(!uiMessage_.empty() && !profilePresentation_.locateAsset)text({282,674,right?974.0F:504.0F,20},uiMessage_,12);
     renderProfileDragFeedback(includeStash,inRaid,externalContainerId);
-    updateProfileItemContext(0);renderProfileItemCard(includeStash,inRaid);renderProfileContextMenu(inRaid);
+    if (inventoryWeaponComponentsOpen_) renderWeaponComponents();
+    else { updateProfileItemContext(0); renderProfileItemCard(includeStash,inRaid); renderProfileContextMenu(inRaid); }
     SDL_SetRenderDrawBlendMode(renderer_,SDL_BLENDMODE_NONE);
 }
 
@@ -13485,17 +13709,30 @@ void App::renderAlphaRaidLoot()
             renderWorldLabel(destination.x, destination.y - 20, definition.displayName);
             continue;
         }
+        const auto* assembly = definition.weaponUse
+            ? gunsmithArt_.sprite(renderer_, profile, publishedContentRegistry(), asset->instanceId)
+            : nullptr;
+        const Texture* worldIcon = nullptr;
+        if (assembly)
+            worldIcon = &assembly->texture;
+        else if (const auto legacy = legacyItemId(asset->definitionId))
+            worldIcon = &worldItemTextures_[static_cast<std::size_t>(*legacy)];
+        else if (const auto it = catalogWorldIcons_.find(asset->definitionId); it != catalogWorldIcons_.end())
+            worldIcon = &it->second;
+
         bool rendered{};
-        if (const auto legacy = legacyItemId(asset->definitionId))
+        if (worldIcon && worldIcon->valid())
         {
-            const Texture &texture = worldItemTextures_[
-                static_cast<std::size_t>(*legacy)];
-            if (texture.valid())
+            if (definition.weaponUse || definition.weaponComponent)
             {
-                SDL_RenderTexture(
-                    renderer_, texture.get(), nullptr, &destination);
-                rendered = true;
+                const auto src = assembly ? assembly->content : worldIcon->contentBounds();
+                const auto fit = fitInventoryTexture(src.w, src.h,
+                    {destination.x, destination.y, destination.w, destination.h}, ItemOrientation::Degrees0, 1.0F);
+                const SDL_FRect dst{fit.x, fit.y, fit.width, fit.height};
+                rendered = SDL_RenderTexture(renderer_, worldIcon->get(), &src, &dst);
             }
+            else
+                rendered = SDL_RenderTexture(renderer_, worldIcon->get(), nullptr, &destination);
         }
         if (!rendered)
         {
@@ -14877,6 +15114,7 @@ bool App::renderIndoorInformationLayer(const SDL_Rect &worldViewport)
     renderRaidFireZones();
     renderRaidAlarmDevices();
     renderAlphaRaidLoot();
+    renderRaidUrbanWildlife(screenWorld);
     renderEnemyAttackTelegraphs();
     renderEnemies();
     renderShotPresentations();
@@ -14939,14 +15177,9 @@ void App::renderUnscopedRaidWorld()
 {
     const Vec2 cameraOffset = raidWorldCameraOffset();
     const Vec2 shakePixels = raidWorldScreenShakePixels();
-    const Vec2 activeWorldSize = gameSession_.world().raidSpaceWorldSize();
-    const SDL_Rect worldViewport{
+    const SDL_Rect worldViewport = raidWorldDrawingViewport(
         static_cast<int>(std::lround(shakePixels.x - cameraOffset.x)),
-        static_cast<int>(std::lround(shakePixels.y - cameraOffset.y)),
-        static_cast<int>(std::ceil(
-            std::max(activeWorldSize.x, static_cast<float>(kWindowWidth)))),
-        static_cast<int>(std::ceil(
-            std::max(activeWorldSize.y, static_cast<float>(kWindowHeight))))};
+        static_cast<int>(std::lround(shakePixels.y - cameraOffset.y)), kWindowWidth, kWindowHeight);
     const bool worldIsTranslated = worldViewport.x != 0 || worldViewport.y != 0;
     if (worldIsTranslated)
     {
@@ -14997,6 +15230,7 @@ void App::renderUnscopedRaidWorld()
             renderGroundItems();
         }
 
+        renderRaidUrbanWildlife(visible);
         renderEnemyAttackTelegraphs();
         renderEnemies();
         renderPlayer();
@@ -15024,6 +15258,56 @@ void App::renderUnscopedRaidWorld()
     }
 }
 
+void App::renderRaidWorldForPresentation()
+{
+    const auto size = gameSession_.world().raidSpaceWorldSize();
+    int outputWidth{}, outputHeight{};
+    SDL_GetCurrentRenderOutputSize(renderer_, &outputWidth, &outputHeight);
+    const float scale = std::min(float(outputWidth) / kWindowWidth,
+                                 float(outputHeight) / kWindowHeight);
+    // On a scaled window even a visible-only translated viewport can begin
+    // outside D3D11's signed coordinate range at the far edge of the map.
+    // Composite only the world at its logical resolution in that case.
+    const bool needsLogicalTarget = !SDL_GetRenderTarget(renderer_) &&
+        std::max(size.x, size.y) * scale >= 32767.0F;
+    bool onLogicalTarget = false;
+    if (needsLogicalTarget)
+    {
+        if (!largeRaidScene_.valid())
+        {
+            largeRaidScene_ = Texture{SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA8888,
+                SDL_TEXTUREACCESS_TARGET, kWindowWidth, kWindowHeight)};
+            if (largeRaidScene_.valid())
+            {
+                SDL_SetTextureScaleMode(largeRaidScene_.get(), SDL_SCALEMODE_NEAREST);
+                SDL_SetTextureBlendMode(largeRaidScene_.get(), SDL_BLENDMODE_NONE);
+            }
+        }
+        onLogicalTarget = largeRaidScene_.valid() && SDL_SetRenderTarget(renderer_, largeRaidScene_.get());
+        if (onLogicalTarget)
+        {
+            SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+            SDL_RenderClear(renderer_);
+        }
+    }
+    if (const auto *optic = visibleWeaponOpticView())
+    {
+        const auto &world = gameSession_.world();
+        if (!renderWeaponOpticWorld(*optic, false,
+                                   world.weaponAimWorldPosition()))
+            clearUnavailableOpticView();
+    }
+    else
+    {
+        renderUnscopedRaidWorld();
+    }
+    if (onLogicalTarget)
+    {
+        SDL_SetRenderTarget(renderer_, nullptr);
+        SDL_RenderTexture(renderer_, largeRaidScene_.get(), nullptr, nullptr);
+    }
+}
+
 void App::renderRaidScreen()
 {
     bool wheelBackdrop=quickWheelOpen();
@@ -15033,17 +15317,7 @@ void App::renderRaidScreen()
         uiMessage_="QUICK WHEEL BACKDROP UNAVAILABLE";wheelBackdrop=false;
         SDL_LogError(SDL_LOG_CATEGORY_RENDER,"Quick wheel backdrop: %s",SDL_GetError());
     }
-    if (const auto *optic = visibleWeaponOpticView())
-    {
-        const auto &world = gameSession_.world();
-        if (!renderWeaponOpticWorld(*optic, false,
-                                   world.weaponAimWorldPosition(), world.raidSpaceWorldSize()))
-            clearUnavailableOpticView();
-    }
-    else
-    {
-        renderUnscopedRaidWorld();
-    }
+    renderRaidWorldForPresentation();
     if(wheelBackdrop) {
         if(!quickWheelBackdrop_.compose()) {
             if (gameSession_.tacticalDeviceWheelOpen()) gameSession_.cancelWeaponLightInput();
@@ -15166,16 +15440,24 @@ void App::shutdown()
         texture.reset();
     }
 
+    gunsmithArt_ = {};
     enemyMoveHorizontalTexture_.reset();
     quickWheelBackdrop_.reset();
+    largeRaidScene_.reset();
     indoorInformationLayer_.reset();
     indoorShadowMask_.reset();
     raidSmokeTerrain_.reset();
     playerWeaponDraw_ = {};
     playerWeaponLayer_ = {};
+    catalogWeaponIcons_.clear();
+    catalogWorldIcons_.clear();
     playerAtlas_.reset();
+    urbanWildlifeArt_.reset();
+    assetRoot_.clear();
+    urbanWildlifeArtLoadAttempted_ = false;
     scavengerMoveTexture_.reset();
     scavengerIdleTexture_.reset();
+    frontierSurfaceArt_ = FrontierSurfaceArt{};
     frontierRoadArt_ = FrontierRoadArt{};
     backgroundTexture_.reset();
     uiTextRenderer_.shutdown();
@@ -16129,8 +16411,7 @@ void App::handleProfileContextMenuClick(MousePosition position, bool inRaid) {
         return;
     case UiItemAction::ModifyWeapon: {
         const auto &profile = gameSession_.profileForInventoryPresentation();
-        if ((inRaid && !gameSession_.developerRangeAtConsole()) ||
-            profile.pendingRaid || profile.activeBaseDefense) {
+        if (profile.activeBaseDefense) {
             uiMessage_ = "MODIFICATION REQUIRES BASE"; return;
         }
         if(deferInventoryBarrier([this,id]{

@@ -22,6 +22,9 @@ struct WeaponInventoryUiTestAccess {
     static GridPosition locate(App &a,AssetInstanceId id) { a.locateProfileInventoryAsset(id,true,std::nullopt);return a.profilePresentation_.originFor(ProfileContainerId::stash()); }
     static bool inventory(App &a) { return a.inventoryOverlayState_.isOpen(); }
     static auto weapon(App &a) { return a.componentWeapon_; }
+    static auto mount(App &a, WeaponComponentSlot slot) {
+        return uiComponentSlot(static_cast<std::size_t>(slot), a.componentRows_);
+    }
     static const auto &message(App &a) { return a.uiMessage_; }
     static void raidRightClick(App &a) { a.handleProfileRightClick({64,382},true); }
     static MousePosition actionPoint(App &a, UiItemAction action) {
@@ -62,6 +65,12 @@ protected:
         ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
         const auto &content=publishedContentRegistry();
         auto p=makeNewPublishedProfile("weapon-ui", content);
+        for (const auto* id : {"item.weapon.rifle_5_45_service","item.component.precision_barrel"}) {
+            const auto& d = content.item(ItemDefinitionId{id});
+            const auto cell = findFirstProfileFit(p,content,ProfileContainerId::stash(),d,ItemOrientation::Degrees0);
+            ASSERT_TRUE(cell);
+            static_cast<void>(p.assets.create(d,StoredAssetLocation{ProfileContainerId::stash(),*cell}));
+        }
         weapon=find(p,"item.weapon.rifle_5_45_service");
         ASSERT_TRUE(executeInventory(p,content,InventoryEquipCommand{weapon,EquipmentSlotKind::PrimaryWeapon},{p.revision,"equip-ui"}).succeeded);
         ASSERT_TRUE(SaveRepository{path}.save(p,content.contentVersion()).succeeded);
@@ -88,7 +97,8 @@ TEST_F(WeaponInventoryUiTest, EquippedWeaponDetailsEscapeAndOutsideClickPreserve
 TEST_F(WeaponInventoryUiTest, InventoryModificationInstallsSelectedWeaponAndReturnsWithoutClickThrough) {
     openMenu(); choose(UiItemAction::ModifyWeapon); ASSERT_TRUE(A::modifying(*app)); EXPECT_EQ(A::weapon(*app),weapon);
     const auto part=find(profile(),"item.component.precision_barrel");
-    const auto row=uiComponentChoiceRow(1); tap(row.x+row.w/2,row.y+row.h/2);
+    const auto mount=A::mount(*app,WeaponComponentSlot::Barrel); tap(mount.x+mount.w/2,mount.y+mount.h/2);
+    const auto row=uiComponentChoiceRow(0); tap(row.x+row.w/2,row.y+row.h/2);
     const auto confirm=uiComponentControl(UiComponentControl::Confirm); tap(confirm.x+confirm.w/2,confirm.y+confirm.h/2);
     const auto *location=std::get_if<InstalledWeaponComponentLocation>(&profile().assets.find(part)->location);
     ASSERT_NE(location,nullptr); EXPECT_EQ(location->weaponAssetId,weapon);
@@ -112,10 +122,15 @@ TEST_F(WeaponInventoryUiTest, StoredWeaponOpensDetailsFromWarehouseGrid) {
     EXPECT_EQ(A::details(*app),weapon);
     tap(900,105); EXPECT_FALSE(A::details(*app)); EXPECT_TRUE(A::inventory(*app));
 }
-TEST_F(WeaponInventoryUiTest, RaidModificationIsRejectedAndDoesNotMutate) {
+TEST_F(WeaponInventoryUiTest, OrdinaryRaidOpensEquippedWeaponWithoutMutating) {
+    ASSERT_TRUE(A::flow(*app).deploy(MapDefinitionId{"map.raid.frontier_exchange"}));
+    frame();
+    if (!A::inventory(*app)) { key(SDL_SCANCODE_TAB); frame(); }
+    ASSERT_TRUE(A::inventory(*app));
     const auto fingerprint=profileStateFingerprint(profile());
     A::raidRightClick(*app); ASSERT_TRUE(A::menu(*app)); A::raidMenuClick(*app);
-    EXPECT_FALSE(A::modifying(*app)); EXPECT_EQ(A::message(*app),"MODIFICATION REQUIRES BASE");
+    frame();
+    EXPECT_TRUE(A::modifying(*app)); EXPECT_EQ(A::weapon(*app),weapon);
     EXPECT_EQ(profileStateFingerprint(profile()),fingerprint);
 }
 TEST(WeaponInventoryLabelsTest, MenuAndReturnAreBilingual) {

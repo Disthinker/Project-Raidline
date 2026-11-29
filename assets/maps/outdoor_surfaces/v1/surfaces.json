@@ -1,0 +1,3011 @@
+{
+  "schema_version": 1,
+  "package_id": "RL-ART-PROC-OUTDOOR-SURFACES-v1",
+  "tile_size_px": 64,
+  "coordinates": "north is up, rotation degrees clockwise, pivots in source pixels",
+  "scope": "frontier_exchange_ordinary_new_deployment",
+  "art_review_status": "local_candidate_pending_in_game_acceptance",
+  "source_archives": {
+    "ground_v1": {
+      "filename": "城市室外地面素材包_v1.zip",
+      "sha256": "d6868e94c06e1ceebad08bb3239a8489da0ea238b5aa7d5f3ec863f3cb42dd92"
+    },
+    "grass_dirt_v6": {
+      "filename": "草土收敛扩边_城市场景复验_v6.zip",
+      "sha256": "1e6c05f766c22d1adbd24c243050331f54349963dbcd4b6da698f2f8fade0b2b"
+    },
+    "granite_v7": {
+      "filename": "火烧面芝麻灰方砖_城市场景复验_v7.zip",
+      "sha256": "be6edb44a07ac9ef0824c2fa073d2eb67d79240d98cb12dd2f8e70218f14beb4"
+    },
+    "curbs_v8": {
+      "filename": "窄路沿与芝麻灰碎砖_城市场景复验_v8.zip",
+      "sha256": "293e92f2a8e09fa5db62df56755a61974fb32f79a312ab7a34d014994d0bfb6d"
+    },
+    "decals_v9": {
+      "filename": "方砖贯裂修整与贴花旋转_城市场景复验_v9.zip",
+      "sha256": "71d5caa300780d3c671caadcb0b95e4421910b5833a4e0e60f4642c83029aec0"
+    }
+  },
+  "existing_roads": {
+    "root": "assets/maps/roads/v1",
+    "reuse": [
+      "asphalt_01..06",
+      "curb_quarter",
+      "road markings"
+    ],
+    "note": "Do not duplicate or change the existing road package."
+  },
+  "curb_by_placement_side": {
+    "north": {
+      "file_pattern": "curb_n_narrow_v8_{variant:02}.png",
+      "variant_range": [
+        1,
+        8
+      ],
+      "rotation_cw": 0,
+      "road_facing": "south"
+    },
+    "east": {
+      "file_pattern": "curb_n_narrow_v8_{variant:02}.png",
+      "variant_range": [
+        1,
+        8
+      ],
+      "rotation_cw": 90,
+      "road_facing": "west"
+    },
+    "south": {
+      "file_pattern": "curb_s_narrow_v8_{variant:02}.png",
+      "variant_range": [
+        1,
+        8
+      ],
+      "rotation_cw": 0,
+      "road_facing": "north"
+    },
+    "west": {
+      "file_pattern": "curb_s_narrow_v8_{variant:02}.png",
+      "variant_range": [
+        1,
+        8
+      ],
+      "rotation_cw": 90,
+      "road_facing": "east"
+    }
+  },
+  "groups": {
+    "dirt_shoulder_v6": {
+      "source_footprint_px": [
+        128,
+        128
+      ],
+      "native_facing": "east",
+      "source_pivot_px": [
+        64,
+        64
+      ],
+      "parts": {
+        "dirt_shoulder_v6_0_0.png": [
+          0,
+          0
+        ],
+        "dirt_shoulder_v6_1_0.png": [
+          64,
+          0
+        ],
+        "dirt_shoulder_v6_0_1.png": [
+          0,
+          64
+        ],
+        "dirt_shoulder_v6_1_1.png": [
+          64,
+          64
+        ]
+      },
+      "placement": "Rare visual accent only; reconcile whole shape with actual grass/dirt border. Clip to grass/grass-over-dirt coverage. Not a terrain or walkability change. Do not use original Tiled map coordinates."
+    }
+  },
+  "textures": {
+    "chip_corner_v8.png": {
+      "id": "chip_corner_v8",
+      "file": "chip_corner_v8.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "1cfe676f392174eaccca51ba4d780f67979ebd59c2648c23fe395e7fa0abe97e",
+      "purpose": "paver_decal",
+      "material": "paver",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        16,
+        15
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90,
+        180,
+        270
+      ],
+      "alpha_bbox_xyxy": [
+        16,
+        14,
+        31,
+        30
+      ],
+      "source": {
+        "archive": "decals_v9",
+        "member": "碎砖贴花/chip_corner_v8.png"
+      },
+      "source_crop_xyxy": [
+        1,
+        0,
+        31,
+        30
+      ],
+      "anchor_target": "single_paver_center",
+      "review_status": "approved_preview"
+    },
+    "concrete_01.png": {
+      "id": "concrete_01",
+      "file": "concrete_01.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "aa08d986a9299c8e67975bce31b29224da73ad1a07fffc405dc42bf0089bf397",
+      "purpose": "base",
+      "material": "concrete",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "ground_v1",
+        "member": "png/ground/concrete_01.png"
+      }
+    },
+    "concrete_02.png": {
+      "id": "concrete_02",
+      "file": "concrete_02.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "b416101adb50cce91adff5bc3e5ad7728e7ed103a54a84a380e8c77e79a70aae",
+      "purpose": "base",
+      "material": "concrete",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "ground_v1",
+        "member": "png/ground/concrete_02.png"
+      }
+    },
+    "concrete_03.png": {
+      "id": "concrete_03",
+      "file": "concrete_03.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "ca636f2cd16f0ca0fce747180f21e5f661e03320dd71ee3188b72651392f86ed",
+      "purpose": "base",
+      "material": "concrete",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "ground_v1",
+        "member": "png/ground/concrete_03.png"
+      }
+    },
+    "concrete_04.png": {
+      "id": "concrete_04",
+      "file": "concrete_04.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "2bd86dd7b8dc16f246830104523bdb27be5b55e672e42ebcb90638337f09818e",
+      "purpose": "base",
+      "material": "concrete",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "ground_v1",
+        "member": "png/ground/concrete_04.png"
+      }
+    },
+    "curb_n_narrow_v8_01.png": {
+      "id": "curb_n_narrow_v8_01",
+      "file": "curb_n_narrow_v8_01.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "7e47796a872b299d86fe1edec2fb57d9609e43ad1f3e602f879fec752a8c650d",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "paver",
+        "south": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        31,
+        64,
+        62
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_n_narrow_v8_01.png"
+      },
+      "road_facing": "south"
+    },
+    "curb_n_narrow_v8_02.png": {
+      "id": "curb_n_narrow_v8_02",
+      "file": "curb_n_narrow_v8_02.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "b55a8e0f2ddf61f775d34902af606f4f2f5708e7421be037dd52add0be860897",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "paver",
+        "south": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        31,
+        64,
+        62
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_n_narrow_v8_02.png"
+      },
+      "road_facing": "south"
+    },
+    "curb_n_narrow_v8_03.png": {
+      "id": "curb_n_narrow_v8_03",
+      "file": "curb_n_narrow_v8_03.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "9cca2afadabcf1f1dfac26473a668888dda771ac38d2f96f1ea04029debe6530",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "paver",
+        "south": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        31,
+        64,
+        62
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_n_narrow_v8_03.png"
+      },
+      "road_facing": "south"
+    },
+    "curb_n_narrow_v8_04.png": {
+      "id": "curb_n_narrow_v8_04",
+      "file": "curb_n_narrow_v8_04.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "6cd3975fb96a935aa195fbb778031df87dfbe16ac19c4617094e15580ee01748",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "paver",
+        "south": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        31,
+        64,
+        62
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_n_narrow_v8_04.png"
+      },
+      "road_facing": "south"
+    },
+    "curb_n_narrow_v8_05.png": {
+      "id": "curb_n_narrow_v8_05",
+      "file": "curb_n_narrow_v8_05.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "24d47a438cf260f1b8e6219049684e5336fd25788951ce784b518106febf3b57",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "paver",
+        "south": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        31,
+        64,
+        62
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_n_narrow_v8_05.png"
+      },
+      "road_facing": "south"
+    },
+    "curb_n_narrow_v8_06.png": {
+      "id": "curb_n_narrow_v8_06",
+      "file": "curb_n_narrow_v8_06.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "b5a63f340d31e2fe6c8fc7bf6b4d41cfa4525d5c09b5aadd98aa895f21a27326",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "paver",
+        "south": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        31,
+        64,
+        62
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_n_narrow_v8_06.png"
+      },
+      "road_facing": "south"
+    },
+    "curb_n_narrow_v8_07.png": {
+      "id": "curb_n_narrow_v8_07",
+      "file": "curb_n_narrow_v8_07.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "9d61852c0db4645d9be999bc4417568ac214f6becac073935c78980fea47428d",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "paver",
+        "south": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        31,
+        64,
+        62
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_n_narrow_v8_07.png"
+      },
+      "road_facing": "south"
+    },
+    "curb_n_narrow_v8_08.png": {
+      "id": "curb_n_narrow_v8_08",
+      "file": "curb_n_narrow_v8_08.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "300984e559ec825f7d65b08f80be7d7729ee43823702e8640428b836cb13e852",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "paver",
+        "south": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        31,
+        64,
+        62
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_n_narrow_v8_08.png"
+      },
+      "road_facing": "south"
+    },
+    "curb_s_narrow_v8_01.png": {
+      "id": "curb_s_narrow_v8_01",
+      "file": "curb_s_narrow_v8_01.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "d25dc8d294dbcdce6d32de3bd7e8874e4ce751d7193b58ddb81ec290bfa9c435",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "paver",
+        "north": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        2,
+        64,
+        33
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_s_narrow_v8_01.png"
+      },
+      "road_facing": "north"
+    },
+    "curb_s_narrow_v8_02.png": {
+      "id": "curb_s_narrow_v8_02",
+      "file": "curb_s_narrow_v8_02.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "5fa5f98dbfa2e0c709b35fe4c116f3635c94dd8a44f341ef449d896176c65631",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "paver",
+        "north": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        2,
+        64,
+        33
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_s_narrow_v8_02.png"
+      },
+      "road_facing": "north"
+    },
+    "curb_s_narrow_v8_03.png": {
+      "id": "curb_s_narrow_v8_03",
+      "file": "curb_s_narrow_v8_03.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "1ad6106ba60e36ab26e9c13d5275e3e0fa2e90210b8ae2d45d79427ffa380537",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "paver",
+        "north": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        2,
+        64,
+        33
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_s_narrow_v8_03.png"
+      },
+      "road_facing": "north"
+    },
+    "curb_s_narrow_v8_04.png": {
+      "id": "curb_s_narrow_v8_04",
+      "file": "curb_s_narrow_v8_04.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "47b2898841c4a70dbc4ef1d468d60b303129a25e40423648643b76f6cd569bae",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "paver",
+        "north": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        2,
+        64,
+        33
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_s_narrow_v8_04.png"
+      },
+      "road_facing": "north"
+    },
+    "curb_s_narrow_v8_05.png": {
+      "id": "curb_s_narrow_v8_05",
+      "file": "curb_s_narrow_v8_05.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "5cf393b223792b158eefcf056b06a5a5044400f4f0d5be0790e37700900ed523",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "paver",
+        "north": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        2,
+        64,
+        33
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_s_narrow_v8_05.png"
+      },
+      "road_facing": "north"
+    },
+    "curb_s_narrow_v8_06.png": {
+      "id": "curb_s_narrow_v8_06",
+      "file": "curb_s_narrow_v8_06.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "630b7cc83ba39efd3110b735d61578628ccfd1cc9ea30a5968d0b761cea6aa42",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "paver",
+        "north": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        2,
+        64,
+        33
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_s_narrow_v8_06.png"
+      },
+      "road_facing": "north"
+    },
+    "curb_s_narrow_v8_07.png": {
+      "id": "curb_s_narrow_v8_07",
+      "file": "curb_s_narrow_v8_07.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "bdd108c934e6398d7bb0094ef349496b4516e68712ccb3bcaee05bcb83522f30",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "paver",
+        "north": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        2,
+        64,
+        33
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_s_narrow_v8_07.png"
+      },
+      "road_facing": "north"
+    },
+    "curb_s_narrow_v8_08.png": {
+      "id": "curb_s_narrow_v8_08",
+      "file": "curb_s_narrow_v8_08.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "d220ab04e9b7e8b865a3219edd6e3656d20dbd52ef5014971a493a431902a963",
+      "purpose": "narrow_curb",
+      "material": "paver_asphalt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "paver",
+        "north": "asphalt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        2,
+        64,
+        33
+      ],
+      "source": {
+        "archive": "curbs_v8",
+        "member": "窄路沿/curb_s_narrow_v8_08.png"
+      },
+      "road_facing": "north"
+    },
+    "dirt_01.png": {
+      "id": "dirt_01",
+      "file": "dirt_01.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "1e1c4fb2103a202d91d4efd9b2df1482c570308a6440f02b617e735a82021158",
+      "purpose": "base",
+      "material": "dirt",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "ground_v1",
+        "member": "png/ground/dirt_01.png"
+      }
+    },
+    "dirt_02.png": {
+      "id": "dirt_02",
+      "file": "dirt_02.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "4fdc77b5987588bf7ef416db6ab560587eb7275149642db951b22eeebe8411b0",
+      "purpose": "base",
+      "material": "dirt",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "ground_v1",
+        "member": "png/ground/dirt_02.png"
+      }
+    },
+    "dirt_03.png": {
+      "id": "dirt_03",
+      "file": "dirt_03.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "f335067d4193b9556024b944a1a2444d0a4c089f5f007072b782f2c24aa41344",
+      "purpose": "base",
+      "material": "dirt",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "ground_v1",
+        "member": "png/ground/dirt_03.png"
+      }
+    },
+    "dirt_04.png": {
+      "id": "dirt_04",
+      "file": "dirt_04.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "fee48afb2d576507ac1e5dcd5d861b88326114d21ddcf0a159a1ea94bc7f310a",
+      "purpose": "base",
+      "material": "dirt",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "ground_v1",
+        "member": "png/ground/dirt_04.png"
+      }
+    },
+    "dirt_shoulder_v6_0_0.png": {
+      "id": "dirt_shoulder_v6_0_0",
+      "file": "dirt_shoulder_v6_0_0.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "a8c682dd46fad74c968e40bbd2bf72e6d7720839632923af47262cc59398a3a1",
+      "purpose": "dirt_shoulder_group_slice",
+      "material": "dirt_over_grass",
+      "native_facing": "east",
+      "material_sides": {
+        "west": "dirt",
+        "east": "grass"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        18,
+        44,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "右侧短凸肩_整形128.png",
+        "rect_xywh": [
+          0,
+          0,
+          64,
+          64
+        ]
+      },
+      "group": "dirt_shoulder_v6",
+      "group_offset_px": [
+        0,
+        0
+      ]
+    },
+    "dirt_shoulder_v6_0_1.png": {
+      "id": "dirt_shoulder_v6_0_1",
+      "file": "dirt_shoulder_v6_0_1.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "7b08e252b07fb10ba5c95df70782a1206d84d1800b28f0bfba21aec5629df5a4",
+      "purpose": "dirt_shoulder_group_slice",
+      "material": "dirt_over_grass",
+      "native_facing": "east",
+      "material_sides": {
+        "west": "dirt",
+        "east": "grass"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        17,
+        0,
+        64,
+        30
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "右侧短凸肩_整形128.png",
+        "rect_xywh": [
+          0,
+          64,
+          64,
+          64
+        ]
+      },
+      "group": "dirt_shoulder_v6",
+      "group_offset_px": [
+        0,
+        64
+      ]
+    },
+    "dirt_shoulder_v6_1_0.png": {
+      "id": "dirt_shoulder_v6_1_0",
+      "file": "dirt_shoulder_v6_1_0.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "068cd12ed2eac6bdca21d20d700cf6b5df77511d4f144ccc634fd8765d9b58e9",
+      "purpose": "dirt_shoulder_group_slice",
+      "material": "dirt_over_grass",
+      "native_facing": "east",
+      "material_sides": {
+        "west": "dirt",
+        "east": "grass"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        43,
+        13,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "右侧短凸肩_整形128.png",
+        "rect_xywh": [
+          64,
+          0,
+          64,
+          64
+        ]
+      },
+      "group": "dirt_shoulder_v6",
+      "group_offset_px": [
+        64,
+        0
+      ]
+    },
+    "dirt_shoulder_v6_1_1.png": {
+      "id": "dirt_shoulder_v6_1_1",
+      "file": "dirt_shoulder_v6_1_1.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "ef034515cdbe8ad17806bf4a7bbae677e566da6843aad8a58f487000ae4e70a1",
+      "purpose": "dirt_shoulder_group_slice",
+      "material": "dirt_over_grass",
+      "native_facing": "east",
+      "material_sides": {
+        "west": "dirt",
+        "east": "grass"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        9,
+        8
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "右侧短凸肩_整形128.png",
+        "rect_xywh": [
+          64,
+          64,
+          64,
+          64
+        ]
+      },
+      "group": "dirt_shoulder_v6",
+      "group_offset_px": [
+        64,
+        64
+      ]
+    },
+    "grass_01.png": {
+      "id": "grass_01",
+      "file": "grass_01.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "20abbd67dae9187b7dc999a8f87b3f96ca4dbb414c4f522eb53a5167684b44d5",
+      "purpose": "base",
+      "material": "grass",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "ground_v1",
+        "member": "png/ground/grass_01.png"
+      }
+    },
+    "grass_02.png": {
+      "id": "grass_02",
+      "file": "grass_02.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "5449084d65fc78b87b635cb24e01c32ed4c6392885c30addddf1a995d2d54974",
+      "purpose": "base",
+      "material": "grass",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "ground_v1",
+        "member": "png/ground/grass_02.png"
+      }
+    },
+    "grass_03.png": {
+      "id": "grass_03",
+      "file": "grass_03.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "8afdd815656aea26152a5c37a6abda64181ad13f1b9eec125ddc0377545f24e1",
+      "purpose": "base",
+      "material": "grass",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "ground_v1",
+        "member": "png/ground/grass_03.png"
+      }
+    },
+    "grass_04.png": {
+      "id": "grass_04",
+      "file": "grass_04.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "fd8a64819f249a686805e6f7e344d368390ec6e751525b982ce9a94f68f42984",
+      "purpose": "base",
+      "material": "grass",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "ground_v1",
+        "member": "png/ground/grass_04.png"
+      }
+    },
+    "grass_dirt_v2_corner_concave_se_r000.png": {
+      "id": "grass_dirt_v2_corner_concave_se_r000",
+      "file": "grass_dirt_v2_corner_concave_se_r000.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "0bf5e9cf49f895f2cba47dbb3f4c9a81ad83c0f7da1533cb1123237175dbfc72",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "southeast",
+      "material_sides": {
+        "southeast": "dirt",
+        "remaining": "grass"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          0,
+          448,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "corner_concave_se",
+      "baked_rotation_cw": 0,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_corner_concave_se_r090.png": {
+      "id": "grass_dirt_v2_corner_concave_se_r090",
+      "file": "grass_dirt_v2_corner_concave_se_r090.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "177415b9c1b4ac911805af36a20eb1441a615fc70135c6d7e255c9bd4407f283",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "southwest",
+      "material_sides": {
+        "southwest": "dirt",
+        "remaining": "grass"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          64,
+          448,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "corner_concave_se",
+      "baked_rotation_cw": 90,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_corner_concave_se_r180.png": {
+      "id": "grass_dirt_v2_corner_concave_se_r180",
+      "file": "grass_dirt_v2_corner_concave_se_r180.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "3b948e3718aa04eb2cdc9984e428350deaaffb7104c834c02c0865bfea3ff930",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "northwest",
+      "material_sides": {
+        "northwest": "dirt",
+        "remaining": "grass"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          128,
+          448,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "corner_concave_se",
+      "baked_rotation_cw": 180,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_corner_concave_se_r270.png": {
+      "id": "grass_dirt_v2_corner_concave_se_r270",
+      "file": "grass_dirt_v2_corner_concave_se_r270.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "779e6e411d2e1aa2be4dc5a03cf7dfd4d3df42c6731c96ce94bf10c8c0f29f4c",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "northeast",
+      "material_sides": {
+        "northeast": "dirt",
+        "remaining": "grass"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          192,
+          448,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "corner_concave_se",
+      "baked_rotation_cw": 270,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_corner_convex_nw_r000.png": {
+      "id": "grass_dirt_v2_corner_convex_nw_r000",
+      "file": "grass_dirt_v2_corner_convex_nw_r000.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "a86f2c226eba6b8240cfeea079a0334f50626d15b9ffbe3d8694e2f6b669c493",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "northwest",
+      "material_sides": {
+        "northwest": "grass",
+        "remaining": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        32,
+        35
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          0,
+          384,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "corner_convex_nw",
+      "baked_rotation_cw": 0,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_corner_convex_nw_r090.png": {
+      "id": "grass_dirt_v2_corner_convex_nw_r090",
+      "file": "grass_dirt_v2_corner_convex_nw_r090.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "ac87ad0e4083ca4014213f3f806fa2a214762225119fde17f65c0a64deb44179",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "northeast",
+      "material_sides": {
+        "northeast": "grass",
+        "remaining": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        29,
+        0,
+        64,
+        32
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          64,
+          384,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "corner_convex_nw",
+      "baked_rotation_cw": 90,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_corner_convex_nw_r180.png": {
+      "id": "grass_dirt_v2_corner_convex_nw_r180",
+      "file": "grass_dirt_v2_corner_convex_nw_r180.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "f8a79ebc49549ba20987ba7df64802c46867eae5a8a06e97be725fc7316dfe1a",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "southeast",
+      "material_sides": {
+        "southeast": "grass",
+        "remaining": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        32,
+        29,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          128,
+          384,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "corner_convex_nw",
+      "baked_rotation_cw": 180,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_corner_convex_nw_r270.png": {
+      "id": "grass_dirt_v2_corner_convex_nw_r270",
+      "file": "grass_dirt_v2_corner_convex_nw_r270.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "ff0176549180d6f004b1e1c777f7f917b3e60db410d4a4b3d1f4665a1e100f6a",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "southwest",
+      "material_sides": {
+        "southwest": "grass",
+        "remaining": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        32,
+        35,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          192,
+          384,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "corner_convex_nw",
+      "baked_rotation_cw": 270,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_notch_large_r000.png": {
+      "id": "grass_dirt_v2_notch_large_r000",
+      "file": "grass_dirt_v2_notch_large_r000.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "acd22f9bfa834b051250871308b672d77757f7edfa4610686b68001e83ce00cd",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "grass",
+        "south": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        36
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          0,
+          320,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "notch_large",
+      "baked_rotation_cw": 0,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_notch_large_r090.png": {
+      "id": "grass_dirt_v2_notch_large_r090",
+      "file": "grass_dirt_v2_notch_large_r090.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "89f67c27e4ebb3027c452360873d4c03c92b6fcfa77aa134a310e253e9195072",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "east",
+      "material_sides": {
+        "east": "grass",
+        "west": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        28,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          64,
+          320,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "notch_large",
+      "baked_rotation_cw": 90,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_notch_large_r180.png": {
+      "id": "grass_dirt_v2_notch_large_r180",
+      "file": "grass_dirt_v2_notch_large_r180.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "1b5be6d482faddd26680d0e19c85b7562afc0ca32677aa8a878f5e6b07f2bcdf",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "grass",
+        "north": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        28,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          128,
+          320,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "notch_large",
+      "baked_rotation_cw": 180,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_notch_large_r270.png": {
+      "id": "grass_dirt_v2_notch_large_r270",
+      "file": "grass_dirt_v2_notch_large_r270.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "a1ffbb1d1d5a1f238e43b1302074c999d9c27f547ebc244b5635fd18020e2bf7",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "west",
+      "material_sides": {
+        "west": "grass",
+        "east": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        36,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          192,
+          320,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "notch_large",
+      "baked_rotation_cw": 270,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_notch_medium_r000.png": {
+      "id": "grass_dirt_v2_notch_medium_r000",
+      "file": "grass_dirt_v2_notch_medium_r000.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "c705f233239be6e42670f4bad23b4ac914de07e7a975ecab37ad2ee9981a3f69",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "grass",
+        "south": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        34
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          0,
+          256,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "notch_medium",
+      "baked_rotation_cw": 0,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_notch_medium_r090.png": {
+      "id": "grass_dirt_v2_notch_medium_r090",
+      "file": "grass_dirt_v2_notch_medium_r090.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "18941ab4e490181b1ee73d50adf11ccc03089676aa2c3523c6d3d588cd425f11",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "east",
+      "material_sides": {
+        "east": "grass",
+        "west": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        30,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          64,
+          256,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "notch_medium",
+      "baked_rotation_cw": 90,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_notch_medium_r180.png": {
+      "id": "grass_dirt_v2_notch_medium_r180",
+      "file": "grass_dirt_v2_notch_medium_r180.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "9cb5cefa7d972c64164f4b5114790c4a72c91f3ba729e0daf4fbcb053e73fe7f",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "grass",
+        "north": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        30,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          128,
+          256,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "notch_medium",
+      "baked_rotation_cw": 180,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_notch_medium_r270.png": {
+      "id": "grass_dirt_v2_notch_medium_r270",
+      "file": "grass_dirt_v2_notch_medium_r270.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "ae2b4bc606189d44f3b1d547244cc6deb354edc2c69cbcbf0167256069fe7825",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "west",
+      "material_sides": {
+        "west": "grass",
+        "east": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        34,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          192,
+          256,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "notch_medium",
+      "baked_rotation_cw": 270,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_notch_small_r000.png": {
+      "id": "grass_dirt_v2_notch_small_r000",
+      "file": "grass_dirt_v2_notch_small_r000.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "d02e333c2199617ebdc196903d5fb3ffdd3fa80f9ee7fc75ed38fda8ad83603d",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "grass",
+        "south": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        34
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          0,
+          192,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "notch_small",
+      "baked_rotation_cw": 0,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_notch_small_r090.png": {
+      "id": "grass_dirt_v2_notch_small_r090",
+      "file": "grass_dirt_v2_notch_small_r090.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "1dd28b75ecc369db1fb9ce8c1a131e960e13834399f7003f293e55dcd030c484",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "east",
+      "material_sides": {
+        "east": "grass",
+        "west": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        30,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          64,
+          192,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "notch_small",
+      "baked_rotation_cw": 90,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_notch_small_r180.png": {
+      "id": "grass_dirt_v2_notch_small_r180",
+      "file": "grass_dirt_v2_notch_small_r180.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "3a7d1e776d92caa5ffafcea05436e8ee77ab9fdaf8d4faa24719350e47555c59",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "grass",
+        "north": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        30,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          128,
+          192,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "notch_small",
+      "baked_rotation_cw": 180,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_notch_small_r270.png": {
+      "id": "grass_dirt_v2_notch_small_r270",
+      "file": "grass_dirt_v2_notch_small_r270.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "e942eec4759671b74d76460d0ffb06dd6b902789c5747ca0dec846cc9a687c23",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "west",
+      "material_sides": {
+        "west": "grass",
+        "east": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        34,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          192,
+          192,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "notch_small",
+      "baked_rotation_cw": 270,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_quiet_a_r000.png": {
+      "id": "grass_dirt_v2_quiet_a_r000",
+      "file": "grass_dirt_v2_quiet_a_r000.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "8ac06e0f031d91b61afc2e435a0694119f28c95d5d1a4ad7bb367da003fe1360",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "grass",
+        "south": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        35
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          0,
+          0,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "quiet_a",
+      "baked_rotation_cw": 0,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_quiet_a_r090.png": {
+      "id": "grass_dirt_v2_quiet_a_r090",
+      "file": "grass_dirt_v2_quiet_a_r090.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "5fac0261b9b0c65678b74d8614b831767a72a2476040b97d1348e0b9ead3cce5",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "east",
+      "material_sides": {
+        "east": "grass",
+        "west": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        29,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          64,
+          0,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "quiet_a",
+      "baked_rotation_cw": 90,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_quiet_a_r180.png": {
+      "id": "grass_dirt_v2_quiet_a_r180",
+      "file": "grass_dirt_v2_quiet_a_r180.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "97d7bf7326a571c3d62c6ac98a1c473e814ff4740aa5db2d1f5e4f0cc9acb22a",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "grass",
+        "north": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        29,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          128,
+          0,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "quiet_a",
+      "baked_rotation_cw": 180,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_quiet_a_r270.png": {
+      "id": "grass_dirt_v2_quiet_a_r270",
+      "file": "grass_dirt_v2_quiet_a_r270.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "2fd1824c25c757b493144e2358e0c493f1b2a28458918119f06e3811f503ee4c",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "west",
+      "material_sides": {
+        "west": "grass",
+        "east": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        35,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          192,
+          0,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "quiet_a",
+      "baked_rotation_cw": 270,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_quiet_b_r000.png": {
+      "id": "grass_dirt_v2_quiet_b_r000",
+      "file": "grass_dirt_v2_quiet_b_r000.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "ca035afb9655774358353083cff1e166403b1a0baa4e9c14372332ed09d8870b",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "grass",
+        "south": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        37
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          0,
+          64,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "quiet_b",
+      "baked_rotation_cw": 0,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_quiet_b_r090.png": {
+      "id": "grass_dirt_v2_quiet_b_r090",
+      "file": "grass_dirt_v2_quiet_b_r090.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "fa9d93fd7c598a24dc82fab9143a37becf1bca01516742a61ba3c8c7d173094d",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "east",
+      "material_sides": {
+        "east": "grass",
+        "west": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        27,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "quiet_b",
+      "baked_rotation_cw": 90,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_quiet_b_r180.png": {
+      "id": "grass_dirt_v2_quiet_b_r180",
+      "file": "grass_dirt_v2_quiet_b_r180.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "7788dd7779148c98da304202f11124fc35b62947138a8baaba199d8e6c0b74b1",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "grass",
+        "north": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        27,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          128,
+          64,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "quiet_b",
+      "baked_rotation_cw": 180,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_quiet_b_r270.png": {
+      "id": "grass_dirt_v2_quiet_b_r270",
+      "file": "grass_dirt_v2_quiet_b_r270.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "b3daf04b8dfb4f257b71af20a1014d2eb96a914e26f77d8961bc845afaad32f4",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "west",
+      "material_sides": {
+        "west": "grass",
+        "east": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        37,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          192,
+          64,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "quiet_b",
+      "baked_rotation_cw": 270,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_quiet_c_r000.png": {
+      "id": "grass_dirt_v2_quiet_c_r000",
+      "file": "grass_dirt_v2_quiet_c_r000.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "4cae0e015e2c2193a85ff7476a6b6366eda8b67f1d01f4a7f6a726525a3eafb9",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "grass",
+        "south": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        36
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          0,
+          128,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "quiet_c",
+      "baked_rotation_cw": 0,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_quiet_c_r090.png": {
+      "id": "grass_dirt_v2_quiet_c_r090",
+      "file": "grass_dirt_v2_quiet_c_r090.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "68477ca8e6402e7d27fa7f4b9d31f2c2a2731ece86dab203ab700b36b4ce246c",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "east",
+      "material_sides": {
+        "east": "grass",
+        "west": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        28,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          64,
+          128,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "quiet_c",
+      "baked_rotation_cw": 90,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_quiet_c_r180.png": {
+      "id": "grass_dirt_v2_quiet_c_r180",
+      "file": "grass_dirt_v2_quiet_c_r180.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "92c783e65dfc8f116f99cf589f1884d3a53aec9c718aaa3eb8278fd87c64412c",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "south",
+      "material_sides": {
+        "south": "grass",
+        "north": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        28,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          128,
+          128,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "quiet_c",
+      "baked_rotation_cw": 180,
+      "underlay": "dirt"
+    },
+    "grass_dirt_v2_quiet_c_r270.png": {
+      "id": "grass_dirt_v2_quiet_c_r270",
+      "file": "grass_dirt_v2_quiet_c_r270.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "7a351184486f2dbe4a0c0a19b7ad3dc47db7c2e41fc2b6ebb239ecb796186d09",
+      "purpose": "grass_dirt_transition",
+      "material": "grass_over_dirt",
+      "native_facing": "west",
+      "material_sides": {
+        "west": "grass",
+        "east": "dirt"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        36,
+        64
+      ],
+      "source": {
+        "archive": "grass_dirt_v6",
+        "member": "草土接缝图集_v2.png",
+        "rect_xywh": [
+          192,
+          128,
+          64,
+          64
+        ],
+        "encoding": "byte-copy of original v2 split; decoded RGBA equals v6 atlas slice"
+      },
+      "shape": "quiet_c",
+      "baked_rotation_cw": 270,
+      "underlay": "dirt"
+    },
+    "missing_half_v8.png": {
+      "id": "missing_half_v8",
+      "file": "missing_half_v8.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "72f0b03d6b6f9304e8e7522585b989b8233bc663c1c3386ad675127642258d0a",
+      "purpose": "paver_decal",
+      "material": "paver",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        48,
+        46
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90,
+        180,
+        270
+      ],
+      "alpha_bbox_xyxy": [
+        35,
+        34,
+        62,
+        59
+      ],
+      "source": {
+        "archive": "decals_v9",
+        "member": "碎砖贴花/missing_half_v8.png"
+      },
+      "source_crop_xyxy": [
+        33,
+        31,
+        63,
+        61
+      ],
+      "anchor_target": "single_paver_center",
+      "review_status": "approved_preview"
+    },
+    "paver_granite_v7_01.png": {
+      "id": "paver_granite_v7_01",
+      "file": "paver_granite_v7_01.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "6830a2081c29c8cedae4ffbe302f6efb8e2056b5d1f371fa8829015e65ad7a4d",
+      "purpose": "base",
+      "material": "paver",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "granite_v7",
+        "member": "芝麻灰图块/paver_granite_v7_01.png"
+      }
+    },
+    "paver_granite_v7_02.png": {
+      "id": "paver_granite_v7_02",
+      "file": "paver_granite_v7_02.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "feb841e4d51b26eabaac64a9eb2ed52a3b99bd265b3927da69f98b64f3f43bfc",
+      "purpose": "base",
+      "material": "paver",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "granite_v7",
+        "member": "芝麻灰图块/paver_granite_v7_02.png"
+      }
+    },
+    "paver_granite_v7_03.png": {
+      "id": "paver_granite_v7_03",
+      "file": "paver_granite_v7_03.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "19083df9e549eef611745283018fc9db249e4a93c391950f1eb6ad9e425b3f4b",
+      "purpose": "base",
+      "material": "paver",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "granite_v7",
+        "member": "芝麻灰图块/paver_granite_v7_03.png"
+      }
+    },
+    "paver_granite_v7_04.png": {
+      "id": "paver_granite_v7_04",
+      "file": "paver_granite_v7_04.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "2f38c81ff9b3fa16d82ce0c65a3020e041a8b98116516478c247fcc8672007ee",
+      "purpose": "base",
+      "material": "paver",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "source": {
+        "archive": "granite_v7",
+        "member": "芝麻灰图块/paver_granite_v7_04.png"
+      }
+    },
+    "paving_green_edge_granite_v7_01.png": {
+      "id": "paving_green_edge_granite_v7_01",
+      "file": "paving_green_edge_granite_v7_01.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "793d41e03c13b38097ca27a6f0d315d55af7de24cf04110433b6c59eca01bd1b",
+      "purpose": "paving_green_edge",
+      "material": "paver_grass",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "paver",
+        "south": "grass"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90,
+        180,
+        270
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        34
+      ],
+      "source": {
+        "archive": "granite_v7",
+        "member": "芝麻灰图块/paving_green_edge_granite_v7_01.png"
+      }
+    },
+    "paving_green_edge_granite_v7_02.png": {
+      "id": "paving_green_edge_granite_v7_02",
+      "file": "paving_green_edge_granite_v7_02.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "3d07bbc696fef2da3ac94dc2e02b1facc491d6cc20a2032b07f23196be2631af",
+      "purpose": "paving_green_edge",
+      "material": "paver_grass",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "paver",
+        "south": "grass"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90,
+        180,
+        270
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        34
+      ],
+      "source": {
+        "archive": "granite_v7",
+        "member": "芝麻灰图块/paving_green_edge_granite_v7_02.png"
+      }
+    },
+    "paving_green_edge_granite_v7_03.png": {
+      "id": "paving_green_edge_granite_v7_03",
+      "file": "paving_green_edge_granite_v7_03.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "c02456ac135cf61508624abe32f40da0f3191611683288caaa7160935e43413e",
+      "purpose": "paving_green_edge",
+      "material": "paver_grass",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "paver",
+        "south": "grass"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90,
+        180,
+        270
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        34
+      ],
+      "source": {
+        "archive": "granite_v7",
+        "member": "芝麻灰图块/paving_green_edge_granite_v7_03.png"
+      }
+    },
+    "paving_green_edge_granite_v7_04.png": {
+      "id": "paving_green_edge_granite_v7_04",
+      "file": "paving_green_edge_granite_v7_04.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "0c5368e63e42900aa49ad833998ee035f6fea2bbc26e1691f8bd4d51dad761f6",
+      "purpose": "paving_green_edge",
+      "material": "paver_grass",
+      "native_facing": "north",
+      "material_sides": {
+        "north": "paver",
+        "south": "grass"
+      },
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90,
+        180,
+        270
+      ],
+      "alpha_bbox_xyxy": [
+        0,
+        0,
+        64,
+        34
+      ],
+      "source": {
+        "archive": "granite_v7",
+        "member": "芝麻灰图块/paving_green_edge_granite_v7_04.png"
+      }
+    },
+    "scattered_bits_v8.png": {
+      "id": "scattered_bits_v8",
+      "file": "scattered_bits_v8.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "077a7113e92784521b924ca9106399054de5b150c965caac0095ddfbca129e96",
+      "purpose": "paver_decal",
+      "material": "paver",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        32,
+        32
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90,
+        180,
+        270
+      ],
+      "alpha_bbox_xyxy": [
+        17,
+        20,
+        46,
+        43
+      ],
+      "source": {
+        "archive": "decals_v9",
+        "member": "碎砖贴花/scattered_bits_v8.png"
+      },
+      "source_crop_xyxy": [
+        16,
+        16,
+        48,
+        48
+      ],
+      "anchor_target": "independent_debris",
+      "review_status": "approved_preview"
+    },
+    "split_slab_v9.png": {
+      "id": "split_slab_v9",
+      "file": "split_slab_v9.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "sha256": "d57960cd12ecb64a8ab8759a3aa5cdef9fa255715ca05a9e3d33af682531e959",
+      "purpose": "paver_decal",
+      "material": "paver",
+      "native_facing": null,
+      "material_sides": {},
+      "rotation_pivot_px": [
+        16,
+        15
+      ],
+      "allowed_rotation_cw": [
+        0,
+        90,
+        180,
+        270
+      ],
+      "alpha_bbox_xyxy": [
+        12,
+        0,
+        23,
+        30
+      ],
+      "source": {
+        "archive": "decals_v9",
+        "member": "碎砖贴花/split_slab_v9.png"
+      },
+      "source_crop_xyxy": [
+        1,
+        0,
+        31,
+        30
+      ],
+      "anchor_target": "single_paver_center",
+      "review_status": "candidate_non_diagonal"
+    }
+  }
+}

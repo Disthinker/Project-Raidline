@@ -1,8 +1,10 @@
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <stdexcept>
 #include <string_view>
 
+#include "content_registry.h"
 #include "item_definition.h"
 
 namespace
@@ -258,19 +260,16 @@ TEST(
             "items/inventory/"
             "item_medkit_basic_v1_128x128.png"});
 
-    EXPECT_EQ(
-        itemDefinition(ItemId::Pistol)
-            .inventoryTexturePath,
-        std::string_view{
-            "items/inventory/"
-            "item_pistol_basic_v1_128x64.png"});
+    EXPECT_EQ(itemDefinition(ItemId::Pistol).inventoryTexturePath, "gunsmith/v1/inventory/g17.png");
+    EXPECT_EQ(itemDefinition(ItemId::Rifle).inventoryTexturePath, "gunsmith/v1/inventory/mp5.png");
 
-    EXPECT_EQ(
-        itemDefinition(ItemId::Rifle)
-            .inventoryTexturePath,
-        std::string_view{
-            "items/inventory/"
-            "item_rifle_basic_v1_256x128.png"});
+    const auto &content = publishedContentRegistry();
+    const auto &oldPistol = content.item(ItemDefinitionId{"item.weapon.pistol_basic"});
+    const auto &oldRifle = content.item(ItemDefinitionId{"item.weapon.rifle_basic"});
+    EXPECT_EQ(oldPistol.inventoryTexturePath, "items/inventory/item_pistol_basic_v1_128x64.png");
+    EXPECT_EQ(oldRifle.inventoryTexturePath, "items/inventory/item_rifle_basic_v1_256x128.png");
+    EXPECT_EQ(oldPistol.worldTexturePath, "items/world/item_pistol_basic_v1_64x32.png");
+    EXPECT_EQ(oldRifle.worldTexturePath, "items/world/item_rifle_basic_v1_128x64.png");
 }
 
 TEST(
@@ -283,6 +282,19 @@ TEST(
     EXPECT_NE(
         rifle.inventoryTexturePath,
         rifle.worldTexturePath);
+
+    const auto assetRoot = std::filesystem::path{__FILE__}.parent_path().parent_path() / "assets";
+    std::size_t count{};
+    for (const auto &definition : publishedContentRegistry().items()) {
+        if (!definition.inventoryTexturePath.starts_with("gunsmith/v1/")) continue;
+        SCOPED_TRACE(definition.definitionId.value());
+        ++count;
+        EXPECT_NE(definition.inventoryTexturePath, definition.worldTexturePath);
+        EXPECT_TRUE(definition.worldTexturePath.starts_with("gunsmith/v1/"));
+        EXPECT_TRUE(std::filesystem::is_regular_file(assetRoot / definition.inventoryTexturePath));
+        EXPECT_TRUE(std::filesystem::is_regular_file(assetRoot / definition.worldTexturePath));
+    }
+    EXPECT_EQ(count, 23U);
 }
 
 TEST(ItemDefinitionTest, RectangularWeaponsSupportFourWayRotation)

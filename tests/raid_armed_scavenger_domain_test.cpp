@@ -58,6 +58,8 @@ void checkOuterPath(const PendingRaidSnapshot &raid, Vec2 goal, const MapDefinit
 
 TEST(RiversideArmedScavengerDomainTest, AllPairsHaveContinuousBypassAndTradeCoverAndReplaceOnlyTwoOrdinaryRolls)
 {
+    // Compare the encounter change at its original loot-catalog boundary.
+    const auto content = contentBeforeHospitalHybridOutdoor();
     const auto previous = contentBeforeRiversideArmedScavengers();
     std::set<std::string> pairs, deployments;
     const auto &map = content.map(riverside);
@@ -120,6 +122,20 @@ TEST(RiversideArmedScavengerDomainTest, AllPairsHaveContinuousBypassAndTradeCove
     }
     EXPECT_EQ(pairs.size(), 3U);
     EXPECT_EQ(deployments.size(), 3U);
+}
+
+TEST(RiversideArmedScavengerDomainTest, BothCurrentScavengersCarryFirstBatchSidearms)
+{
+    auto profile = makeNewAlphaProfile("current-sidearms", content);
+    const auto result = deploy(profile, content, 19);
+    ASSERT_TRUE(result.succeeded) << result.message;
+    ASSERT_EQ(profile.pendingRaid->armedScavengers.size(), 2U);
+    for (const auto &actor : profile.pendingRaid->armedScavengers) {
+        const auto *sidearm = profile.assets.find(actor.pistolAssetId);
+        ASSERT_NE(sidearm, nullptr);
+        EXPECT_EQ(sidearm->definitionId, alpha_content::pistol);
+        EXPECT_EQ(profile.assets.find(actor.firstMagazineId)->definitionId, alpha_content::pistolMagazine);
+    }
 }
 
 TEST(RiversideArmedScavengerDomainTest, RetreatExitsAreFrozenDistinctAndReachableOnEverySpawnPair)

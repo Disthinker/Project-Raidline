@@ -7,6 +7,7 @@
 #include "weapon_component_domain.h"
 #include "save_repository.h"
 #include "game_session.h"
+#include "test_temp_directory.h"
 #include "economy_domain.h"
 #include "lost_raid_domain.h"
 #include "recovery_task_domain.h"
@@ -19,7 +20,27 @@ const ItemDefinitionId rifle{"item.weapon.rifle_5_45_service"};
 const ItemDefinitionId barrel{"item.component.precision_barrel"};
 const ItemDefinitionId rail{"item.component.rail_handguard"};
 const ItemDefinitionId grip{"item.component.vertical_grip"};
-const auto &content() { return publishedContentRegistry(); }
+// Historical ownership and recovery remain supported after these parts leave new sources.
+const auto &content()
+{
+    static const ContentRegistry historical = [] {
+        auto document = nlohmann::json::parse(publishedContentJson());
+        document["content_version"] = kHospitalHybridOutdoorContentVersion;
+        return ContentRegistry::fromJson(document.dump());
+    }();
+    return historical;
+}
+ProfileState ownedHistoricalParts(std::string profileId, const ContentRegistry &registry)
+{
+    auto profile = makeNewAlphaProfile(std::move(profileId),registry);
+    for (const auto &id : {rifle, barrel, rail, grip}) {
+        const auto &definition = registry.item(id);
+        const auto cell = findFirstProfileFit(profile,registry,ProfileContainerId::stash(),definition,ItemOrientation::Degrees0);
+        if (!cell) throw std::logic_error{"test profile cannot fit its historical parts"};
+        static_cast<void>(profile.assets.create(definition,StoredAssetLocation{ProfileContainerId::stash(),*cell}));
+    }
+    return profile;
+}
 AssetInstanceId find(const ProfileState &profile, const ItemDefinitionId &definition)
 {
     for (const auto &[id, asset] : profile.assets.records()) if (asset.definitionId == definition) return id;
@@ -32,7 +53,7 @@ InventoryReceipt install(ProfileState &profile, const ItemDefinitionId &definiti
 }
 ProfileState modified()
 {
-    auto profile = makeNewPublishedProfile("components", content());
+    auto profile = ownedHistoricalParts("components", content());
     EXPECT_TRUE(install(profile, rail, "rail").succeeded);
     EXPECT_TRUE(install(profile, grip, "grip").succeeded);
     EXPECT_TRUE(install(profile, barrel, "barrel").succeeded);
@@ -42,7 +63,7 @@ ProfileState modified()
 
 TEST(WeaponComponentsTest, InterfaceRejectionPreviewAndFiveAttributeRuntimeContract)
 {
-    auto profile = makeNewPublishedProfile("component-rules", content());
+    auto profile = ownedHistoricalParts("component-rules", content());
     const auto original = profileStateFingerprint(profile);
     const auto denied = install(profile, grip, "grip-no-rail");
     EXPECT_FALSE(denied.succeeded);
@@ -91,7 +112,7 @@ TEST(WeaponComponentsTest, SchemaRoundTripLegacyDefaultsAndInvalidGraphs)
     EXPECT_EQ(profileStateFingerprint(*loaded.profile), profileStateFingerprint(profile));
     profile.stashLayoutVersion = 0U;
     EXPECT_THROW(static_cast<void>(serializeProfileEnvelope(profile, content().contentVersion(), 48)), std::invalid_argument);
-    auto old = makeNewPublishedProfile("legacy", content());
+    auto old = ownedHistoricalParts("legacy", content());
     old.stashLayoutVersion = 0U;
     for (const auto &definition : {barrel, rail, grip}) static_cast<void>(old.assets.erase(find(old, definition)));
     auto migrated = deserializeProfileEnvelope(serializeProfileEnvelope(old, "hospital-raid-theme-content-62", 48), content());
@@ -186,7 +207,7 @@ TEST(WeaponComponentsTest, SessionPersistsChangesAndFailedSavePreservesProfile)
     struct Cleanup { std::filesystem::path path; ~Cleanup() { std::error_code e; std::filesystem::remove_all(path, e); } } cleanup{root};
     GameSession session;
     session.configurePersistence(root);
-    auto initial = makeNewPublishedProfile("component-session", content());
+    auto initial = ownedHistoricalParts("component-session", content());
     ASSERT_TRUE(SaveRepository(root).save(initial, content().contentVersion()).succeeded);
     ASSERT_TRUE(session.continueProfile());
     const auto weapon = find(session.profile(), rifle);
@@ -217,7 +238,7 @@ TEST(WeaponComponentsTest, PublishedLootCanBeExtractedInstalledAndRolledBackWith
     bool found = false;
     for (std::uint64_t seed = 1; seed <= 32 && !found; ++seed)
     {
-        auto profile = makeNewPublishedProfile("component-loot", content());
+        auto profile = ownedHistoricalParts("component-loot", content());
         const auto weapon = find(profile, rifle);
         const auto backpack = find(profile, ItemDefinitionId{"item.container.backpack_small"});
         ASSERT_TRUE(executeInventory(profile, content(), InventoryEquipCommand{backpack, EquipmentSlotKind::Backpack}, {profile.revision, "backpack"}).succeeded);
@@ -250,7 +271,7 @@ TEST(WeaponComponentsTest, OpticSupplyAndInstallUseTheReceiverWithoutFreeGrants)
 {
     const auto &registry = content();
     const ItemDefinitionId low{"item.component.optic_1_5x_5_45"};
-    auto profile = makeNewPublishedProfile("optic-supply", registry);
+    auto profile = ownedHistoricalParts("optic-supply", registry);
     ASSERT_NE(find(profile, rifle), 0U);
     EXPECT_EQ(find(profile, low), 0U);
     EXPECT_EQ(find(profile, kFixedRaidOpticId), 0U);
@@ -293,7 +314,7 @@ TEST(WeaponComponentsTest, FixedOpticSurvivesExtractionSwapSaveAndCapacityReject
 {
     const auto &registry = content();
     const ItemDefinitionId low{"item.component.optic_1_5x_5_45"};
-    auto profile = makeNewPublishedProfile("optic-extract", registry);
+    auto profile = ownedHistoricalParts("optic-extract", registry);
     profile.currency = 300U;
     ASSERT_TRUE(executeEconomy(profile, registry, PurchaseCommand{low},
         {profile.revision, "buy-low"}).succeeded);
@@ -330,6 +351,11 @@ TEST(WeaponComponentsTest, FixedOpticSurvivesExtractionSwapSaveAndCapacityReject
     const auto &filler = registry.item(low);
     while (const auto position = findFirstProfileFit(full, registry, ProfileContainerId::stash(), filler, ItemOrientation::Degrees0))
         static_cast<void>(full.assets.create(filler, StoredAssetLocation{ProfileContainerId::stash(), *position}));
+    for (std::size_t i=0; i<registry.item(full.assets.find(backpack)->definitionId).containerCompartments.size(); ++i) {
+        const auto compartment = ProfileContainerId::compartment(backpack,static_cast<std::uint32_t>(i));
+        while (const auto cell = findFirstProfileFit(full,registry,compartment,filler,ItemOrientation::Degrees0))
+            static_cast<void>(full.assets.create(filler,StoredAssetLocation{compartment,*cell}));
+    }
     const auto before = profileStateFingerprint(full);
     const WeaponComponentCommand remove{weapon, WeaponComponentSlot::Optic, 0};
     const auto rejected = executeWeaponComponentChange(full, registry, remove, {full.revision, "full-remove"});
@@ -388,7 +414,7 @@ TEST(WeaponComponentsTest, RaidRuntimeConsumesEffectiveAccuracy)
     float baseline{};
     for (bool upgrade : {false, true})
     {
-        auto profile = makeNewPublishedProfile("runtime", content());
+        auto profile = ownedHistoricalParts("runtime", content());
         const auto weapon = find(profile, rifle);
         if (upgrade) ASSERT_TRUE(install(profile, barrel, "upgrade").succeeded);
         ASSERT_TRUE(executeInventory(profile, content(), InventoryEquipCommand{weapon, EquipmentSlotKind::PrimaryWeapon}, {profile.revision, "equip"}).succeeded);
@@ -405,4 +431,168 @@ TEST(WeaponComponentsTest, RaidRuntimeConsumesEffectiveAccuracy)
         if (!upgrade) baseline = projection.maximumSpreadDegrees;
         else EXPECT_LT(projection.maximumSpreadDegrees, baseline);
     }
+}
+
+TEST(WeaponComponentsTest, TypedMountRulesUseEachPlatformSlotAndEnforceDependenciesBothWays)
+{
+    auto json = nlohmann::json::parse(publishedContentJson());
+    const ItemDefinitionId alternate{"item.weapon.carbine_5_45_compact"};
+    auto rows = nlohmann::json::array({
+        {{"weapon", rifle.value()}, {"slot", "barrel"}, {"requires_all", {rail.value()}}, {"excludes", {grip.value()}}},
+        {{"weapon", alternate.value()}, {"slot", "stock"}}
+    });
+    auto &items = json.at("items");
+    auto it = std::find_if(items.begin(), items.end(), [](const auto &item){ return item.at("id") == std::string{barrel.value()}; });
+    ASSERT_NE(it, items.end());
+    auto &part = it->at("weapon_component");
+    part.erase("weapon");
+    part.erase("slot");
+    part["mounts"] = rows;
+    const auto registry = ContentRegistry::fromJson(json.dump());
+    EXPECT_EQ(weaponComponentSlotFor(registry.item(barrel), rifle), WeaponComponentSlot::Barrel);
+    EXPECT_EQ(weaponComponentSlotFor(registry.item(barrel), alternate), WeaponComponentSlot::Stock);
+    EXPECT_FALSE(weaponComponentSlotFor(registry.item(barrel), ItemDefinitionId{"item.weapon.pistol_basic"}));
+
+    auto profile = ownedHistoricalParts("mount-graph", registry);
+    const auto weapon = find(profile, rifle);
+    const auto change = [&](WeaponComponentSlot slot, AssetInstanceId id, std::string transaction) {
+        return executeWeaponComponentChange(profile, registry, {weapon,slot,id}, {profile.revision,std::move(transaction)});
+    };
+    const auto first = profileStateFingerprint(profile);
+    EXPECT_FALSE(change(WeaponComponentSlot::Barrel, find(profile,barrel), "missing").succeeded);
+    EXPECT_EQ(profileStateFingerprint(profile),first);
+    ASSERT_TRUE(change(WeaponComponentSlot::Handguard,find(profile,rail),"support").succeeded);
+    ASSERT_TRUE(change(WeaponComponentSlot::Barrel,find(profile,barrel),"attach").succeeded);
+    const auto installed = profileStateFingerprint(profile);
+    EXPECT_FALSE(change(WeaponComponentSlot::Grip,find(profile,grip),"conflict").succeeded);
+    EXPECT_EQ(profileStateFingerprint(profile),installed);
+    ASSERT_TRUE(change(WeaponComponentSlot::Handguard,0,"detach").succeeded);
+    EXPECT_TRUE(std::holds_alternative<StoredAssetLocation>(profile.assets.find(find(profile,barrel))->location));
+
+    rows[0]["requires_all"] = {"item.component.unknown"};
+    part["mounts"] = rows;
+    EXPECT_THROW(static_cast<void>(ContentRegistry::fromJson(json.dump())), std::exception);
+    part["mounts"] = nlohmann::json::array();
+    EXPECT_THROW(static_cast<void>(ContentRegistry::fromJson(json.dump())), std::exception);
+    part["unassigned"] = true;
+    part["slot"] = "magazine";
+    const auto unattached = ContentRegistry::fromJson(json.dump());
+    EXPECT_FALSE(weaponComponentSlotFor(unattached.item(barrel), rifle));
+    EXPECT_EQ(unattached.item(barrel).weaponComponent->slot, WeaponComponentSlot::Magazine);
+}
+
+TEST(WeaponComponentsTest, OrdinaryRaidUsesCarriedItemsReturnsToFreedCellAndUpdatesActiveWeapon)
+{
+    const auto &registry = content();
+    auto profile = ownedHistoricalParts("carried-gunsmith", registry);
+    const auto weapon = find(profile,rifle);
+    const auto old = find(profile,barrel);
+    const auto backpack = find(profile,ItemDefinitionId{"item.container.backpack_small"});
+    ASSERT_TRUE(executeInventory(profile,registry,InventoryEquipCommand{weapon,EquipmentSlotKind::PrimaryWeapon},
+        {profile.revision,"equip"}).succeeded);
+    ASSERT_TRUE(executeInventory(profile,registry,InventoryEquipCommand{backpack,EquipmentSlotKind::Backpack},
+        {profile.revision,"carry"}).succeeded);
+    const auto container = ProfileContainerId::compartment(backpack,0);
+    const auto &part = registry.item(barrel);
+    const auto cell = findFirstProfileFit(profile,registry,container,part,ItemOrientation::Degrees0);
+    ASSERT_TRUE(cell);
+    const StoredAssetLocation freed{container,*cell};
+    const auto carried = profile.assets.create(part,freed);
+    ASSERT_TRUE(install(profile,barrel,"before-deploy").succeeded);
+
+    raidline::test::TemporaryDirectory directory;
+    directory.claim("raidline-components", "raid-swap");
+    ASSERT_TRUE(SaveRepository(directory.path()).save(profile,registry.contentVersion()).succeeded);
+    GameSession session;
+    session.configurePersistence(directory.path());
+    ASSERT_TRUE(session.continueProfile());
+    ASSERT_TRUE(session.deployAlpha(123U,MapDefinitionId{"map.raid.frontier_exchange"})) << session.persistenceMessage();
+    const auto before = profileStateFingerprint(session.profile());
+    EXPECT_FALSE(session.requestProfileUiCommand(WeaponComponentCommand{weapon,WeaponComponentSlot::Handguard,
+        find(session.profile(),rail)},"stash-not-carried").accepted);
+    EXPECT_EQ(profileStateFingerprint(session.profile()),before);
+    const auto count = session.profile().assets.nextAssetId();
+    const WeaponComponentCommand installCarried{weapon,WeaponComponentSlot::Barrel,carried};
+    const auto swap = session.requestProfileUiCommand(installCarried,"swap");
+    ASSERT_TRUE(swap.accepted) << swap.message;
+    EXPECT_FALSE(swap.pending);
+    const auto completions = session.takeProfileUiCompletions();
+    ASSERT_EQ(completions.size(),1U);
+    EXPECT_EQ(completions.front().requestId,swap.requestId);
+    EXPECT_TRUE(completions.front().succeeded);
+    EXPECT_EQ(std::get<StoredAssetLocation>(session.profile().assets.find(old)->location),freed);
+    EXPECT_EQ(session.profile().assets.nextAssetId(),count);
+    const auto after = profileStateFingerprint(session.profile());
+    EXPECT_TRUE(session.requestProfileUiCommand(installCarried,"swap").accepted);
+    EXPECT_EQ(profileStateFingerprint(session.profile()),after);
+    const auto initialTuning = session.developerWeaponTuning();
+    ASSERT_TRUE(initialTuning);
+    const auto remove = session.requestProfileUiCommand(WeaponComponentCommand{weapon,WeaponComponentSlot::Barrel,0},"remove");
+    ASSERT_TRUE(remove.accepted) << remove.message;
+    const auto tuning = session.developerWeaponTuning();
+    ASSERT_TRUE(tuning);
+    EXPECT_LT(tuning->weaponUse.accuracy,initialTuning->weaponUse.accuracy);
+    EXPECT_TRUE(assetIsCarried(session.profile(),carried));
+    const auto validation = validateProfileState(session.profile(),publishedContentRegistry());
+    EXPECT_TRUE(validation.valid) << validation.message;
+}
+
+TEST(WeaponComponentsTest, ShippingBatchSharesOnePartAcrossTwoPlatformsAndRejectsFullCarriedReturn)
+{
+    const auto &registry = publishedContentRegistry();
+    const auto shared = std::find_if(registry.items().begin(),registry.items().end(),[](const ItemDefinition &item) {
+        if (item.compatibilityOnly || !item.weaponComponent || item.weaponComponent->mounts.size() < 2) return false;
+        return std::all_of(item.weaponComponent->mounts.begin(),item.weaponComponent->mounts.end(),
+            [](const auto &rule){ return rule.requiresAll.empty(); });
+    });
+    ASSERT_NE(shared,registry.items().end());
+    auto profile = makeNewAlphaProfile("current-carried-gunsmith", registry);
+    const auto createIn = [&](const ItemDefinition &item, ProfileContainerId container) -> AssetInstanceId {
+        const auto cell = findFirstProfileFit(profile,registry,container,item,ItemOrientation::Degrees0);
+        if (!cell) return 0;
+        return profile.assets.create(item,StoredAssetLocation{container,*cell});
+    };
+    const auto part = createIn(*shared,ProfileContainerId::stash());
+    ASSERT_NE(part,0U);
+    AssetInstanceId gun{};
+    WeaponComponentSlot slot{};
+    for (std::size_t i=0; i<2; ++i) {
+        const auto &rule = shared->weaponComponent->mounts[i];
+        const auto &platform = registry.item(rule.weapon);
+        gun = createIn(platform,ProfileContainerId::stash());
+        ASSERT_NE(gun,0U);
+        slot = rule.slot;
+        const auto plan = queryWeaponComponentChange(profile,registry,{gun,slot,part});
+        ASSERT_TRUE(plan.canCommit) << plan.message;
+        ASSERT_TRUE(executeWeaponComponentChange(profile,registry,{gun,slot,part},
+            {profile.revision,"install-"+std::to_string(i)}).succeeded);
+        EXPECT_EQ(effectiveWeaponUse(profile,registry,gun),plan.after);
+        if (i==0)
+            ASSERT_TRUE(executeWeaponComponentChange(profile,registry,{gun,slot,0},{profile.revision,"move-part"}).succeeded);
+    }
+    const auto bag = find(profile,ItemDefinitionId{"item.container.backpack_small"});
+    ASSERT_NE(bag,0U);
+    ASSERT_TRUE(executeInventory(profile,registry,InventoryEquipCommand{bag,EquipmentSlotKind::Backpack},
+        {profile.revision,"carry-bag"}).succeeded);
+    const auto &platform = registry.item(profile.assets.find(gun)->definitionId);
+    const auto gunSlot = itemCanEquipInSlot(platform, EquipmentSlotKind::PrimaryWeapon)
+        ? EquipmentSlotKind::PrimaryWeapon : EquipmentSlotKind::Sidearm;
+    ASSERT_TRUE(executeInventory(profile,registry,InventoryEquipCommand{gun,gunSlot},
+        {profile.revision,"carry-gun"}).succeeded);
+    const auto &bagType = registry.item(profile.assets.find(bag)->definitionId);
+    const auto &filler = registry.item(ItemDefinitionId{"item.ammunition.9mm_basic"});
+    for (std::size_t i=0; i<bagType.containerCompartments.size(); ++i) {
+        const auto container = ProfileContainerId::compartment(bag,static_cast<std::uint32_t>(i));
+        while (createIn(filler,container)) {}
+    }
+    const auto deployed = executeDeploy(profile,registry,
+        {"full-bag-raid","full-bag-return",52U,MapDefinitionId{"map.raid.frontier_exchange"}},
+        {profile.revision,"deploy"});
+    ASSERT_TRUE(deployed.succeeded) << deployed.message;
+    ASSERT_TRUE(profile.pendingRaid->firstBatchItemSources);
+    const auto fingerprint = profileStateFingerprint(profile);
+    const auto rejected = executeWeaponComponentChange(profile,registry,{gun,slot,0},{profile.revision,"uninstall"});
+    EXPECT_EQ(rejected.error,DomainErrorCode::Capacity) << rejected.message;
+    EXPECT_EQ(profileStateFingerprint(profile),fingerprint);
+    EXPECT_EQ(std::get<InstalledWeaponComponentLocation>(profile.assets.find(part)->location).weaponAssetId,gun);
 }

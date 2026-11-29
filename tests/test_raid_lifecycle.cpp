@@ -66,7 +66,10 @@ void checkOrdinaryBarrelSites(const MapDefinition &map, const PendingRaidSnapsho
 
 TEST(RaidLifecycleTest, FrontierRoadBlockadeChangesOnlyFirstAdvancedRoll)
 {
-    const auto &current = publishedContentRegistry();
+    // Compare the 87 and 88 releases with their original loot pool.
+    auto blockadeRelease = contentBeforeHospitalHybridOutdoorJson();
+    blockadeRelease["content_version"] = kFrontierHighRiskBlockadeContentVersion;
+    const auto current = ContentRegistry::fromJson(blockadeRelease.dump());
     const auto previous = contentBeforeFrontierRoadBlockade();
     for (const std::uint64_t seed : {2U, 11U})
     {
@@ -123,7 +126,10 @@ TEST(RaidLifecycleTest, FrontierRoadBlockadeChangesOnlyFirstAdvancedRoll)
 TEST(RaidLifecycleTest, FieldClueCacheReusesOneReachableOrdinaryRollWithoutChangingLootOrArmedScavengers)
 {
     const auto &content = publishedContentRegistry();
-    const auto previous = contentBeforeHospitalLandmarkInteriors();
+    // Change the map layout alone so both runs use the same current weapons and loot.
+    auto previousLayout = contentBeforeHospitalLandmarkInteriorsJson();
+    previousLayout["content_version"] = content.contentVersion();
+    const auto previous = ContentRegistry::fromJson(previousLayout.dump());
     const auto &map = content.map(kFieldIntelligenceSourceMapId);
     std::set<std::uint32_t> sites;
     for (std::uint64_t seed = 1; seed <= 48; ++seed)
@@ -3046,7 +3052,7 @@ TEST(RaidLifecycleTest, LegacyUnassignedReturnsDoNotBlockDeploy)
 
 TEST(RaidLifecycleTest, ArmorBlueprintOnlyReplacesFirstSelectedResourceRoll)
 {
-    const auto &content = publishedContentRegistry();
+    const auto content = contentBeforeThrownIllumination();
     const auto previous = contentBeforeArmorReadiness();
     const auto &map = content.map(kArmorRepairBlueprintMapId);
     for (const auto seed : {1U, 3U, 6U, 10U, 17U, 24U, 33U, 128U})
@@ -3079,7 +3085,7 @@ TEST(RaidLifecycleTest, ArmorBlueprintOnlyReplacesFirstSelectedResourceRoll)
 
 TEST(RaidLifecycleTest, ArmorBlueprintUsesOrdinaryRollsWhenRecoverableResearchingOrUnlocked)
 {
-    const auto &content = publishedContentRegistry();
+    const auto content = contentBeforeThrownIllumination();
     const auto previous = contentBeforeArmorReadiness();
     const auto &blueprint = content.item(kArmorRepairBlueprintId);
     auto control = makeNewAlphaProfile("armor-blueprint-availability", previous);

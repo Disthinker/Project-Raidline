@@ -834,7 +834,7 @@ TEST(CombatRuntimeBoundary, SameProcessProfileLoadMatchesFreshProcess) {
     GameFlow reused;
     reused.configurePersistence(save.path);
     ASSERT_TRUE(reused.startNewGame("boundary-first"));
-    const ItemDefinitionId rifleDefinition{"item.weapon.rifle_basic"};
+    const ItemDefinitionId rifleDefinition{"item.weapon.mp5"};
     const auto &records = reused.gameSession().profile().assets.records();
     const auto rifle = std::find_if(records.begin(), records.end(), [&](const auto &record) {
       return record.second.definitionId == rifleDefinition;

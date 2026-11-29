@@ -9,7 +9,7 @@ template<class Predicate> std::vector<ItemDefinitionId> choices(Predicate predic
 {
     std::vector<ItemDefinitionId> result;
     for (const auto &item : publishedContentRegistry().items())
-        if ((item.visualAssetsPublished || item.meleeUse) && predicate(item)) result.push_back(item.definitionId);
+        if (!item.compatibilityOnly && (item.visualAssetsPublished || item.meleeUse || item.ammunitionUse || item.magazineUse) && predicate(item)) result.push_back(item.definitionId);
     return result;
 }
 bool addSupply(ProfileState &profile, const ItemDefinition &item)
@@ -84,7 +84,7 @@ bool GameSession::grantDeveloperRangeLoadout(const ItemDefinitionId &weaponId,
     try {
         const auto &weapon = content.item(weaponId);
         const auto &ammo = content.item(ammoId);
-        if (!weapon.weaponUse || !weapon.visualAssetsPublished ||
+        if (!weapon.weaponUse || weapon.compatibilityOnly || !weapon.visualAssetsPublished ||
             !ammo.ammunitionUse || !content.ammunitionFitsWeapon(ammoId, weaponId)) return false;
         ProfileState candidate = profile_;
         // Replace the disposable loadout atomically; preserve the session's ID high-water mark.
@@ -124,7 +124,7 @@ bool GameSession::grantDeveloperRangeItem(const ItemDefinitionId &itemId)
     if (profileUiCommitPending() || !developerRangeAtConsole()) return false;
     try {
         const auto &item = publishedContentRegistry().item(itemId);
-        if (!item.visualAssetsPublished && !item.meleeUse) return false;
+        if (item.compatibilityOnly || (!item.visualAssetsPublished && !item.meleeUse && !item.ammunitionUse && !item.magazineUse)) return false;
         ProfileState candidate = profile_;
         if (!addSupply(candidate, item)) return false;
         ++candidate.revision;

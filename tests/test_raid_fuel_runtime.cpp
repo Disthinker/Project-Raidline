@@ -17,7 +17,7 @@ const MapDefinitionId kFrontier{"map.raid.frontier_exchange"};
 const RaidSpaceDefinitionId kFreightRoom{"raid_space.frontier_exchange.freight_service_bay"};
 const ItemDefinitionId kBag{"item.container.backpack_expedition"};
 const ItemDefinitionId kArmor{"item.protective_gear.body_armor_heavy"};
-const ItemDefinitionId kWeapon{"item.weapon.lmg_7_62x51_service"};
+const ItemDefinitionId kWeapon{"item.weapon.pkm"};
 constexpr float kStep{0.25F};
 
 class RaidFuelRuntimeTest : public testing::Test

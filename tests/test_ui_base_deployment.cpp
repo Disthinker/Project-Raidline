@@ -197,8 +197,10 @@ protected:
         ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS));
         window=SDL_CreateWindow("headless UI capture regression",1280,720,SDL_WINDOW_HIDDEN);
         ASSERT_NE(window,nullptr);
-        ASSERT_NO_THROW(saveDirectory.claim("raidline-deployment-ui-",
-            testing::UnitTest::GetInstance()->current_test_info()->name()));
+        const std::string_view testName = testing::UnitTest::GetInstance()->current_test_info()->name();
+        // SaveRepository can create a longer, checksummed migration-backup
+        // filename. Leave room even under Windows' packaged TEMP directory.
+        ASSERT_NO_THROW(saveDirectory.claim("raidline-deploy-", testName.substr(0, 8)));
         path = saveDirectory.path();
         auto p = makeNewAlphaProfile("deployment-ui", content);
         p.currency = 10000; p.tutorial = TutorialProgress::Complete; p.homeFounding.hintsDismissed = true;
@@ -213,7 +215,8 @@ protected:
         ++p.revision;
         ASSERT_TRUE(validateProfileState(p, content).valid) << validateProfileState(p, content).message;
         ASSERT_TRUE(projectWeaponSupply(p, content, false).anyWeaponCanFire);
-        ASSERT_TRUE(SaveRepository(path).save(p, content.contentVersion()).succeeded);
+        const auto initialSave = SaveRepository(path).save(p, content.contentVersion());
+        ASSERT_TRUE(initialSave.succeeded) << initialSave.message << " at " << path;
         app = std::make_unique<App>();A::bindWindow(*app,window);
         A::flow(*app).configurePersistence(path); ASSERT_TRUE(A::flow(*app).continueGame()); A::frame(*app);
         ASSERT_TRUE(A::flow(*app).openBaseFacilityForManagement(BaseFacilityKind::RaidGate));A::frame(*app);
@@ -1443,6 +1446,52 @@ TEST_F(UiBaseDeploymentTest, OrdinaryDeployUsesOneGestureAndDuplicateReleaseCann
     const auto fp = profileStateFingerprint(profile()); up(C::Deploy); EXPECT_EQ(profileStateFingerprint(profile()), fp);
 }
 
+TEST_F(UiBaseDeploymentTest, PressAcrossLiveClockTickDeploysOnRelease) {
+    const auto before = profile().worldClock.elapsedWorldMinutes;
+    down(C::Deploy);
+    A::frame(*app, 1.1F);
+    ASSERT_GT(profile().worldClock.elapsedWorldMinutes, before);
+    up(C::Deploy);
+    ASSERT_EQ(A::flow(*app).state(), GameFlowState::Raid);
+}
+
+TEST_F(UiBaseDeploymentTest, RiskConfirmationSurvivesTimeSpentReadingTheWarning) {
+    unsafe();
+    control(C::Deploy);
+    ASSERT_TRUE(A::state(*app).confirmationKey);
+    const auto before = profile().worldClock.elapsedWorldMinutes;
+    A::frame(*app, 2.1F);
+    ASSERT_GT(profile().worldClock.elapsedWorldMinutes, before);
+    ASSERT_TRUE(A::state(*app).confirmationKey);
+    control(C::Deploy);
+    ASSERT_EQ(A::flow(*app).state(), GameFlowState::Raid);
+}
+
+TEST_F(UiBaseDeploymentTest, DraggingTheOnlyWeaponIntoStashBeforeDeployShowsOneDurableWarning) {
+    const auto weapon = equippedAsset(profile(), EquipmentSlotKind::PrimaryWeapon);
+    ASSERT_TRUE(weapon);
+    const auto &definition = content.item(profile().assets.find(*weapon)->definitionId);
+    const auto fit = findFirstProfileFit(profile(), content, ProfileContainerId::stash(), definition, ItemOrientation::Degrees0);
+    ASSERT_TRUE(fit);
+    const auto move = A::session(*app).requestProfileInventory(
+        InventoryMoveCommand{*weapon, 0, {ProfileContainerId::stash(), *fit}}, "drag-rifle-before-deploy");
+    ASSERT_TRUE(move.accepted && move.pending) << move.receipt.message;
+    const auto button = center(uiDeploymentControlRect(C::Deploy));
+    A::direct(*app, {K::Down, button});
+    A::direct(*app, {K::Up, button});
+    // An extra release and Enter while the save is finishing cannot authorize
+    // a warning the player has not read yet.
+    pointer(button, false);
+    key(SDL_SCANCODE_RETURN);
+    A::frame(*app);
+    expectNoRaid();
+    ASSERT_FALSE(equippedAsset(profile(), EquipmentSlotKind::PrimaryWeapon));
+    ASSERT_TRUE(A::state(*app).confirmationKey);
+    ASSERT_TRUE(A::warning(*app));
+    control(C::Deploy);
+    ASSERT_EQ(A::flow(*app).state(), GameFlowState::Raid);
+}
+
 TEST_F(UiBaseDeploymentTest, UnsafeDeployRequiresTwoSeparateGesturesAndStillAllowsUnarmedEntry) {
     const auto weapon = equippedAsset(profile(), EquipmentSlotKind::PrimaryWeapon); ASSERT_TRUE(weapon);
     const auto &definition = content.item(profile().assets.find(*weapon)->definitionId);
@@ -1460,6 +1509,39 @@ TEST_F(UiBaseDeploymentTest, ExpiringRecordRequiresTwoGesturesWithItsOwnReason) 
     EXPECT_EQ(A::projection(*app).riskReasons.size(), 1U); control(C::Deploy); expectNoRaid(); ASSERT_TRUE(A::state(*app).confirmationKey);
     EXPECT_NE(A::legacyMessage(*app).find("EXPIRE"), std::string::npos);
     control(C::Deploy); EXPECT_EQ(A::flow(*app).state(), GameFlowState::Raid);
+}
+
+TEST_F(UiBaseDeploymentTest, ChangingCarriedIntelligenceRequiresReviewAndRejectedDeploySpendsConfirmation) {
+    const auto mapId = A::selectedMap(*app).id;
+    constexpr auto category = RaidIntelligenceCategory::Transport;
+    intelligence();
+    intelAction(category);
+    ASSERT_EQ(profile().raidIntelligence.count(mapId, category), 1U);
+    ASSERT_TRUE(A::intelligence(*app).has(category));
+    intelAction(category);
+    ASSERT_FALSE(A::intelligence(*app).has(category));
+    unsafe();
+    control(C::Deploy);
+    ASSERT_TRUE(A::state(*app).confirmationKey);
+    intelAction(category);
+    ASSERT_FALSE(A::state(*app).confirmationKey);
+    ASSERT_TRUE(A::intelligence(*app).has(category));
+    control(C::Deploy);
+    expectNoRaid();
+    ASSERT_TRUE(A::state(*app).confirmationKey);
+    // Model the bought copy being spent after the player selected it.
+    --profile().raidIntelligence.counts.at(mapId)[raidIntelligenceCategoryIndex(category)];
+    control(C::Deploy);
+    expectNoRaid();
+    ASSERT_TRUE(A::state(*app).confirmationKey);
+    control(C::Deploy);
+    expectNoRaid();
+    EXPECT_FALSE(A::state(*app).confirmationKey);
+    EXPECT_FALSE(A::warning(*app));
+    EXPECT_NE(A::message(*app).find("intelligence"), std::string::npos);
+    control(C::Deploy);
+    expectNoRaid();
+    EXPECT_TRUE(A::state(*app).confirmationKey);
 }
 
 TEST_F(UiBaseDeploymentTest, CombinedFireAndExpiryWarningsRemainDistinct) {

@@ -337,7 +337,8 @@ enum class BaseSupplyCategory
 
 // 一种物品的共享静态数据。
 // 它不代表世界中某一个具体物品，也不拥有 Texture。
-enum class WeaponComponentSlot { Barrel, Handguard, Grip, Light, Muzzle, Optic };
+enum class WeaponComponentSlot { Barrel, Handguard, Grip, Light, Muzzle, Optic, Stock, Magazine, RearGrip, Special, Tactical, Count };
+[[nodiscard]] std::string_view weaponComponentSlotKey(WeaponComponentSlot) noexcept;
 
 struct MeleeUseDefinition
 {
@@ -365,6 +366,13 @@ struct NightVisionDefinition
     NightVisionOutputDefinition output;
 };
 
+struct WeaponMountRule
+{
+    ItemDefinitionId weapon;
+    WeaponComponentSlot slot{};
+    std::vector<ItemDefinitionId> requiresAll, excludes;
+};
+
 struct WeaponComponentDefinition
 {
     ItemDefinitionId weaponDefinitionId;
@@ -380,7 +388,13 @@ struct WeaponComponentDefinition
     bool providesLightMount{}, requiresLightMount{};
     WeaponAcousticsDefinition acoustics;
     WeaponOpticMode optic{WeaponOpticMode::None};
+    std::vector<WeaponMountRule> mounts;
+    bool unassigned{};
+    [[nodiscard]] const WeaponMountRule *mountFor(const ItemDefinitionId &weapon) const noexcept;
 };
+
+[[nodiscard]] std::optional<WeaponComponentSlot> weaponComponentSlotFor(
+    const WeaponComponentDefinition &, const ItemDefinitionId &weapon) noexcept;
 
 struct NoiseDecoyUseDefinition
 {
@@ -489,6 +503,9 @@ struct GrenadeUseDefinition
     friend bool operator==(const GrenadeUseDefinition &, const GrenadeUseDefinition &) = default;
 };
 
+struct ItemDefinition;
+[[nodiscard]] std::optional<WeaponComponentSlot> weaponComponentSlotFor(const ItemDefinition &, const ItemDefinitionId &) noexcept;
+
 struct ItemDefinition
 {
     ItemDefinitionId definitionId;
@@ -564,6 +581,7 @@ struct ItemDefinition
     std::optional<SmokeUseDefinition> smokeUse;
     std::optional<FireZoneUseDefinition> fireZoneUse;
     std::optional<ProximityAlarmUseDefinition> alarmUse;
+    bool compatibilityOnly{};
 };
 
 [[nodiscard]] bool itemCanEquipInSlot(

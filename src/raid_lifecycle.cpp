@@ -1034,7 +1034,7 @@ DeployReceipt executeDeploy(
     std::optional<MapDefinition> historicalHospital;
     if (map->id == kHospitalFloorplanMapId &&
         isHospitalHybridLayoutVersion(map->proceduralOutdoor.layoutVersion) &&
-        (regionalMissionCount != 0U || content.contentVersion() != kHospitalHybridOutdoorContentVersion))
+        (regionalMissionCount != 0U || !supportsHospitalHybridOutdoorContent(content.contentVersion())))
     {
         historicalHospital.emplace(*map);
         historicalHospital->proceduralOutdoor.layoutVersion = kHospitalLegacyOutdoorLayoutVersion;
@@ -1232,6 +1232,7 @@ DeployReceipt executeDeploy(
     }
 
     PendingRaidSnapshot snapshot;
+    snapshot.firstBatchItemSources = content.contentVersion() == kGunsmithFirstBatchContentVersion;
     snapshot.wishFocus = freezeBaseWishFocus(candidate, content);
     snapshot.raidId = command.raidId;
     snapshot.settlementId = command.settlementId;
@@ -2097,6 +2098,10 @@ DeployReceipt executeDeploy(
     };
     snapshot.spatialLayout = generateRaidMapLayout(
         *map, snapshot.seed, generationAnchors, map->proceduralOutdoor.roadNetworkV1, certifyRoads);
+    snapshot.outdoorSurfacesV1 = map->id == kFreightCrateMapId &&
+        !snapshot.spatialLayout.roadNetwork.empty() && !command.selfRecoveryRecordId &&
+        !command.outpostRestorationId && !command.baseSiteClearanceId &&
+        !command.basePerimeterSweepId && !command.specialistRescue;
     if (snapshot.rescue && snapshot.rescue->definitionId == kHospitalMedicalRescueId)
     {
         // Choose a reachable transfer point on the finished map without
@@ -2366,7 +2371,7 @@ DeployReceipt executeDeploy(
                     const bool fixedOptic = hasFixedRaidResourceOptic(
                         content, snapshot, resourcePoint, localSlot);
                     const ItemDefinitionId &itemId =
-                        fixedOptic ? kFixedRaidOpticId : entry.itemDefinitionId;
+                        fixedOptic ? fixedRaidOpticId(snapshot.firstBatchItemSources) : entry.itemDefinitionId;
                     const std::uint32_t quantity = fixedOptic ? 1U : rolledQuantity;
                     const AssetInstanceId assetId = candidate.assets.create(
                         content.item(itemId),

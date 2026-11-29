@@ -347,6 +347,26 @@ namespace
         return std::nullopt;
     }
 
+    RaidUrbanWildlifeFlock makeUrbanWildlifeFlock(
+        const RaidUrbanWildlifeHabitat &habitat)
+    {
+        constexpr std::array<Vec2, 2> homeOffsets{{{-24.0F, 6.0F}, {20.0F, -10.0F}}};
+        constexpr std::uint64_t identityStep = 0x9e3779b97f4a7c15ULL;
+        RaidUrbanWildlifeFlock flock{habitat.instanceId, habitat.groundCenter, {}};
+        const std::size_t count = std::min<std::size_t>(
+            homeOffsets.size(), habitat.crowCount + habitat.sparrowCount);
+        for (std::size_t index{}; index < count; ++index)
+        {
+            auto id = habitat.instanceId ^ (identityStep * (index + 1U));
+            if (id == 0U) id = index + 1U;
+            flock.birds.push_back({id,
+                index < habitat.crowCount ? RaidUrbanBirdSpecies::Crow : RaidUrbanBirdSpecies::Sparrow,
+                {habitat.groundCenter.x + homeOffsets[index].x, habitat.groundCenter.y + homeOffsets[index].y},
+                index == 0 ? !habitat.initialFacingRight : habitat.initialFacingRight});
+        }
+        return flock;
+    }
+
 }
 
 GameplayWorld::GameplayWorld()
@@ -440,6 +460,11 @@ GameplayWorld::GameplayWorld(RaidWorldConfig config)
     deferPlayerDamageResolution_ = config.deferPlayerDamageResolution;
     ballisticBlockers_ = std::move(config.ballisticBlockers);
     outdoorLayout_ = std::move(config.outdoorLayout);
+    for (const auto &habitat : config.urbanWildlifeHabitats)
+    {
+        if (!urbanWildlife_.addFlock(makeUrbanWildlifeFlock(habitat)))
+            throw std::invalid_argument{"RaidWorldConfig urban wildlife habitat is invalid"};
+    }
     outdoorColumns_ = config.outdoorColumns;
     outdoorRows_ = config.outdoorRows;
     outdoorChunkSizeCells_ = config.outdoorChunkSizeCells;
@@ -1352,6 +1377,27 @@ void GameplayWorld::update(
     const bool controlsSuppressedAtFrameStart =
         player_.isControlled();
 
+    // Capture the swept segment before the throwable runtimes advance: a
+    // projectile can land this frame and no longer have a flight afterwards.
+    std::array<std::pair<Vec2, Vec2>, 5> wildlifeThrows;
+    std::size_t wildlifeThrowCount{};
+    if (urbanWildlife_.active() && inOutdoorRaidSpace())
+    {
+        const auto sample = [&](const auto &landing, double elapsed) {
+            if (landing.space != activeRaidSpaceId()) return;
+            const auto pointAt = [&](double time) {
+                const float t = static_cast<float>(std::clamp(time / landing.use.flightSeconds, 0.0, 1.0));
+                return Vec2{std::lerp(landing.origin.x, landing.point.x, t),
+                    std::lerp(landing.origin.y, landing.point.y, t)};
+            };
+            wildlifeThrows[wildlifeThrowCount++] = {pointAt(elapsed), pointAt(elapsed + deltaTime)};
+        };
+        if (const auto &flight = grenade_.flight()) sample(flight->landing, flight->elapsed);
+        if (const auto &flight = noiseDecoy_.flight()) sample(flight->landing, flight->elapsed);
+        if (const auto &flight = thrownIllumination_.flight()) sample(flight->landing, flight->elapsed);
+        if (const auto &flight = smoke_.flight()) sample(*flight, flight->elapsed);
+        if (const auto &flight = fireZones_.flight()) sample(*flight, flight->elapsed);
+    }
     const Vec2 playerPositionBeforeMovement = player_.position();
     player_.update(
         input,
@@ -1630,6 +1676,30 @@ void GameplayWorld::update(
     {
         updateScavengerWeapons(deltaTime);
         if (!raidSession_.isActive()) return;
+    }
+    if (urbanWildlife_.active() && inOutdoorRaidSpace() && !spaceTransitionedLastUpdate_)
+    {
+        const bool observing = !input.inventoryOpen && !input.freezeObservationDirection && !input.throwableModal;
+        if (observing && urbanWildlife_.needsStimuli(centerAfterMovement))
+        {
+            for (const auto &[from, to] : std::span{wildlifeThrows}.first(wildlifeThrowCount))
+                urbanWildlife_.noticeThrow(from, to);
+            if (shooting_.shotFiredLastUpdate()) urbanWildlife_.noticeGunshot(centerAfterMovement);
+            for (const auto &shot : scavengerShotEvents_) urbanWildlife_.noticeGunshot(shot.origin);
+            for (const auto *member : members)
+            {
+                if (const auto &shot = member->shotEvent()) urbanWildlife_.noticeGunshot(shot->origin);
+                if (member->alive()) urbanWildlife_.noticeActor(member->center());
+            }
+            if (escort && escort->alive()) urbanWildlife_.noticeActor(escort->center());
+            for (const Enemy &enemy : activeEnemySet)
+                if (!enemy.isDead()) urbanWildlife_.noticeActor(enemyCenter(enemy));
+        }
+
+        const Vec2 size = input.aimViewport ? input.aimViewport->size : Vec2{1280, 720};
+        const Rect ordinary{raidCameraOffset(centerAfterMovement, activeWorldSize(), size), size};
+        const auto &optic = shooting_.weaponOpticView();
+        urbanWildlife_.advance(deltaTime, centerAfterMovement, optic ? optic->worldBounds() : ordinary, observing);
     }
     melee_.prepare(input.meleeJustPressed,controlsSuppressed || input.inventoryOpen || !raidSession_.isActive(),
         playerCenter(player_),shooting_.aimDirection(),

@@ -1,0 +1,1098 @@
+{
+  "format": "raidline.gunsmith.v1",
+  "source": {
+    "batch": "首批人工核验素材",
+    "version": 5,
+    "snapshotSha256": "83da2d7cadf69d477fd57038e35e4971ad41d37c60f1c96ac3c83a19d575c2d7"
+  },
+  "guns": {
+    "item.weapon.akm": {
+      "canvas": [
+        96,
+        40
+      ],
+      "anchors": {
+        "optic": [
+          33,
+          15
+        ],
+        "magazine": [
+          38,
+          20
+        ],
+        "rear_grip": [
+          30,
+          22
+        ],
+        "grip_near": [
+          30.5,
+          23.5
+        ],
+        "grip_far": [
+          48.5,
+          18.5
+        ]
+      },
+      "overrides": {
+        "item.component.panoramic_red_dot": {
+          "image": "guns/akm/r_panoramic_red_dot.png",
+          "pivot": [
+            4,
+            4
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1280
+        },
+        "item.component.ak_mag30": {
+          "image": "guns/akm/r_ak_mag30.png",
+          "pivot": [
+            1,
+            1
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1281
+        },
+        "item.component.ak_mag40": {
+          "image": "guns/akm/r_ak_mag40.png",
+          "pivot": [
+            1,
+            1
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1282
+        },
+        "item.component.ak_service_grip": {
+          "image": "guns/akm/r_ak_service_grip.png",
+          "pivot": [
+            2,
+            3
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1283
+        }
+      },
+      "baseLayers": [
+        {
+          "image": "guns/akm/r_stock.png",
+          "layer": 32,
+          "hideWhen": []
+        },
+        {
+          "image": "guns/akm/r_grip.png",
+          "layer": 64,
+          "hideWhen": [
+            "item.component.ak_service_grip"
+          ]
+        },
+        {
+          "image": "guns/akm/r_magazine.png",
+          "layer": 96,
+          "hideWhen": [
+            "item.component.ak_mag30",
+            "item.component.ak_mag40"
+          ]
+        },
+        {
+          "image": "guns/akm/r_front.png",
+          "layer": 128,
+          "hideWhen": []
+        }
+      ],
+      "body": "guns/akm/r_body.png",
+      "alternate": {
+        "canvas": [
+          96,
+          40
+        ],
+        "anchors": {
+          "optic": [
+            63,
+            15
+          ],
+          "magazine": [
+            58,
+            20
+          ],
+          "rear_grip": [
+            66,
+            22
+          ],
+          "grip_near": [
+            65.5,
+            23.5
+          ],
+          "grip_far": [
+            47.5,
+            18.5
+          ]
+        },
+        "overrides": {
+          "item.component.panoramic_red_dot": {
+            "image": "guns/akm/l_panoramic_red_dot.png",
+            "pivot": [
+              3,
+              4
+            ],
+            "offset": [
+              0,
+              0
+            ],
+            "layer": 1280
+          },
+          "item.component.ak_mag30": {
+            "image": "guns/akm/l_ak_mag30.png",
+            "pivot": [
+              4,
+              1
+            ],
+            "offset": [
+              0,
+              0
+            ],
+            "layer": 1281
+          },
+          "item.component.ak_mag40": {
+            "image": "guns/akm/l_ak_mag40.png",
+            "pivot": [
+              6,
+              1
+            ],
+            "offset": [
+              0,
+              0
+            ],
+            "layer": 1282
+          },
+          "item.component.ak_service_grip": {
+            "image": "guns/akm/l_ak_service_grip.png",
+            "pivot": [
+              2,
+              3
+            ],
+            "offset": [
+              0,
+              0
+            ],
+            "layer": 1283
+          }
+        },
+        "baseLayers": [
+          {
+            "image": "guns/akm/l_stock.png",
+            "layer": 32,
+            "hideWhen": []
+          },
+          {
+            "image": "guns/akm/l_grip.png",
+            "layer": 64,
+            "hideWhen": [
+              "item.component.ak_service_grip"
+            ]
+          },
+          {
+            "image": "guns/akm/l_magazine.png",
+            "layer": 96,
+            "hideWhen": [
+              "item.component.ak_mag30",
+              "item.component.ak_mag40"
+            ]
+          },
+          {
+            "image": "guns/akm/l_front.png",
+            "layer": 128,
+            "hideWhen": []
+          }
+        ],
+        "body": "guns/akm/l_body.png"
+      },
+      "supportedSlots": [
+        "optic",
+        "magazine",
+        "rear_grip"
+      ],
+      "facingLeft": false,
+      "inventory": "inventory/akm.png",
+      "world": "world/akm.png"
+    },
+    "item.weapon.awm": {
+      "canvas": [
+        96,
+        40
+      ],
+      "anchors": {
+        "optic": [
+          31,
+          20
+        ],
+        "grip_near": [
+          30.5,
+          23.5
+        ],
+        "grip_far": [
+          54.5,
+          21.5
+        ]
+      },
+      "overrides": {
+        "item.component.lr01_scope": {
+          "image": "guns/awm/r_lr01_scope.png",
+          "pivot": [
+            9,
+            5
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1280
+        },
+        "item.component.panoramic_red_dot": {
+          "image": "guns/awm/r_panoramic_red_dot.png",
+          "pivot": [
+            4,
+            4
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1281
+        }
+      },
+      "baseLayers": [],
+      "body": "guns/awm/r_body.png",
+      "supportedSlots": [
+        "optic",
+        "muzzle"
+      ],
+      "facingLeft": false,
+      "inventory": "inventory/awm.png",
+      "world": "guns/awm/r_body.png"
+    },
+    "item.weapon.g17": {
+      "canvas": [
+        96,
+        40
+      ],
+      "anchors": {
+        "rear_grip": [
+          31,
+          23
+        ],
+        "magazine": [
+          30,
+          25
+        ],
+        "optic": [
+          34,
+          15
+        ],
+        "grip_near": [
+          30.5,
+          23.5
+        ]
+      },
+      "overrides": {
+        "item.component.x_comp_grip": {
+          "image": "guns/g17/r_x_comp_grip.png",
+          "pivot": [
+            6,
+            4
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1216
+        },
+        "item.component.g_mag25": {
+          "image": "guns/g17/r_g_mag25.png",
+          "pivot": [
+            3,
+            5
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1217
+        },
+        "item.component.panoramic_red_dot": {
+          "image": "guns/g17/r_panoramic_red_dot.png",
+          "pivot": [
+            5,
+            5
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1218
+        }
+      },
+      "baseLayers": [
+        {
+          "image": "guns/g17/r_grip.png",
+          "layer": -64,
+          "hideWhen": []
+        },
+        {
+          "image": "guns/g17/r_magazine.png",
+          "layer": -32,
+          "hideWhen": [
+            "item.component.x_comp_grip"
+          ]
+        }
+      ],
+      "body": "guns/g17/r_body.png",
+      "alternate": {
+        "canvas": [
+          96,
+          40
+        ],
+        "anchors": {
+          "rear_grip": [
+            65,
+            23
+          ],
+          "magazine": [
+            66,
+            25
+          ],
+          "optic": [
+            62,
+            15
+          ],
+          "grip_near": [
+            65.5,
+            23.5
+          ]
+        },
+        "overrides": {
+          "item.component.x_comp_grip": {
+            "image": "guns/g17/l_x_comp_grip.png",
+            "pivot": [
+              4,
+              4
+            ],
+            "offset": [
+              0,
+              0
+            ],
+            "layer": 1216
+          },
+          "item.component.g_mag25": {
+            "image": "guns/g17/l_g_mag25.png",
+            "pivot": [
+              4,
+              5
+            ],
+            "offset": [
+              0,
+              0
+            ],
+            "layer": 1217
+          },
+          "item.component.panoramic_red_dot": {
+            "image": "guns/g17/l_panoramic_red_dot.png",
+            "pivot": [
+              5,
+              5
+            ],
+            "offset": [
+              0,
+              0
+            ],
+            "layer": 1218
+          }
+        },
+        "baseLayers": [
+          {
+            "image": "guns/g17/l_grip.png",
+            "layer": -64,
+            "hideWhen": []
+          },
+          {
+            "image": "guns/g17/l_magazine.png",
+            "layer": -32,
+            "hideWhen": [
+              "item.component.x_comp_grip"
+            ]
+          }
+        ],
+        "body": "guns/g17/l_body.png"
+      },
+      "supportedSlots": [
+        "optic",
+        "magazine",
+        "rear_grip"
+      ],
+      "facingLeft": false,
+      "inventory": "inventory/g17.png",
+      "world": "world/g17.png"
+    },
+    "item.weapon.m14": {
+      "canvas": [
+        96,
+        40
+      ],
+      "anchors": {
+        "optic": [
+          37,
+          17
+        ],
+        "grip_near": [
+          30.5,
+          23.5
+        ],
+        "grip_far": [
+          50.5,
+          20.5
+        ],
+        "special": [
+          41,
+          19
+        ]
+      },
+      "overrides": {
+        "item.component.panoramic_red_dot": {
+          "image": "guns/m14/r_panoramic_red_dot.png",
+          "pivot": [
+            4,
+            4
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1280
+        },
+        "item.component.lr01_scope": {
+          "image": "guns/m14/r_lr01_scope.png",
+          "pivot": [
+            9,
+            5
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1281
+        }
+      },
+      "baseLayers": [],
+      "body": "guns/m14/r_body.png",
+      "alternate": {
+        "canvas": [
+          96,
+          40
+        ],
+        "anchors": {
+          "optic": [
+            59,
+            17
+          ],
+          "grip_near": [
+            65.5,
+            23.5
+          ],
+          "grip_far": [
+            45.5,
+            20.5
+          ],
+          "special": [
+            55,
+            19
+          ]
+        },
+        "overrides": {
+          "item.component.panoramic_red_dot": {
+            "image": "guns/m14/l_panoramic_red_dot.png",
+            "pivot": [
+              3,
+              4
+            ],
+            "offset": [
+              0,
+              0
+            ],
+            "layer": 1280
+          },
+          "item.component.lr01_scope": {
+            "image": "guns/m14/l_lr01_scope.png",
+            "pivot": [
+              12,
+              5
+            ],
+            "offset": [
+              0,
+              0
+            ],
+            "layer": 1281
+          }
+        },
+        "baseLayers": [],
+        "body": "guns/m14/l_body.png"
+      },
+      "supportedSlots": [
+        "special",
+        "optic"
+      ],
+      "facingLeft": false,
+      "inventory": "inventory/m14.png",
+      "variants": [
+        {
+          "canvas": [
+            96,
+            40
+          ],
+          "anchors": {
+            "optic": [
+              34,
+              16
+            ],
+            "special": [
+              40,
+              18
+            ]
+          },
+          "overrides": {
+            "item.component.lr01_scope": {
+              "image": "guns/m14_frame/r_lr01_scope.png",
+              "pivot": [
+                9,
+                5
+              ],
+              "offset": [
+                0,
+                0
+              ],
+              "layer": 1600
+            },
+            "item.component.panoramic_red_dot": {
+              "image": "guns/m14_frame/r_panoramic_red_dot.png",
+              "pivot": [
+                5,
+                5
+              ],
+              "offset": [
+                0,
+                0
+              ],
+              "layer": 1601
+            }
+          },
+          "baseLayers": [],
+          "body": "guns/m14_frame/r_body.png",
+          "supportedSlots": [
+            "special",
+            "optic",
+            "tactical",
+            "grip",
+            "magazine"
+          ],
+          "requires": [
+            "item.component.m14_tactical_frame"
+          ],
+          "hiddenParts": [
+            "item.component.m14_tactical_frame"
+          ]
+        }
+      ],
+      "world": "guns/m14/r_body.png"
+    },
+    "item.weapon.m4a1": {
+      "canvas": [
+        96,
+        40
+      ],
+      "anchors": {
+        "optic": [
+          33,
+          14
+        ],
+        "stock": [
+          28,
+          17
+        ],
+        "rear_grip": [
+          31,
+          22
+        ],
+        "grip_near": [
+          30.5,
+          23.5
+        ],
+        "grip_far": [
+          49.5,
+          17.5
+        ]
+      },
+      "overrides": {
+        "item.component.panoramic_red_dot": {
+          "image": "guns/m4a1/r_panoramic_red_dot.png",
+          "pivot": [
+            3,
+            3
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1152
+        },
+        "item.component.stock_416_light": {
+          "image": "guns/m4a1/r_stock_416_light.png",
+          "pivot": [
+            10,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1153
+        },
+        "item.component.ar_bastion_grip": {
+          "image": "guns/m4a1/r_ar_bastion_grip.png",
+          "pivot": [
+            2,
+            4
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1154
+        }
+      },
+      "baseLayers": [
+        {
+          "image": "guns/m4a1/r_stock.png",
+          "layer": -128,
+          "hideWhen": [
+            "item.component.stock_416_light"
+          ]
+        },
+        {
+          "image": "guns/m4a1/r_grip.png",
+          "layer": -96,
+          "hideWhen": [
+            "item.component.ar_bastion_grip"
+          ]
+        },
+        {
+          "image": "guns/m4a1/r_magazine.png",
+          "layer": -64,
+          "hideWhen": []
+        },
+        {
+          "image": "guns/m4a1/r_front.png",
+          "layer": -32,
+          "hideWhen": []
+        }
+      ],
+      "body": "guns/m4a1/r_body.png",
+      "supportedSlots": [
+        "optic",
+        "stock",
+        "rear_grip"
+      ],
+      "facingLeft": false,
+      "inventory": "inventory/m4a1.png",
+      "world": "world/m4a1.png"
+    },
+    "item.weapon.mp5": {
+      "canvas": [
+        96,
+        40
+      ],
+      "anchors": {
+        "magazine": [
+          40,
+          20
+        ],
+        "grip_near": [
+          30.5,
+          23.5
+        ],
+        "grip_far": [
+          40.5,
+          22.5
+        ]
+      },
+      "overrides": {
+        "item.component.mp5_drum50": {
+          "image": "guns/mp5/r_mp5_drum50.png",
+          "pivot": [
+            2,
+            3
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1152
+        }
+      },
+      "baseLayers": [
+        {
+          "image": "guns/mp5/r_stock.png",
+          "layer": -128,
+          "hideWhen": []
+        },
+        {
+          "image": "guns/mp5/r_grip.png",
+          "layer": -96,
+          "hideWhen": []
+        },
+        {
+          "image": "guns/mp5/r_magazine.png",
+          "layer": -64,
+          "hideWhen": [
+            "item.component.mp5_drum50"
+          ]
+        },
+        {
+          "image": "guns/mp5/r_front.png",
+          "layer": -32,
+          "hideWhen": []
+        }
+      ],
+      "body": "guns/mp5/r_body.png",
+      "supportedSlots": [
+        "optic",
+        "magazine"
+      ],
+      "facingLeft": false,
+      "inventory": "inventory/mp5.png",
+      "world": "world/mp5.png"
+    },
+    "item.weapon.pkm": {
+      "canvas": [
+        96,
+        40
+      ],
+      "anchors": {
+        "magazine": [
+          42,
+          24
+        ],
+        "grip_near": [
+          31,
+          27
+        ],
+        "grip_far": [
+          54,
+          24
+        ]
+      },
+      "overrides": {
+        "item.component.pkm_belt_box": {
+          "image": "guns/pkm/r_pkm_belt_box.png",
+          "pivot": [
+            5,
+            6
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1280
+        }
+      },
+      "baseLayers": [
+        {
+          "image": "guns/pkm/r_split-2.png",
+          "layer": 32,
+          "hideWhen": []
+        },
+        {
+          "image": "guns/pkm/r_split-3.png",
+          "layer": 64,
+          "hideWhen": []
+        },
+        {
+          "image": "guns/pkm/r_split-4.png",
+          "layer": 96,
+          "hideWhen": []
+        },
+        {
+          "image": "guns/pkm/r_split-5.png",
+          "layer": 128,
+          "hideWhen": [
+            "item.component.pkm_belt_box"
+          ]
+        }
+      ],
+      "body": "guns/pkm/r_body.png",
+      "supportedSlots": [
+        "magazine"
+      ],
+      "facingLeft": false,
+      "inventory": "inventory/pkm.png",
+      "world": "world/pkm.png"
+    },
+    "item.weapon.s12k": {
+      "canvas": [
+        96,
+        40
+      ],
+      "anchors": {
+        "optic": [
+          36,
+          16
+        ],
+        "magazine": [
+          39,
+          23
+        ],
+        "grip_near": [
+          30.5,
+          23.5
+        ],
+        "grip_far": [
+          47.5,
+          20.5
+        ]
+      },
+      "overrides": {
+        "item.component.s12k_mag10": {
+          "image": "guns/s12k/r_s12k_mag10.png",
+          "pivot": [
+            2,
+            2
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1152
+        },
+        "item.component.panoramic_red_dot": {
+          "image": "guns/s12k/r_panoramic_red_dot.png",
+          "pivot": [
+            3,
+            3
+          ],
+          "offset": [
+            0,
+            0
+          ],
+          "layer": 1153
+        }
+      },
+      "baseLayers": [
+        {
+          "image": "guns/s12k/r_split-2.png",
+          "layer": -128,
+          "hideWhen": []
+        },
+        {
+          "image": "guns/s12k/r_split-3.png",
+          "layer": -96,
+          "hideWhen": []
+        },
+        {
+          "image": "guns/s12k/r_split-1.png",
+          "layer": -64,
+          "hideWhen": [
+            "item.component.s12k_mag10"
+          ]
+        },
+        {
+          "image": "guns/s12k/r_split-4.png",
+          "layer": -32,
+          "hideWhen": []
+        }
+      ],
+      "body": "guns/s12k/r_body.png",
+      "supportedSlots": [
+        "optic",
+        "magazine"
+      ],
+      "facingLeft": false,
+      "inventory": "inventory/s12k.png",
+      "world": "world/s12k.png"
+    }
+  },
+  "parts": {
+    "item.component.x_comp_grip": {
+      "image": "parts/x_comp_grip.png",
+      "pivot": [
+        7.5,
+        8.5
+      ],
+      "layer": 40,
+      "inventory": "inventory/x_comp_grip.png",
+      "slot": "rear_grip",
+      "world": "parts/x_comp_grip.png"
+    },
+    "item.component.g_mag25": {
+      "image": "parts/g_mag25.png",
+      "pivot": [
+        3.5,
+        7.5
+      ],
+      "layer": 40,
+      "inventory": "inventory/g_mag25.png",
+      "slot": "magazine",
+      "world": "parts/g_mag25.png"
+    },
+    "item.component.s12k_mag10": {
+      "image": "parts/s12k_mag10.png",
+      "pivot": [
+        2,
+        2
+      ],
+      "layer": 40,
+      "inventory": "inventory/s12k_mag10.png",
+      "slot": "magazine",
+      "world": "parts/s12k_mag10.png"
+    },
+    "item.component.mp5_drum50": {
+      "image": "parts/mp5_drum50.png",
+      "pivot": [
+        4,
+        7
+      ],
+      "layer": 40,
+      "inventory": "inventory/mp5_drum50.png",
+      "slot": "magazine",
+      "world": "parts/mp5_drum50.png"
+    },
+    "item.component.panoramic_red_dot": {
+      "image": "parts/panoramic_red_dot.png",
+      "pivot": [
+        8,
+        8
+      ],
+      "layer": 40,
+      "inventory": "inventory/panoramic_red_dot.png",
+      "slot": "optic",
+      "world": "parts/panoramic_red_dot.png"
+    },
+    "item.component.ar_bastion_grip": {
+      "image": "parts/ar_bastion_grip.png",
+      "pivot": [
+        4.5,
+        7.5
+      ],
+      "layer": 40,
+      "inventory": "inventory/ar_bastion_grip.png",
+      "slot": "rear_grip",
+      "world": "parts/ar_bastion_grip.png"
+    },
+    "item.component.stock_416_light": {
+      "image": "parts/stock_416_light.png",
+      "pivot": [
+        16,
+        3
+      ],
+      "layer": 40,
+      "inventory": "inventory/stock_416_light.png",
+      "slot": "stock",
+      "world": "parts/stock_416_light.png"
+    },
+    "item.component.ak_service_grip": {
+      "image": "parts/ak_service_grip.png",
+      "pivot": [
+        5,
+        7.5
+      ],
+      "layer": 40,
+      "inventory": "inventory/ak_service_grip.png",
+      "slot": "rear_grip",
+      "world": "parts/ak_service_grip.png"
+    },
+    "item.component.ak_mag30": {
+      "image": "parts/ak_mag30.png",
+      "pivot": [
+        2,
+        2
+      ],
+      "layer": 40,
+      "inventory": "inventory/ak_mag30.png",
+      "slot": "magazine",
+      "world": "parts/ak_mag30.png"
+    },
+    "item.component.ak_mag40": {
+      "image": "parts/ak_mag40.png",
+      "pivot": [
+        2,
+        2
+      ],
+      "layer": 40,
+      "inventory": "inventory/ak_mag40.png",
+      "slot": "magazine",
+      "world": "parts/ak_mag40.png"
+    },
+    "item.component.m14_mag20": {
+      "image": "parts/m14_mag20.png",
+      "pivot": [
+        3.5,
+        6.5
+      ],
+      "layer": 40,
+      "inventory": "inventory/m14_mag20.png",
+      "slot": "magazine",
+      "world": "parts/m14_mag20.png"
+    },
+    "item.component.m14_tactical_frame": {
+      "image": "parts/m14_tactical_frame.png",
+      "pivot": [
+        13.0,
+        2.5
+      ],
+      "layer": 40,
+      "inventory": "inventory/m14_tactical_frame.png",
+      "slot": "special",
+      "world": "parts/m14_tactical_frame.png"
+    },
+    "item.component.service_vertical_grip": {
+      "image": "parts/service_vertical_grip.png",
+      "pivot": [
+        3.5,
+        6.5
+      ],
+      "layer": 40,
+      "inventory": "inventory/service_vertical_grip.png",
+      "slot": "grip",
+      "world": "parts/service_vertical_grip.png"
+    },
+    "item.component.lr01_scope": {
+      "image": "parts/lr01_scope.png",
+      "pivot": [
+        9,
+        5
+      ],
+      "layer": 40,
+      "inventory": "inventory/lr01_scope.png",
+      "slot": "optic",
+      "world": "parts/lr01_scope.png"
+    },
+    "item.component.pkm_belt_box": {
+      "image": "parts/pkm_belt_box.png",
+      "pivot": [
+        5,
+        6
+      ],
+      "layer": 40,
+      "inventory": "inventory/pkm_belt_box.png",
+      "slot": "magazine",
+      "world": "parts/pkm_belt_box.png"
+    }
+  }
+}

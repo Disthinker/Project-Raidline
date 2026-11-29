@@ -1,3 +1,4 @@
+#include "historical_gunsmith_fixture.h"
 #include "app.h"
 #include "ui_app_persistence_wait.h"
 #include "weapon_component_domain.h"
@@ -48,7 +49,9 @@ protected:
     std::filesystem::path path=std::filesystem::temp_directory_path()/("raidline-light-ui-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     GameSession &session(){return A::flow(*app).gameSession();}
     void SetUp()override {
-        ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));auto p=makeNewPublishedProfile("light-ui",c());
+        ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));auto p=makeNewAlphaProfile("light-ui",c());
+        for (const auto id : {"item.weapon.rifle_5_45_service","item.weapon.pistol_basic","item.component.rail_handguard"})
+            raidline::test::addHistoricalGunsmithAsset(p,c(),ItemDefinitionId{id});
         weapon=find(p,"item.weapon.rifle_5_45_service");
         for(const auto *d:{"item.component.weapon_flashlight_basic","item.battery.universal"}) {const auto &def=c().item(ItemDefinitionId{d});const auto fit=findFirstProfileFit(p,c(),ProfileContainerId::stash(),def,ItemOrientation::Degrees0);ASSERT_TRUE(fit);static_cast<void>(p.assets.create(def,StoredAssetLocation{ProfileContainerId::stash(),*fit},def.battery?3:1));}
         lamp=find(p,"item.component.weapon_flashlight_basic");source=find(p,"item.battery.universal");

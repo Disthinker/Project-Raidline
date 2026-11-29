@@ -21,8 +21,8 @@ namespace
         static const std::array<ItemDefinitionId, itemCount()> ids{
             ItemDefinitionId{"item.loot.cola_basic"},
             ItemDefinitionId{"item.medical.medkit_basic"},
-            ItemDefinitionId{"item.weapon.pistol_basic"},
-            ItemDefinitionId{"item.weapon.rifle_basic"},
+            ItemDefinitionId{"item.weapon.g17"},
+            ItemDefinitionId{"item.weapon.mp5"},
             ItemDefinitionId{"item.ammunition.9mm_basic"}};
         return ids;
     }
@@ -281,4 +281,34 @@ Vec2 orientedSize(
     }
 
     return baseSize;
+}
+
+const WeaponMountRule *WeaponComponentDefinition::mountFor(const ItemDefinitionId &weapon) const noexcept
+{
+    for (const auto &mount : mounts)
+        if (mount.weapon == weapon) return &mount;
+    return nullptr;
+}
+
+std::optional<WeaponComponentSlot> weaponComponentSlotFor(
+    const WeaponComponentDefinition &part, const ItemDefinitionId &weapon) noexcept
+{
+    if (part.unassigned) return std::nullopt;
+    if (part.mounts.empty() && part.weaponDefinitionId == weapon) return part.slot;
+    const auto *mount = part.mountFor(weapon);
+    if (mount) return mount->slot;
+    return std::nullopt;
+}
+
+std::optional<WeaponComponentSlot> weaponComponentSlotFor(const ItemDefinition &item, const ItemDefinitionId &weapon) noexcept
+{
+    return item.weaponComponent ? weaponComponentSlotFor(*item.weaponComponent, weapon) : std::nullopt;
+}
+std::string_view weaponComponentSlotKey(WeaponComponentSlot slot) noexcept
+{
+    constexpr std::array<std::string_view, static_cast<std::size_t>(WeaponComponentSlot::Count)> keys{
+        "barrel", "handguard", "grip", "light", "muzzle", "optic", "stock",
+        "magazine", "rear_grip", "special", "tactical"};
+    const auto index = static_cast<std::size_t>(slot);
+    return index < keys.size() ? keys[index] : std::string_view{};
 }

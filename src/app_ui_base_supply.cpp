@@ -136,9 +136,7 @@ void App::renderBaseSupplyImage(const ItemDefinitionId &id, const SDL_FRect &bou
         renderAreaThrowableIcon(d, bounds, 255);
         return;
     }
-    const Texture *texture = nullptr;
-    if (const auto legacy = legacyItemId(id)) texture = &inventoryItemTextures_[static_cast<std::size_t>(*legacy)];
-    else if (d.category == ItemCategory::Medical && d.visualAssetsPublished) texture = &inventoryItemTextures_[static_cast<std::size_t>(ItemId::Medkit)];
+    const Texture *texture = inventoryIconFor(id);
     if (texture && texture->valid()) {
         const auto source = texture->contentBounds();
         const auto fit = fitInventoryTexture(source.w, source.h, {bounds.x, bounds.y, bounds.w, bounds.h}, ItemOrientation::Degrees0, 1);
@@ -153,7 +151,6 @@ void App::renderBaseSupplyImage(const ItemDefinitionId &id, const SDL_FRect &bou
 }
 
 void App::renderBaseSupply() {
-    if (weaponComponentsOpen_) { renderWeaponComponents(); return; }
     refreshBaseSupplyRows();
     const auto &p = gameSession_.profile(); const auto &c = publishedContentRegistry();
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
@@ -226,5 +223,6 @@ void App::renderBaseSupply() {
     button(Control::Relief,supplyReliefEligible_?"CLAIM RELIEF BATCH":"RELIEF NOT REQUIRED",supplyReliefEligible_);
     button(Control::Components,"WEAPON COMPONENTS");
     renderFinalFeedback({540,608,676,48},uiMessage_.empty()?"SELECTING DOES NOT TRADE | ESC CLOSE":uiMessage_,12);
+    if (weaponComponentsOpen_) renderWeaponComponents();
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
 }

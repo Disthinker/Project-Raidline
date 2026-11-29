@@ -467,6 +467,41 @@ TEST_F(InventoryPresentationUiTest, SharedCarriedScrollKeepsSourceGrabAndQuantit
     EXPECT_EQ(A::gesture(*app).source()->instanceId,loot);EXPECT_EQ(profile().assets.find(loot)->quantity,20);
     A::cancel(*app);EXPECT_EQ(profileStateFingerprint(profile()),fingerprint);
 }
+TEST_F(InventoryPresentationUiTest, DroppingOnFarEndOfWeaponInstallsOnceAndCancelPreservesInventory)
+{
+    auto saved = profile();
+    const auto &content = publishedContentRegistry();
+    const auto part = saved.assets.create(content.item(ItemDefinitionId{"item.component.mp5_drum50"}),
+        StoredAssetLocation{ProfileContainerId::stash(), {0, 0}});
+    const auto incompatible = saved.assets.create(content.item(ItemDefinitionId{"item.component.pkm_belt_box"}),
+        StoredAssetLocation{ProfileContainerId::stash(), {1, 0}});
+    reload(std::move(saved));
+    const auto revision = profile().revision;
+    const MousePosition weaponEnd{1128, 384};
+    const auto begin = [&](MousePosition source) {
+        pointer(InventoryPointerEventType::LeftButtonDown, source);
+        pointer(InventoryPointerEventType::Motion, {source.x + 13, source.y + 12});
+        pointer(InventoryPointerEventType::Motion, weaponEnd);
+        ASSERT_TRUE(A::gesture(*app).activeDragVisual());
+    };
+    begin({840, 150});
+    A::cancel(*app);
+    EXPECT_EQ(profile().revision, revision);
+    begin({895, 150});
+    pointer(InventoryPointerEventType::LeftButtonUp, weaponEnd);
+    EXPECT_EQ(profile().revision, revision);
+    EXPECT_TRUE(std::holds_alternative<StoredAssetLocation>(profile().assets.find(incompatible)->location));
+    begin({840, 150});
+    pointer(InventoryPointerEventType::LeftButtonUp, weaponEnd);
+    const auto *mounted = std::get_if<InstalledWeaponComponentLocation>(&profile().assets.find(part)->location);
+    ASSERT_NE(mounted, nullptr) << A::message(*app);
+    EXPECT_EQ(mounted->weaponAssetId, rifle);
+    EXPECT_EQ(profile().revision, revision + 1);
+    pointer(InventoryPointerEventType::LeftButtonUp, weaponEnd);
+    EXPECT_EQ(profile().revision, revision + 1);
+    EXPECT_TRUE(validateProfileState(profile(), content).valid);
+}
+
 TEST_F(InventoryPresentationUiTest, WarehouseDragCanReachVisibleBackpackWithoutAnyTabSwitch)
 {
     pointer(InventoryPointerEventType::LeftButtonDown,{934,310});

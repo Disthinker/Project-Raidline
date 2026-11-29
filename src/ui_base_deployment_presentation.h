@@ -52,6 +52,7 @@ struct UiDeploymentState {
     bool briefingDetails{}, readinessDetails{};
     std::optional<UiDeploymentPress> press;
     std::optional<std::string> confirmationKey;
+    bool confirmAfterInventorySave{};
     std::optional<RaidFireSupportLoadout> fireSupport;
     std::vector<RaidSquadLoadout> squad;
     std::optional<RaidSquadRole> specialistRescue;

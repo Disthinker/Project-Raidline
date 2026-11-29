@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "content_version": "proc-map-hospital-outdoor-content-94",
+  "content_version": "gunsmith-first-batch-content-95",
   "fortifications": [
     {
       "id": "fortification.wood_barricade",
@@ -456,6 +456,52 @@
     ]
   },
   "published_resources": [
+    "gunsmith/v1/guns/awm/r_body.png",
+    "gunsmith/v1/guns/m14/r_body.png",
+    "gunsmith/v1/parts/ak_mag30.png",
+    "gunsmith/v1/parts/ak_mag40.png",
+    "gunsmith/v1/parts/ak_service_grip.png",
+    "gunsmith/v1/parts/ar_bastion_grip.png",
+    "gunsmith/v1/parts/g_mag25.png",
+    "gunsmith/v1/parts/lr01_scope.png",
+    "gunsmith/v1/parts/m14_mag20.png",
+    "gunsmith/v1/parts/m14_tactical_frame.png",
+    "gunsmith/v1/parts/mp5_drum50.png",
+    "gunsmith/v1/parts/panoramic_red_dot.png",
+    "gunsmith/v1/parts/pkm_belt_box.png",
+    "gunsmith/v1/parts/s12k_mag10.png",
+    "gunsmith/v1/parts/service_vertical_grip.png",
+    "gunsmith/v1/parts/stock_416_light.png",
+    "gunsmith/v1/parts/x_comp_grip.png",
+    "gunsmith/v1/world/akm.png",
+    "gunsmith/v1/world/g17.png",
+    "gunsmith/v1/world/m4a1.png",
+    "gunsmith/v1/world/mp5.png",
+    "gunsmith/v1/world/pkm.png",
+    "gunsmith/v1/world/s12k.png",
+    "gunsmith/v1/inventory/g17.png",
+    "gunsmith/v1/inventory/mp5.png",
+    "gunsmith/v1/inventory/pkm.png",
+    "gunsmith/v1/inventory/awm.png",
+    "gunsmith/v1/inventory/m14.png",
+    "gunsmith/v1/inventory/akm.png",
+    "gunsmith/v1/inventory/s12k.png",
+    "gunsmith/v1/inventory/m4a1.png",
+    "gunsmith/v1/inventory/x_comp_grip.png",
+    "gunsmith/v1/inventory/g_mag25.png",
+    "gunsmith/v1/inventory/s12k_mag10.png",
+    "gunsmith/v1/inventory/mp5_drum50.png",
+    "gunsmith/v1/inventory/panoramic_red_dot.png",
+    "gunsmith/v1/inventory/ar_bastion_grip.png",
+    "gunsmith/v1/inventory/stock_416_light.png",
+    "gunsmith/v1/inventory/ak_service_grip.png",
+    "gunsmith/v1/inventory/ak_mag30.png",
+    "gunsmith/v1/inventory/ak_mag40.png",
+    "gunsmith/v1/inventory/m14_mag20.png",
+    "gunsmith/v1/inventory/m14_tactical_frame.png",
+    "gunsmith/v1/inventory/service_vertical_grip.png",
+    "gunsmith/v1/inventory/lr01_scope.png",
+    "gunsmith/v1/inventory/pkm_belt_box.png",
     "backgrounds/project_raidline_test_map_1280x720.png",
     "items/inventory/item_cola_basic_v1_64x64.png",
     "items/world/item_cola_basic_v1_32x32.png",
@@ -478,7 +524,7 @@
       "id": "loadout_archetype.light_scavenger",
       "display_name": "Light Scavenger",
       "description": "Fast 9mm recovery loadout with light protection and compact storage.",
-      "weapons": ["item.weapon.pistol_basic", "item.weapon.rifle_basic"],
+      "weapons": ["item.weapon.g17", "item.weapon.mp5"],
       "body_armor": ["item.protective_gear.body_armor_basic", "item.protective_gear.body_armor_light"],
       "chest_rigs": ["item.container.chest_rig_small", "item.container.chest_rig_patrol"],
       "backpacks": ["item.container.backpack_small", "item.container.backpack_field"],
@@ -490,7 +536,7 @@
       "id": "loadout_archetype.balanced_operator",
       "display_name": "Balanced Operator",
       "description": "General 5.45 fighting loadout with balanced protection and supply capacity.",
-      "weapons": ["item.weapon.carbine_5_45_compact", "item.weapon.rifle_5_45_service"],
+      "weapons": ["item.weapon.akm", "item.weapon.m4a1"],
       "body_armor": ["item.protective_gear.body_armor_basic", "item.protective_gear.body_armor_light"],
       "chest_rigs": ["item.container.chest_rig_patrol", "item.container.chest_rig_assault"],
       "backpacks": ["item.container.backpack_field", "item.container.backpack_expedition"],
@@ -502,7 +548,7 @@
       "id": "loadout_archetype.heavy_specialist",
       "display_name": "Heavy Specialist",
       "description": "7.62 precision or support-fire loadout for high-risk objectives.",
-      "weapons": ["item.weapon.dmr_7_62x51_service", "item.weapon.lmg_7_62x51_service"],
+      "weapons": ["item.weapon.m14", "item.weapon.pkm"],
       "body_armor": ["item.protective_gear.body_armor_heavy"],
       "chest_rigs": ["item.container.chest_rig_assault"],
       "backpacks": ["item.container.backpack_expedition"],
@@ -586,6 +632,7 @@
     },
     {
       "id": "item.component.weapon_flashlight_basic",
+      "compatibility_only": true,
       "display_name": "Weapon Flashlight",
       "category": "weapon_component",
       "inventory": {
@@ -678,6 +725,7 @@
     },
     {
       "id": "item.component.suppressor_5_45",
+      "compatibility_only": true,
       "display_name": "5.45 Suppressor",
       "category": "weapon_component",
       "inventory": {"width": 2, "height": 1, "can_rotate": true},
@@ -698,6 +746,7 @@
     },
     {
       "id": "item.component.optic_1_5x_5_45",
+      "compatibility_only": true,
       "display_name": "1.5x Optic",
       "category": "weapon_component",
       "inventory": {"width": 1, "height": 1, "can_rotate": false},
@@ -717,6 +766,7 @@
     },
     {
       "id": "item.component.optic_4x_5_45",
+      "compatibility_only": true,
       "display_name": "4x Optic",
       "category": "weapon_component",
       "inventory": {"width": 1, "height": 1, "can_rotate": false},
@@ -736,6 +786,7 @@
     },
     {
       "id": "item.component.precision_barrel",
+      "compatibility_only": true,
       "display_name": "5.45 Precision Barrel",
       "category": "weapon_component",
       "inventory": {
@@ -770,6 +821,7 @@
     },
     {
       "id": "item.component.rail_handguard",
+      "compatibility_only": true,
       "display_name": "5.45 Rail Handguard",
       "category": "weapon_component",
       "inventory": {
@@ -801,6 +853,7 @@
     },
     {
       "id": "item.component.vertical_grip",
+      "compatibility_only": true,
       "display_name": "Vertical Grip",
       "category": "weapon_component",
       "inventory": {
@@ -903,7 +956,7 @@
     },
     {
       "id": "item.weapon.pistol_basic",
-      "legacy_id": "pistol",
+      "compatibility_only": true,
       "display_name": "Pistol",
       "category": "weapon",
       "inventory": {"width": 2, "height": 1, "can_rotate": true},
@@ -945,7 +998,7 @@
     },
     {
       "id": "item.weapon.rifle_basic",
-      "legacy_id": "rifle",
+      "compatibility_only": true,
       "display_name": "Rifle",
       "category": "weapon",
       "inventory": {"width": 4, "height": 2, "can_rotate": true},
@@ -1187,6 +1240,7 @@
     },
     {
       "id": "item.weapon.carbine_5_45_compact",
+      "compatibility_only": true,
       "display_name": "Compact 5.45 Carbine",
       "category": "weapon",
       "inventory": {"width": 3, "height": 2, "can_rotate": true},
@@ -1205,6 +1259,7 @@
     },
     {
       "id": "item.weapon.rifle_5_45_service",
+      "compatibility_only": true,
       "display_name": "Service 5.45 Rifle",
       "category": "weapon",
       "inventory": {"width": 4, "height": 2, "can_rotate": true},
@@ -1223,6 +1278,7 @@
     },
     {
       "id": "item.weapon.dmr_7_62x51_service",
+      "compatibility_only": true,
       "display_name": "7.62 Precision Rifle",
       "category": "weapon",
       "inventory": {"width": 5, "height": 2, "can_rotate": true},
@@ -1241,6 +1297,7 @@
     },
     {
       "id": "item.weapon.lmg_7_62x51_service",
+      "compatibility_only": true,
       "display_name": "7.62 Support Machine Gun",
       "category": "weapon",
       "inventory": {"width": 6, "height": 2, "can_rotate": true},
@@ -2116,6 +2173,1067 @@
       "proximity_alarm_use": {"placement_range": 80, "trigger_radius": 100, "minimum_spacing": 24},
       "inventory_texture": "items/inventory/unpublished_component.png",
       "world_texture": "items/world/unpublished_component.png"
+    },
+    {
+      "id": "item.weapon.g17",
+      "display_name": "G17",
+      "category": "weapon",
+      "inventory": {
+        "width": 2,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 1000,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 64,
+          "y": 32
+        },
+        "pickup_size": {
+          "x": 72,
+          "y": 48
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/g17.png",
+      "world_texture": "gunsmith/v1/world/g17.png",
+      "equipment_slots": [
+        "sidearm"
+      ],
+      "market_buy_price": 180,
+      "market_recycle_price": 45,
+      "compatible_ammunition": "item.ammunition.9mm_basic",
+      "compatible_magazine": "item.magazine.9mm_15_pistol",
+      "weapon_condition": {
+        "maximum_durability_centi": 10000,
+        "wear_per_successful_shot_centi": 8,
+        "reliability_multiplier_basis_points": 9000,
+        "malfunctions": [
+          {
+            "type": "stovepipe",
+            "weight": 100
+          }
+        ]
+      },
+      "weapon_use": {
+        "supported_fire_modes": [
+          "semi_automatic"
+        ],
+        "default_fire_mode": "semi_automatic",
+        "burst_shot_count": 0,
+        "automatic_fire": false,
+        "shot_interval_seconds": 0.25,
+        "recoil_control": 55,
+        "stability": 58,
+        "handling_speed": 82,
+        "ergonomics": 100,
+        "accuracy": 58,
+        "base_damage": 4,
+        "effective_range": 400.0,
+        "maximum_range": 620.0,
+        "logical_ballistic_speed": 4200.0
+      },
+      "legacy_id": "pistol"
+    },
+    {
+      "id": "item.weapon.mp5",
+      "display_name": "MP5",
+      "category": "weapon",
+      "inventory": {
+        "width": 4,
+        "height": 2,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 3500,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 128,
+          "y": 64
+        },
+        "pickup_size": {
+          "x": 136,
+          "y": 72
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/mp5.png",
+      "world_texture": "gunsmith/v1/world/mp5.png",
+      "equipment_slots": [
+        "primary_weapon",
+        "secondary_weapon"
+      ],
+      "market_buy_price": 300,
+      "market_recycle_price": 75,
+      "compatible_ammunition": "item.ammunition.9mm_basic",
+      "compatible_magazine": "item.magazine.9mm_30",
+      "weapon_condition": {
+        "maximum_durability_centi": 10000,
+        "wear_per_successful_shot_centi": 10,
+        "reliability_multiplier_basis_points": 10000,
+        "malfunctions": [
+          {
+            "type": "stovepipe",
+            "weight": 100
+          }
+        ]
+      },
+      "weapon_use": {
+        "supported_fire_modes": [
+          "semi_automatic",
+          "three_round_burst",
+          "automatic"
+        ],
+        "default_fire_mode": "automatic",
+        "burst_shot_count": 3,
+        "automatic_fire": true,
+        "shot_interval_seconds": 0.12,
+        "recoil_control": 42,
+        "stability": 66,
+        "handling_speed": 46,
+        "ergonomics": 100,
+        "accuracy": 72,
+        "base_damage": 4,
+        "effective_range": 700.0,
+        "maximum_range": 950.0,
+        "logical_ballistic_speed": 7200.0
+      },
+      "legacy_id": "rifle"
+    },
+    {
+      "id": "item.weapon.pkm",
+      "display_name": "PKM",
+      "category": "weapon",
+      "inventory": {
+        "width": 6,
+        "height": 2,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 8600,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 160,
+          "y": 72
+        },
+        "pickup_size": {
+          "x": 168,
+          "y": 80
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/pkm.png",
+      "world_texture": "gunsmith/v1/world/pkm.png",
+      "equipment_slots": [
+        "primary_weapon"
+      ],
+      "market_recycle_price": 310,
+      "compatible_ammunition": "item.ammunition.7_62x51_standard",
+      "compatible_magazine": "item.magazine.7_62x51_100_box",
+      "weapon_condition": {
+        "maximum_durability_centi": 10000,
+        "wear_per_successful_shot_centi": 14,
+        "reliability_multiplier_basis_points": 11000,
+        "malfunctions": [
+          {
+            "type": "stovepipe",
+            "weight": 100
+          }
+        ]
+      },
+      "weapon_use": {
+        "supported_fire_modes": [
+          "automatic"
+        ],
+        "default_fire_mode": "automatic",
+        "burst_shot_count": 0,
+        "automatic_fire": true,
+        "shot_interval_seconds": 0.085,
+        "recoil_control": 48,
+        "stability": 76,
+        "handling_speed": 20,
+        "ergonomics": 36,
+        "accuracy": 68,
+        "base_damage": 7,
+        "effective_range": 920.0,
+        "maximum_range": 1260.0,
+        "logical_ballistic_speed": 9000.0
+      },
+      "market_buy_price": 0
+    },
+    {
+      "id": "item.weapon.awm",
+      "display_name": "AWM",
+      "category": "weapon",
+      "inventory": {
+        "width": 5,
+        "height": 2,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 4700,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 144,
+          "y": 64
+        },
+        "pickup_size": {
+          "x": 152,
+          "y": 72
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/awm.png",
+      "world_texture": "gunsmith/v1/guns/awm/r_body.png",
+      "equipment_slots": [
+        "primary_weapon",
+        "secondary_weapon"
+      ],
+      "market_recycle_price": 230,
+      "compatible_ammunition": "item.ammunition.7_62x51_standard",
+      "compatible_magazine": "item.magazine.7_62x51_20",
+      "weapon_condition": {
+        "maximum_durability_centi": 10000,
+        "wear_per_successful_shot_centi": 12,
+        "reliability_multiplier_basis_points": 10000,
+        "malfunctions": [
+          {
+            "type": "stovepipe",
+            "weight": 100
+          }
+        ]
+      },
+      "weapon_use": {
+        "supported_fire_modes": [
+          "semi_automatic"
+        ],
+        "default_fire_mode": "semi_automatic",
+        "burst_shot_count": 0,
+        "automatic_fire": false,
+        "shot_interval_seconds": 0.8,
+        "recoil_control": 43,
+        "stability": 66,
+        "handling_speed": 35,
+        "ergonomics": 58,
+        "accuracy": 91,
+        "base_damage": 12,
+        "effective_range": 1080.0,
+        "maximum_range": 1400.0,
+        "logical_ballistic_speed": 9200.0
+      },
+      "market_buy_price": 0
+    },
+    {
+      "id": "item.weapon.m14",
+      "display_name": "M14",
+      "category": "weapon",
+      "inventory": {
+        "width": 5,
+        "height": 2,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 4700,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 144,
+          "y": 64
+        },
+        "pickup_size": {
+          "x": 152,
+          "y": 72
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/m14.png",
+      "world_texture": "gunsmith/v1/guns/m14/r_body.png",
+      "equipment_slots": [
+        "primary_weapon",
+        "secondary_weapon"
+      ],
+      "market_recycle_price": 230,
+      "compatible_ammunition": "item.ammunition.7_62x51_standard",
+      "compatible_magazine": "item.magazine.7_62x51_20",
+      "weapon_condition": {
+        "maximum_durability_centi": 10000,
+        "wear_per_successful_shot_centi": 12,
+        "reliability_multiplier_basis_points": 10000,
+        "malfunctions": [
+          {
+            "type": "stovepipe",
+            "weight": 100
+          }
+        ]
+      },
+      "weapon_use": {
+        "supported_fire_modes": [
+          "semi_automatic"
+        ],
+        "default_fire_mode": "semi_automatic",
+        "burst_shot_count": 0,
+        "automatic_fire": false,
+        "shot_interval_seconds": 0.28,
+        "recoil_control": 43,
+        "stability": 80,
+        "handling_speed": 38,
+        "ergonomics": 58,
+        "accuracy": 91,
+        "base_damage": 8,
+        "effective_range": 1080.0,
+        "maximum_range": 1400.0,
+        "logical_ballistic_speed": 9200.0
+      },
+      "market_buy_price": 0
+    },
+    {
+      "id": "item.weapon.akm",
+      "display_name": "AKM",
+      "category": "weapon",
+      "inventory": {
+        "width": 3,
+        "height": 2,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 2750,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 112,
+          "y": 56
+        },
+        "pickup_size": {
+          "x": 120,
+          "y": 64
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/akm.png",
+      "world_texture": "gunsmith/v1/world/akm.png",
+      "equipment_slots": [
+        "primary_weapon",
+        "secondary_weapon"
+      ],
+      "market_recycle_price": 105,
+      "compatible_ammunition": "item.ammunition.5_45x39_standard",
+      "compatible_magazine": "item.magazine.5_45x39_30",
+      "weapon_condition": {
+        "maximum_durability_centi": 10000,
+        "wear_per_successful_shot_centi": 9,
+        "reliability_multiplier_basis_points": 9300,
+        "malfunctions": [
+          {
+            "type": "stovepipe",
+            "weight": 100
+          }
+        ]
+      },
+      "weapon_use": {
+        "supported_fire_modes": [
+          "semi_automatic",
+          "automatic"
+        ],
+        "default_fire_mode": "automatic",
+        "burst_shot_count": 0,
+        "automatic_fire": true,
+        "shot_interval_seconds": 0.1,
+        "recoil_control": 60,
+        "stability": 53,
+        "handling_speed": 78,
+        "ergonomics": 82,
+        "accuracy": 62,
+        "base_damage": 4,
+        "effective_range": 620.0,
+        "maximum_range": 880.0,
+        "logical_ballistic_speed": 7600.0
+      },
+      "market_buy_price": 0
+    },
+    {
+      "id": "item.weapon.s12k",
+      "display_name": "S12K",
+      "category": "weapon",
+      "inventory": {
+        "width": 4,
+        "height": 2,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 3500,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 128,
+          "y": 64
+        },
+        "pickup_size": {
+          "x": 136,
+          "y": 72
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/s12k.png",
+      "world_texture": "gunsmith/v1/world/s12k.png",
+      "equipment_slots": [
+        "primary_weapon",
+        "secondary_weapon"
+      ],
+      "market_buy_price": 0,
+      "market_recycle_price": 90,
+      "compatible_ammunition": "item.ammunition.9mm_basic",
+      "compatible_magazine": "item.magazine.9mm_30",
+      "weapon_condition": {
+        "maximum_durability_centi": 10000,
+        "wear_per_successful_shot_centi": 10,
+        "reliability_multiplier_basis_points": 10000,
+        "malfunctions": [
+          {
+            "type": "stovepipe",
+            "weight": 100
+          }
+        ]
+      },
+      "weapon_use": {
+        "supported_fire_modes": [
+          "semi_automatic"
+        ],
+        "default_fire_mode": "semi_automatic",
+        "burst_shot_count": 0,
+        "automatic_fire": false,
+        "shot_interval_seconds": 0.48,
+        "recoil_control": 42,
+        "stability": 54,
+        "handling_speed": 46,
+        "ergonomics": 100,
+        "accuracy": 46,
+        "base_damage": 8,
+        "effective_range": 390,
+        "maximum_range": 620,
+        "logical_ballistic_speed": 7200.0
+      }
+    },
+    {
+      "id": "item.weapon.m4a1",
+      "display_name": "M4A1",
+      "category": "weapon",
+      "inventory": {
+        "width": 4,
+        "height": 2,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 3400,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 128,
+          "y": 64
+        },
+        "pickup_size": {
+          "x": 136,
+          "y": 72
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/m4a1.png",
+      "world_texture": "gunsmith/v1/world/m4a1.png",
+      "equipment_slots": [
+        "primary_weapon",
+        "secondary_weapon"
+      ],
+      "market_recycle_price": 145,
+      "compatible_ammunition": "item.ammunition.5_45x39_standard",
+      "compatible_magazine": "item.magazine.5_45x39_30",
+      "weapon_condition": {
+        "maximum_durability_centi": 10000,
+        "wear_per_successful_shot_centi": 8,
+        "reliability_multiplier_basis_points": 8800,
+        "malfunctions": [
+          {
+            "type": "stovepipe",
+            "weight": 100
+          }
+        ]
+      },
+      "weapon_use": {
+        "supported_fire_modes": [
+          "semi_automatic",
+          "automatic"
+        ],
+        "default_fire_mode": "automatic",
+        "burst_shot_count": 0,
+        "automatic_fire": true,
+        "shot_interval_seconds": 0.11,
+        "recoil_control": 68,
+        "stability": 72,
+        "handling_speed": 56,
+        "ergonomics": 70,
+        "accuracy": 78,
+        "base_damage": 5,
+        "effective_range": 820.0,
+        "maximum_range": 1120.0,
+        "logical_ballistic_speed": 8400.0,
+        "provides_optic_mount": true
+      },
+      "market_buy_price": 0
+    },
+    {
+      "id": "item.component.x_comp_grip",
+      "display_name": "X型竞锋后握",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/x_comp_grip.png",
+      "world_texture": "gunsmith/v1/parts/x_comp_grip.png",
+      "market_recycle_price": 24,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.g17",
+            "slot": "rear_grip"
+          }
+        ],
+        "handling_speed": 5,
+        "stability": 4
+      },
+      "market_buy_price": 96
+    },
+    {
+      "id": "item.component.g_mag25",
+      "display_name": "G型手枪弹匣25",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/g_mag25.png",
+      "world_texture": "gunsmith/v1/parts/g_mag25.png",
+      "market_recycle_price": 24,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.g17",
+            "slot": "magazine"
+          }
+        ]
+      },
+      "market_buy_price": 96
+    },
+    {
+      "id": "item.component.s12k_mag10",
+      "display_name": "S12K扩容弹匣10",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/s12k_mag10.png",
+      "world_texture": "gunsmith/v1/parts/s12k_mag10.png",
+      "market_recycle_price": 24,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.s12k",
+            "slot": "magazine"
+          }
+        ]
+      },
+      "market_buy_price": 96
+    },
+    {
+      "id": "item.component.mp5_drum50",
+      "display_name": "MP5弹鼓50",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/mp5_drum50.png",
+      "world_texture": "gunsmith/v1/parts/mp5_drum50.png",
+      "market_recycle_price": 24,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.mp5",
+            "slot": "magazine"
+          }
+        ]
+      },
+      "market_buy_price": 96
+    },
+    {
+      "id": "item.component.panoramic_red_dot",
+      "display_name": "全景红点瞄准镜",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/panoramic_red_dot.png",
+      "world_texture": "gunsmith/v1/parts/panoramic_red_dot.png",
+      "market_recycle_price": 0,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.g17",
+            "slot": "optic"
+          },
+          {
+            "weapon": "item.weapon.awm",
+            "slot": "optic"
+          },
+          {
+            "weapon": "item.weapon.m14",
+            "slot": "optic"
+          },
+          {
+            "weapon": "item.weapon.akm",
+            "slot": "optic"
+          },
+          {
+            "weapon": "item.weapon.s12k",
+            "slot": "optic"
+          },
+          {
+            "weapon": "item.weapon.m4a1",
+            "slot": "optic"
+          }
+        ],
+        "optic_mode": "low",
+        "accuracy": 3
+      },
+      "market_buy_price": 120
+    },
+    {
+      "id": "item.component.ar_bastion_grip",
+      "display_name": "AR壁垒后握把",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/ar_bastion_grip.png",
+      "world_texture": "gunsmith/v1/parts/ar_bastion_grip.png",
+      "market_recycle_price": 24,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.m4a1",
+            "slot": "rear_grip"
+          }
+        ],
+        "handling_speed": 5,
+        "stability": 4
+      },
+      "market_buy_price": 96
+    },
+    {
+      "id": "item.component.stock_416_light",
+      "display_name": "416轻型枪托",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/stock_416_light.png",
+      "world_texture": "gunsmith/v1/parts/stock_416_light.png",
+      "market_recycle_price": 24,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.m4a1",
+            "slot": "stock"
+          }
+        ],
+        "stability": 6,
+        "handling_speed": -2
+      },
+      "market_buy_price": 96
+    },
+    {
+      "id": "item.component.ak_service_grip",
+      "display_name": "AK制式后握",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/ak_service_grip.png",
+      "world_texture": "gunsmith/v1/parts/ak_service_grip.png",
+      "market_recycle_price": 24,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.akm",
+            "slot": "rear_grip"
+          }
+        ],
+        "handling_speed": 5,
+        "stability": 4
+      },
+      "market_buy_price": 96
+    },
+    {
+      "id": "item.component.ak_mag30",
+      "display_name": "AK轻壳弹匣30",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/ak_mag30.png",
+      "world_texture": "gunsmith/v1/parts/ak_mag30.png",
+      "market_recycle_price": 24,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.akm",
+            "slot": "magazine"
+          }
+        ]
+      },
+      "market_buy_price": 96
+    },
+    {
+      "id": "item.component.ak_mag40",
+      "display_name": "AK长程弹匣40",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/ak_mag40.png",
+      "world_texture": "gunsmith/v1/parts/ak_mag40.png",
+      "market_recycle_price": 24,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.akm",
+            "slot": "magazine"
+          }
+        ]
+      },
+      "market_buy_price": 96
+    },
+    {
+      "id": "item.component.m14_mag20",
+      "display_name": "M14标准弹匣20",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/m14_mag20.png",
+      "world_texture": "gunsmith/v1/parts/m14_mag20.png",
+      "market_recycle_price": 24,
+      "weapon_component": {
+        "mounts": [],
+        "unassigned": true,
+        "slot": "magazine"
+      },
+      "market_buy_price": 96
+    },
+    {
+      "id": "item.component.m14_tactical_frame",
+      "display_name": "M14战术护木",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/m14_tactical_frame.png",
+      "world_texture": "gunsmith/v1/parts/m14_tactical_frame.png",
+      "market_recycle_price": 24,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.m14",
+            "slot": "special"
+          }
+        ],
+        "stability": 6,
+        "ergonomics": -2
+      },
+      "market_buy_price": 96
+    },
+    {
+      "id": "item.component.service_vertical_grip",
+      "display_name": "制式垂直握把",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/service_vertical_grip.png",
+      "world_texture": "gunsmith/v1/parts/service_vertical_grip.png",
+      "market_recycle_price": 24,
+      "weapon_component": {
+        "mounts": [],
+        "unassigned": true,
+        "slot": "grip",
+        "recoil_control": 6,
+        "stability": 5
+      },
+      "market_buy_price": 96
+    },
+    {
+      "id": "item.component.lr01_scope",
+      "display_name": "LR-01 定倍狙击镜",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/lr01_scope.png",
+      "world_texture": "gunsmith/v1/parts/lr01_scope.png",
+      "market_recycle_price": 0,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.awm",
+            "slot": "optic"
+          },
+          {
+            "weapon": "item.weapon.m14",
+            "slot": "optic"
+          }
+        ],
+        "optic_mode": "high",
+        "accuracy": 6,
+        "handling_speed": -3
+      },
+      "market_buy_price": 0
+    },
+    {
+      "id": "item.component.pkm_belt_box",
+      "display_name": "PKM扩容弹链箱",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": true,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "gunsmith/v1/inventory/pkm_belt_box.png",
+      "world_texture": "gunsmith/v1/parts/pkm_belt_box.png",
+      "market_recycle_price": 24,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.pkm",
+            "slot": "magazine"
+          }
+        ]
+      },
+      "market_buy_price": 96
     }
   ],
   "loot_tables": [
@@ -2251,11 +3369,68 @@
       "id": "loot.storage_cabinet.default",
       "roll_count": 3,
       "entries": [
-        {"item": "item.loot.cola_basic", "weight": 24, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.medical.medkit_basic", "weight": 20, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.pistol_basic", "weight": 16, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.rifle_basic", "weight": 8, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.ammunition.9mm_basic", "weight": 32, "minimum_quantity": 10, "maximum_quantity": 30}
+        {
+          "item": "item.loot.cola_basic",
+          "weight": 24,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.medical.medkit_basic",
+          "weight": 20,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.g17",
+          "weight": 16,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.mp5",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.9mm_basic",
+          "weight": 32,
+          "minimum_quantity": 10,
+          "maximum_quantity": 30
+        }
+      ],
+      "legacy_gunsmith_entries": [
+        {
+          "item": "item.loot.cola_basic",
+          "weight": 24,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.medical.medkit_basic",
+          "weight": 20,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.pistol_basic",
+          "weight": 16,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.rifle_basic",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.9mm_basic",
+          "weight": 32,
+          "minimum_quantity": 10,
+          "maximum_quantity": 30
+        }
       ]
     },
     {
@@ -2275,88 +3450,778 @@
       "id": "loot.raid.high_risk_v1",
       "roll_count": 1,
       "entries": [
-        {"item": "item.loot.electronics", "weight": 26, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.ammunition.9mm_basic", "weight": 18, "minimum_quantity": 20, "maximum_quantity": 40},
-        {"item": "item.ammunition.9mm_enhanced", "weight": 8, "minimum_quantity": 12, "maximum_quantity": 24},
-        {"item": "item.ammunition.5_45x39_enhanced", "weight": 7, "minimum_quantity": 12, "maximum_quantity": 24},
-        {"item": "item.ammunition.7_62x51_enhanced", "weight": 5, "minimum_quantity": 8, "maximum_quantity": 16},
-        {"item": "item.medical.medkit_alpha", "weight": 18, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.helmet_basic", "weight": 14, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.body_armor_basic", "weight": 12, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.helmet_heavy", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.body_armor_heavy", "weight": 3, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.container.chest_rig_assault", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.container.backpack_expedition", "weight": 3, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.rifle_basic", "weight": 8, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.dmr_7_62x51_service", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.lmg_7_62x51_service", "weight": 2, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.magazine.7_62x51_20", "weight": 6, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.magazine.7_62x51_100_box", "weight": 3, "minimum_quantity": 1, "maximum_quantity": 1}
+        {
+          "item": "item.loot.electronics",
+          "weight": 26,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.9mm_basic",
+          "weight": 18,
+          "minimum_quantity": 20,
+          "maximum_quantity": 40
+        },
+        {
+          "item": "item.ammunition.9mm_enhanced",
+          "weight": 8,
+          "minimum_quantity": 12,
+          "maximum_quantity": 24
+        },
+        {
+          "item": "item.ammunition.5_45x39_enhanced",
+          "weight": 7,
+          "minimum_quantity": 12,
+          "maximum_quantity": 24
+        },
+        {
+          "item": "item.ammunition.7_62x51_enhanced",
+          "weight": 5,
+          "minimum_quantity": 8,
+          "maximum_quantity": 16
+        },
+        {
+          "item": "item.medical.medkit_alpha",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_basic",
+          "weight": 14,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_basic",
+          "weight": 12,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_heavy",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_heavy",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_assault",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.backpack_expedition",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.mp5",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.m14",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.pkm",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.7_62x51_20",
+          "weight": 6,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.7_62x51_100_box",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.awm",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
+      ],
+      "legacy_gunsmith_entries": [
+        {
+          "item": "item.loot.electronics",
+          "weight": 26,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.9mm_basic",
+          "weight": 18,
+          "minimum_quantity": 20,
+          "maximum_quantity": 40
+        },
+        {
+          "item": "item.ammunition.9mm_enhanced",
+          "weight": 8,
+          "minimum_quantity": 12,
+          "maximum_quantity": 24
+        },
+        {
+          "item": "item.ammunition.5_45x39_enhanced",
+          "weight": 7,
+          "minimum_quantity": 12,
+          "maximum_quantity": 24
+        },
+        {
+          "item": "item.ammunition.7_62x51_enhanced",
+          "weight": 5,
+          "minimum_quantity": 8,
+          "maximum_quantity": 16
+        },
+        {
+          "item": "item.medical.medkit_alpha",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_basic",
+          "weight": 14,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_basic",
+          "weight": 12,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_heavy",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_heavy",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_assault",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.backpack_expedition",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.rifle_basic",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.dmr_7_62x51_service",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.lmg_7_62x51_service",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.7_62x51_20",
+          "weight": 6,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.7_62x51_100_box",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
       ]
     },
     {
       "id": "loot.raid.greyline_supply_v1",
       "roll_count": 1,
       "entries": [
-        {"item": "item.loot.cola_basic", "weight": 18, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.sealed_water", "weight": 18, "minimum_quantity": 1, "maximum_quantity": 2},
-        {"item": "item.loot.canned_meal", "weight": 16, "minimum_quantity": 1, "maximum_quantity": 2},
-        {"item": "item.loot.toilet_paper", "weight": 10, "minimum_quantity": 1, "maximum_quantity": 2},
-        {"item": "item.loot.scrap_parts", "weight": 16, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.ammunition.9mm_basic", "weight": 20, "minimum_quantity": 10, "maximum_quantity": 30},
-        {"item": "item.medical.medkit_alpha", "weight": 10, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.pistol_basic", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.helmet_scout", "weight": 3, "minimum_quantity": 1, "maximum_quantity": 1}
+        {
+          "item": "item.loot.cola_basic",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.sealed_water",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 2
+        },
+        {
+          "item": "item.loot.canned_meal",
+          "weight": 16,
+          "minimum_quantity": 1,
+          "maximum_quantity": 2
+        },
+        {
+          "item": "item.loot.toilet_paper",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 2
+        },
+        {
+          "item": "item.loot.scrap_parts",
+          "weight": 16,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.9mm_basic",
+          "weight": 20,
+          "minimum_quantity": 10,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.medical.medkit_alpha",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.g17",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_scout",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
+      ],
+      "legacy_gunsmith_entries": [
+        {
+          "item": "item.loot.cola_basic",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.sealed_water",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 2
+        },
+        {
+          "item": "item.loot.canned_meal",
+          "weight": 16,
+          "minimum_quantity": 1,
+          "maximum_quantity": 2
+        },
+        {
+          "item": "item.loot.toilet_paper",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 2
+        },
+        {
+          "item": "item.loot.scrap_parts",
+          "weight": 16,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.9mm_basic",
+          "weight": 20,
+          "minimum_quantity": 10,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.medical.medkit_alpha",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.pistol_basic",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_scout",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
       ]
     },
     {
       "id": "loot.raid.riverside_supply_v1",
       "roll_count": 1,
       "entries": [
-        {"item": "item.loot.sealed_water", "weight": 16, "minimum_quantity": 1, "maximum_quantity": 2},
-        {"item": "item.medical.medkit_alpha", "weight": 12, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.ammunition.9mm_basic", "weight": 18, "minimum_quantity": 10, "maximum_quantity": 30},
-        {"item": "item.ammunition.5_45x39_standard", "weight": 12, "minimum_quantity": 10, "maximum_quantity": 24},
-        {"item": "item.magazine.9mm_30", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.magazine.5_45x39_30", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.carbine_5_45_compact", "weight": 3, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.body_armor_light", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.container.chest_rig_patrol", "weight": 3, "minimum_quantity": 1, "maximum_quantity": 1}
+        {
+          "item": "item.loot.sealed_water",
+          "weight": 16,
+          "minimum_quantity": 1,
+          "maximum_quantity": 2
+        },
+        {
+          "item": "item.medical.medkit_alpha",
+          "weight": 12,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.9mm_basic",
+          "weight": 18,
+          "minimum_quantity": 10,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.ammunition.5_45x39_standard",
+          "weight": 12,
+          "minimum_quantity": 10,
+          "maximum_quantity": 24
+        },
+        {
+          "item": "item.magazine.9mm_30",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.5_45x39_30",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.akm",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_light",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_patrol",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.s12k",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.g_mag25",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.mp5_drum50",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
+      ],
+      "legacy_gunsmith_entries": [
+        {
+          "item": "item.loot.sealed_water",
+          "weight": 16,
+          "minimum_quantity": 1,
+          "maximum_quantity": 2
+        },
+        {
+          "item": "item.medical.medkit_alpha",
+          "weight": 12,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.9mm_basic",
+          "weight": 18,
+          "minimum_quantity": 10,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.ammunition.5_45x39_standard",
+          "weight": 12,
+          "minimum_quantity": 10,
+          "maximum_quantity": 24
+        },
+        {
+          "item": "item.magazine.9mm_30",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.5_45x39_30",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.carbine_5_45_compact",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_light",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_patrol",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
       ]
     },
     {
       "id": "loot.raid.ashworks_industrial_v1",
       "roll_count": 1,
       "entries": [
-        {"item": "item.component.rail_handguard", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.scrap_parts", "weight": 18, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.electronics", "weight": 14, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.copper_wire_spool", "weight": 14, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.industrial_fasteners", "weight": 16, "minimum_quantity": 1, "maximum_quantity": 3},
-        {"item": "item.ammunition.5_45x39_standard", "weight": 18, "minimum_quantity": 12, "maximum_quantity": 30},
-        {"item": "item.maintenance.weapon_kit_basic", "weight": 7, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.magazine.5_45x39_30", "weight": 6, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.rifle_5_45_service", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.helmet_basic", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.container.backpack_field", "weight": 3, "minimum_quantity": 1, "maximum_quantity": 1}
+        {
+          "item": "item.component.m14_tactical_frame",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.scrap_parts",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.electronics",
+          "weight": 14,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.copper_wire_spool",
+          "weight": 14,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.industrial_fasteners",
+          "weight": 16,
+          "minimum_quantity": 1,
+          "maximum_quantity": 3
+        },
+        {
+          "item": "item.ammunition.5_45x39_standard",
+          "weight": 18,
+          "minimum_quantity": 12,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.maintenance.weapon_kit_basic",
+          "weight": 7,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.5_45x39_30",
+          "weight": 6,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.m4a1",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_basic",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.backpack_field",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.ak_mag30",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.ak_mag40",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.x_comp_grip",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
+      ],
+      "legacy_gunsmith_entries": [
+        {
+          "item": "item.component.rail_handguard",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.scrap_parts",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.electronics",
+          "weight": 14,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.copper_wire_spool",
+          "weight": 14,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.industrial_fasteners",
+          "weight": 16,
+          "minimum_quantity": 1,
+          "maximum_quantity": 3
+        },
+        {
+          "item": "item.ammunition.5_45x39_standard",
+          "weight": 18,
+          "minimum_quantity": 12,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.maintenance.weapon_kit_basic",
+          "weight": 7,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.5_45x39_30",
+          "weight": 6,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.rifle_5_45_service",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_basic",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.backpack_field",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
       ]
     },
     {
       "id": "loot.frontier.maintenance_cache_v1",
       "roll_count": 1,
       "entries": [
-        {"item": "item.loot.industrial_fasteners", "weight": 30, "minimum_quantity": 1, "maximum_quantity": 3},
-        {"item": "item.loot.scrap_parts", "weight": 25, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.copper_wire_spool", "weight": 18, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.electronics", "weight": 12, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.machine_tool_set", "weight": 10, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.maintenance.weapon_kit_basic", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.ammunition.5_45x39_standard", "weight": 12, "minimum_quantity": 12, "maximum_quantity": 30},
-        {"item": "item.protective_gear.body_armor_light", "weight": 6, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.container.chest_rig_patrol", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.container.backpack_field", "weight": 3, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.carbine_5_45_compact", "weight": 3, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.magazine.5_45x39_30", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1}
+        {
+          "item": "item.loot.industrial_fasteners",
+          "weight": 30,
+          "minimum_quantity": 1,
+          "maximum_quantity": 3
+        },
+        {
+          "item": "item.loot.scrap_parts",
+          "weight": 25,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.copper_wire_spool",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.electronics",
+          "weight": 12,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.machine_tool_set",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.maintenance.weapon_kit_basic",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.5_45x39_standard",
+          "weight": 12,
+          "minimum_quantity": 12,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.protective_gear.body_armor_light",
+          "weight": 6,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_patrol",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.backpack_field",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.akm",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.5_45x39_30",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
+      ],
+      "legacy_gunsmith_entries": [
+        {
+          "item": "item.loot.industrial_fasteners",
+          "weight": 30,
+          "minimum_quantity": 1,
+          "maximum_quantity": 3
+        },
+        {
+          "item": "item.loot.scrap_parts",
+          "weight": 25,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.copper_wire_spool",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.electronics",
+          "weight": 12,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.machine_tool_set",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.maintenance.weapon_kit_basic",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.5_45x39_standard",
+          "weight": 12,
+          "minimum_quantity": 12,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.protective_gear.body_armor_light",
+          "weight": 6,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_patrol",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.backpack_field",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.carbine_5_45_compact",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.5_45x39_30",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
       ]
     },
     {
@@ -2375,27 +4240,290 @@
       "id": "loot.frontier.secured_cargo_v1",
       "roll_count": 1,
       "entries": [
-        {"item": "item.component.precision_barrel", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1},{"item": "item.component.vertical_grip", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.precision_components", "weight": 25, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.machine_tool_set", "weight": 20, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.electronics", "weight": 18, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.maintenance.armor_kit_basic", "weight": 10, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.maintenance.weapon_kit_basic", "weight": 10, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.helmet_basic", "weight": 9, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.helmet_heavy", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.body_armor_heavy", "weight": 3, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.container.chest_rig_assault", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.container.backpack_expedition", "weight": 3, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.rifle_basic", "weight": 8, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.rifle_5_45_service", "weight": 8, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.dmr_7_62x51_service", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.lmg_7_62x51_service", "weight": 2, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.ammunition.5_45x39_enhanced", "weight": 9, "minimum_quantity": 12, "maximum_quantity": 24},
-        {"item": "item.ammunition.7_62x51_standard", "weight": 8, "minimum_quantity": 10, "maximum_quantity": 20},
-        {"item": "item.ammunition.7_62x51_enhanced", "weight": 5, "minimum_quantity": 8, "maximum_quantity": 16},
-        {"item": "item.magazine.5_45x39_30", "weight": 7, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.magazine.7_62x51_20", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.magazine.7_62x51_100_box", "weight": 2, "minimum_quantity": 1, "maximum_quantity": 1}
+        {
+          "item": "item.component.stock_416_light",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.ak_service_grip",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.precision_components",
+          "weight": 25,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.machine_tool_set",
+          "weight": 20,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.electronics",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.maintenance.armor_kit_basic",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.maintenance.weapon_kit_basic",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_basic",
+          "weight": 9,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_heavy",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_heavy",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_assault",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.backpack_expedition",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.mp5",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.m4a1",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.m14",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.pkm",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.5_45x39_enhanced",
+          "weight": 9,
+          "minimum_quantity": 12,
+          "maximum_quantity": 24
+        },
+        {
+          "item": "item.ammunition.7_62x51_standard",
+          "weight": 8,
+          "minimum_quantity": 10,
+          "maximum_quantity": 20
+        },
+        {
+          "item": "item.ammunition.7_62x51_enhanced",
+          "weight": 5,
+          "minimum_quantity": 8,
+          "maximum_quantity": 16
+        },
+        {
+          "item": "item.magazine.5_45x39_30",
+          "weight": 7,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.7_62x51_20",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.7_62x51_100_box",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.panoramic_red_dot",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.s12k_mag10",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.pkm_belt_box",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
+      ],
+      "legacy_gunsmith_entries": [
+        {
+          "item": "item.component.precision_barrel",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.vertical_grip",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.precision_components",
+          "weight": 25,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.machine_tool_set",
+          "weight": 20,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.electronics",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.maintenance.armor_kit_basic",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.maintenance.weapon_kit_basic",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_basic",
+          "weight": 9,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_heavy",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_heavy",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_assault",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.backpack_expedition",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.rifle_basic",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.rifle_5_45_service",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.dmr_7_62x51_service",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.lmg_7_62x51_service",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.5_45x39_enhanced",
+          "weight": 9,
+          "minimum_quantity": 12,
+          "maximum_quantity": 24
+        },
+        {
+          "item": "item.ammunition.7_62x51_standard",
+          "weight": 8,
+          "minimum_quantity": 10,
+          "maximum_quantity": 20
+        },
+        {
+          "item": "item.ammunition.7_62x51_enhanced",
+          "weight": 5,
+          "minimum_quantity": 8,
+          "maximum_quantity": 16
+        },
+        {
+          "item": "item.magazine.5_45x39_30",
+          "weight": 7,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.7_62x51_20",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.7_62x51_100_box",
+          "weight": 2,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
       ]
     },
     {
@@ -2415,21 +4543,200 @@
       "id": "loot.frontier.fabrication_stock_v1",
       "roll_count": 1,
       "entries": [
-        {"item": "item.component.suppressor_5_45", "weight": 10, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.component.rail_handguard", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1},{"item": "item.component.vertical_grip", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.industrial_fasteners", "weight": 25, "minimum_quantity": 1, "maximum_quantity": 3},
-        {"item": "item.loot.copper_wire_spool", "weight": 20, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.machine_tool_set", "weight": 20, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.precision_components", "weight": 15, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.scrap_parts", "weight": 10, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.electronics", "weight": 10, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.ammunition.5_45x39_standard", "weight": 12, "minimum_quantity": 12, "maximum_quantity": 30},
-        {"item": "item.ammunition.5_45x39_enhanced", "weight": 5, "minimum_quantity": 8, "maximum_quantity": 18},
-        {"item": "item.protective_gear.helmet_basic", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.container.chest_rig_patrol", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.container.backpack_field", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.rifle_5_45_service", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.magazine.5_45x39_30", "weight": 6, "minimum_quantity": 1, "maximum_quantity": 1}
+        {
+          "item": "item.component.ar_bastion_grip",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.m14_tactical_frame",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.ak_service_grip",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.industrial_fasteners",
+          "weight": 25,
+          "minimum_quantity": 1,
+          "maximum_quantity": 3
+        },
+        {
+          "item": "item.loot.copper_wire_spool",
+          "weight": 20,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.machine_tool_set",
+          "weight": 20,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.precision_components",
+          "weight": 15,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.scrap_parts",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.electronics",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.5_45x39_standard",
+          "weight": 12,
+          "minimum_quantity": 12,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.ammunition.5_45x39_enhanced",
+          "weight": 5,
+          "minimum_quantity": 8,
+          "maximum_quantity": 18
+        },
+        {
+          "item": "item.protective_gear.helmet_basic",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_patrol",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.backpack_field",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.m4a1",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.5_45x39_30",
+          "weight": 6,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
+      ],
+      "legacy_gunsmith_entries": [
+        {
+          "item": "item.component.suppressor_5_45",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.rail_handguard",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.component.vertical_grip",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.industrial_fasteners",
+          "weight": 25,
+          "minimum_quantity": 1,
+          "maximum_quantity": 3
+        },
+        {
+          "item": "item.loot.copper_wire_spool",
+          "weight": 20,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.machine_tool_set",
+          "weight": 20,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.precision_components",
+          "weight": 15,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.scrap_parts",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.electronics",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.5_45x39_standard",
+          "weight": 12,
+          "minimum_quantity": 12,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.ammunition.5_45x39_enhanced",
+          "weight": 5,
+          "minimum_quantity": 8,
+          "maximum_quantity": 18
+        },
+        {
+          "item": "item.protective_gear.helmet_basic",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_patrol",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.backpack_field",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.rifle_5_45_service",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.5_45x39_30",
+          "weight": 6,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
       ]
     },
     {
@@ -2451,44 +4758,336 @@
       "id": "loot.frontier.crisis.service_convoy_v1",
       "roll_count": 1,
       "entries": [
-        {"item": "item.medical.medkit_alpha", "weight": 24, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.first_aid_stock", "weight": 20, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.ammunition.9mm_enhanced", "weight": 18, "minimum_quantity": 16, "maximum_quantity": 30},
-        {"item": "item.weapon.rifle_basic", "weight": 7, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.helmet_scout", "weight": 8, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.body_armor_light", "weight": 8, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.container.chest_rig_patrol", "weight": 6, "minimum_quantity": 1, "maximum_quantity": 1}
+        {
+          "item": "item.medical.medkit_alpha",
+          "weight": 24,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.first_aid_stock",
+          "weight": 20,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.9mm_enhanced",
+          "weight": 18,
+          "minimum_quantity": 16,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.weapon.mp5",
+          "weight": 7,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_scout",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_light",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_patrol",
+          "weight": 6,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
+      ],
+      "legacy_gunsmith_entries": [
+        {
+          "item": "item.medical.medkit_alpha",
+          "weight": 24,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.first_aid_stock",
+          "weight": 20,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.9mm_enhanced",
+          "weight": 18,
+          "minimum_quantity": 16,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.weapon.rifle_basic",
+          "weight": 7,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_scout",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_light",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_patrol",
+          "weight": 6,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
       ]
     },
     {
       "id": "loot.frontier.crisis.industrial_breach_v1",
       "roll_count": 1,
       "entries": [
-        {"item": "item.component.precision_barrel", "weight": 7, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.precision_components", "weight": 20, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.maintenance.armor_kit_basic", "weight": 14, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.ammunition.5_45x39_enhanced", "weight": 22, "minimum_quantity": 16, "maximum_quantity": 30},
-        {"item": "item.ammunition.7_62x51_standard", "weight": 12, "minimum_quantity": 12, "maximum_quantity": 24},
-        {"item": "item.weapon.rifle_5_45_service", "weight": 9, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.body_armor_basic", "weight": 8, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.helmet_heavy", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.container.chest_rig_assault", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1}
+        {
+          "item": "item.component.stock_416_light",
+          "weight": 7,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.precision_components",
+          "weight": 20,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.maintenance.armor_kit_basic",
+          "weight": 14,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.5_45x39_enhanced",
+          "weight": 22,
+          "minimum_quantity": 16,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.ammunition.7_62x51_standard",
+          "weight": 12,
+          "minimum_quantity": 12,
+          "maximum_quantity": 24
+        },
+        {
+          "item": "item.weapon.m4a1",
+          "weight": 9,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_basic",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_heavy",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_assault",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
+      ],
+      "legacy_gunsmith_entries": [
+        {
+          "item": "item.component.precision_barrel",
+          "weight": 7,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.precision_components",
+          "weight": 20,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.maintenance.armor_kit_basic",
+          "weight": 14,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.5_45x39_enhanced",
+          "weight": 22,
+          "minimum_quantity": 16,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.ammunition.7_62x51_standard",
+          "weight": 12,
+          "minimum_quantity": 12,
+          "maximum_quantity": 24
+        },
+        {
+          "item": "item.weapon.rifle_5_45_service",
+          "weight": 9,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_basic",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.helmet_heavy",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.chest_rig_assault",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
       ]
     },
     {
       "id": "loot.frontier.crisis.freight_lockdown_v1",
       "roll_count": 1,
       "entries": [
-        {"item": "item.component.vertical_grip", "weight": 7, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.loot.precision_components", "weight": 18, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.ammunition.7_62x51_standard", "weight": 20, "minimum_quantity": 14, "maximum_quantity": 30},
-        {"item": "item.ammunition.7_62x51_enhanced", "weight": 14, "minimum_quantity": 10, "maximum_quantity": 20},
-        {"item": "item.magazine.7_62x51_20", "weight": 10, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.magazine.7_62x51_100_box", "weight": 4, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.dmr_7_62x51_service", "weight": 8, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.weapon.lmg_7_62x51_service", "weight": 3, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.protective_gear.body_armor_heavy", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1},
-        {"item": "item.container.backpack_expedition", "weight": 5, "minimum_quantity": 1, "maximum_quantity": 1}
+        {
+          "item": "item.component.ak_service_grip",
+          "weight": 7,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.precision_components",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.7_62x51_standard",
+          "weight": 20,
+          "minimum_quantity": 14,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.ammunition.7_62x51_enhanced",
+          "weight": 14,
+          "minimum_quantity": 10,
+          "maximum_quantity": 20
+        },
+        {
+          "item": "item.magazine.7_62x51_20",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.7_62x51_100_box",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.m14",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.pkm",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_heavy",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.backpack_expedition",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
+      ],
+      "legacy_gunsmith_entries": [
+        {
+          "item": "item.component.vertical_grip",
+          "weight": 7,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.loot.precision_components",
+          "weight": 18,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.ammunition.7_62x51_standard",
+          "weight": 20,
+          "minimum_quantity": 14,
+          "maximum_quantity": 30
+        },
+        {
+          "item": "item.ammunition.7_62x51_enhanced",
+          "weight": 14,
+          "minimum_quantity": 10,
+          "maximum_quantity": 20
+        },
+        {
+          "item": "item.magazine.7_62x51_20",
+          "weight": 10,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.magazine.7_62x51_100_box",
+          "weight": 4,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.dmr_7_62x51_service",
+          "weight": 8,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.weapon.lmg_7_62x51_service",
+          "weight": 3,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.protective_gear.body_armor_heavy",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        },
+        {
+          "item": "item.container.backpack_expedition",
+          "weight": 5,
+          "minimum_quantity": 1,
+          "maximum_quantity": 1
+        }
       ]
     }
   ],
@@ -2645,8 +5244,8 @@
       "ground_items": [
         {"item": "item.loot.cola_basic", "position": {"x": 720, "y": 380}, "quantity": 1},
         {"item": "item.medical.medkit_basic", "position": {"x": 520, "y": 420}, "quantity": 1},
-        {"item": "item.weapon.pistol_basic", "position": {"x": 820, "y": 300}, "quantity": 1},
-        {"item": "item.weapon.rifle_basic", "position": {"x": 960, "y": 520}, "quantity": 1},
+        {"item": "item.weapon.g17", "position": {"x": 820, "y": 300}, "quantity": 1},
+        {"item": "item.weapon.mp5", "position": {"x": 960, "y": 520}, "quantity": 1},
         {"item": "item.ammunition.9mm_basic", "position": {"x": 640, "y": 440}, "quantity": 25},
         {"item": "item.ammunition.9mm_basic", "position": {"x": 760, "y": 440}, "quantity": 40}
       ],

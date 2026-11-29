@@ -85,7 +85,7 @@ protected:
         auto profile = makeNewPublishedProfile("pointer-test", content);
         AssetInstanceId weapon{};
         for (const auto &[id, asset] : profile.assets.records())
-            if (asset.definitionId == ItemDefinitionId{"item.weapon.rifle_5_45_service"}) weapon = id;
+            if (asset.definitionId == ItemDefinitionId{"item.weapon.m4a1"}) weapon = id;
         ASSERT_NE(weapon, 0U);
         ASSERT_TRUE(executeInventory(profile, content,
             InventoryEquipCommand{weapon, EquipmentSlotKind::PrimaryWeapon},

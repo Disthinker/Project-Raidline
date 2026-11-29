@@ -145,7 +145,7 @@ TEST(ContentRegistryTest, PublishedRegistryPreservesCurrentContentContract)
 
     EXPECT_EQ(
         registry.contentVersion(),
-        kHospitalHybridOutdoorContentVersion);
+        kGunsmithFirstBatchContentVersion);
     const MapDefinition &frontierEnemyPopulation = registry.map(
         MapDefinitionId{"map.raid.frontier_exchange"});
     EXPECT_EQ(
@@ -278,7 +278,13 @@ TEST(ContentRegistryTest, PublishedRegistryPreservesCurrentContentContract)
     EXPECT_EQ(comfort.category, BaseSupplyCategory::Recreation);
     EXPECT_EQ(comfort.requiredContribution, 14U);
     EXPECT_FALSE(comfort.sourceHint.empty());
-    ASSERT_EQ(registry.items().size(), 76U);
+    ASSERT_EQ(registry.items().size(), 99U);
+    EXPECT_EQ(std::count_if(registry.items().begin(),registry.items().end(),
+        [](const auto &item){ return item.compatibilityOnly; }),13U);
+    EXPECT_EQ(std::count_if(registry.items().begin(),registry.items().end(),
+        [](const auto &item){ return !item.compatibilityOnly && item.weaponUse.has_value(); }),8U);
+    EXPECT_EQ(std::count_if(registry.items().begin(),registry.items().end(),
+        [](const auto &item){ return !item.compatibilityOnly && item.weaponComponent.has_value(); }),15U);
     const auto &light = registry.item(ItemDefinitionId{"item.component.weapon_flashlight_basic"});
     const auto &battery = registry.item(ItemDefinitionId{"item.battery.universal"});
     ASSERT_TRUE(light.weaponLight);
@@ -405,8 +411,7 @@ TEST(ContentRegistryTest, PublishedRegistryPreservesCurrentContentContract)
         ItemDefinitionId{"item.weapon.lmg_7_62x51_service"}));
     EXPECT_FALSE(industrialCrisisLoot.contains(
         ItemDefinitionId{"item.weapon.lmg_7_62x51_service"}));
-    EXPECT_TRUE(freightCrisisLoot.contains(
-        ItemDefinitionId{"item.weapon.lmg_7_62x51_service"}));
+    EXPECT_TRUE(freightCrisisLoot.contains(ItemDefinitionId{"item.weapon.pkm"}));
     ASSERT_EQ(registry.enemyDeployments().size(), 13U);
     ASSERT_EQ(registry.maps().size(), 5U);
 
@@ -1805,8 +1810,8 @@ TEST(ContentRegistryTest, ContentBetaLoadoutArchetypesRejectBadReferences)
 {
     const std::string unknownWeapon = replaceFirst(
         publishedJsonCopy(),
-        "\"item.weapon.pistol_basic\", \"item.weapon.rifle_basic\"",
-        "\"item.weapon.missing\", \"item.weapon.rifle_basic\"");
+        "\"item.weapon.g17\", \"item.weapon.mp5\"",
+        "\"item.weapon.missing\", \"item.weapon.mp5\"");
     EXPECT_THROW(
         static_cast<void>(ContentRegistry::fromJson(unknownWeapon)),
         ContentRegistryError);
@@ -1881,7 +1886,7 @@ TEST(ContentRegistryTest, ContentBetaReleasedItemsHaveSourceUseAndSink)
                         return entry.itemDefinitionId == itemId;
                     });
             });
-        EXPECT_TRUE(item.marketBuyPrice > 0U || hasLootSource)
+        EXPECT_EQ(item.marketBuyPrice > 0U || hasLootSource, !item.compatibilityOnly)
             << itemId.value();
         EXPECT_GT(item.marketRecyclePrice, 0U) << itemId.value();
         if (item.category == ItemCategory::Ammunition)
@@ -2080,7 +2085,7 @@ TEST(ContentRegistryTest, EveryPublishedItemHasARealSourceAndConsumer)
             });
         // Dedicated slots are exercised by seeded deployment regressions.
         const bool fixedResourceSource =
-            item.definitionId == kFixedRaidOpticId ||
+            item.definitionId == kFirstBatchFixedRaidOpticId ||
             (item.definitionId == kHospitalNightVisionId && nightVisionSlot) ||
             (item.definitionId == kHospitalFloorplanItemId && floorplanSlot) ||
             (item.definitionId == kHospitalFirstAidStockId && pharmacySlot) ||
@@ -2088,9 +2093,9 @@ TEST(ContentRegistryTest, EveryPublishedItemHasARealSourceAndConsumer)
             (item.definitionId == kFieldIntelligenceDocumentId && fieldDocumentSlot) ||
             (item.definitionId == kRaidFuelCanId && fuelSlot) ||
             (item.definitionId == kArmorRepairBlueprintId && blueprintSlot);
-        EXPECT_TRUE(
+        EXPECT_EQ(
             item.marketBuyPrice > 0U || lootSource ||
-            manufacturingSource || fixedResourceSource)
+            manufacturingSource || fixedResourceSource, !item.compatibilityOnly)
             << item.definitionId.value();
 
         const bool manufacturingConsumer = std::any_of(
@@ -2195,7 +2200,7 @@ TEST(ContentRegistryTest, FieldMedicalRecipesPreserveExistingProductionAndSingle
     EXPECT_EQ(medkit.marketRecyclePrice, 15U);
 }
 
-TEST(ContentRegistryTest, SuppressorPublishesSinglePlatformTradeoffAndOneExistingLootSource)
+TEST(ContentRegistryTest, RetiredSuppressorPreservesStatsAndItsHistoricalLootSource)
 {
     const auto &content = publishedContentRegistry();
     const ItemDefinitionId id{"item.component.suppressor_5_45"};
@@ -2206,7 +2211,8 @@ TEST(ContentRegistryTest, SuppressorPublishesSinglePlatformTradeoffAndOneExistin
     EXPECT_TRUE(part.canRotate);
     EXPECT_EQ(part.maxStackSize, 1U);
     EXPECT_EQ(part.unitWeightGrams, 350U);
-    EXPECT_EQ(part.marketBuyPrice, 240U);
+    EXPECT_TRUE(part.compatibilityOnly);
+    EXPECT_EQ(part.marketBuyPrice, 0U);
     EXPECT_EQ(part.marketRecyclePrice, 60U);
     EXPECT_FALSE(part.visualAssetsPublished);
     EXPECT_EQ(part.inventoryTexturePath, content.item(ItemDefinitionId{"item.component.vertical_grip"}).inventoryTexturePath);
@@ -2226,10 +2232,10 @@ TEST(ContentRegistryTest, SuppressorPublishesSinglePlatformTradeoffAndOneExistin
     EXPECT_FLOAT_EQ(component.acoustics.noiseRadiusMultiplier, 0.5F);
     EXPECT_FLOAT_EQ(component.acoustics.fireGain, 0.55F);
     EXPECT_FLOAT_EQ(component.acoustics.outdoorTailGain, 0.25F);
-    EXPECT_EQ(std::count(content.fixedSupplyItemIds().begin(), content.fixedSupplyItemIds().end(), id), 1);
+    EXPECT_EQ(std::count(content.fixedSupplyItemIds().begin(), content.fixedSupplyItemIds().end(), id), 0);
     std::size_t entries{};
     for (const auto &table : content.lootTables())
-        for (const auto &entry : table.entries)
+        for (const auto &entry : table.snapshotEntries(false))
             if (entry.itemDefinitionId == id)
             {
                 ++entries;
@@ -2343,7 +2349,7 @@ TEST(ContentRegistryTest, OpticDefinitionsSeparateTheReceiverMountAndOpticModes)
     const auto &lowDefinition = content.item(low);
     const auto &highDefinition = content.item(high);
     for (const auto &item : content.items())
-        if (item.weaponUse)
+        if (item.weaponUse && item.compatibilityOnly)
         {
             EXPECT_EQ(item.weaponUse->providesOpticMount, item.definitionId == rifle);
             EXPECT_EQ(item.weaponUse->optic, WeaponOpticMode::None);
@@ -2363,7 +2369,8 @@ TEST(ContentRegistryTest, OpticDefinitionsSeparateTheReceiverMountAndOpticModes)
             for (const auto &entry : table.entries)
                 EXPECT_NE(entry.itemDefinitionId, item->definitionId);
     }
-    EXPECT_EQ(lowDefinition.marketBuyPrice, 120U);
+    EXPECT_TRUE(lowDefinition.compatibilityOnly);
+    EXPECT_EQ(lowDefinition.marketBuyPrice, 0U);
     EXPECT_EQ(lowDefinition.weaponComponent->optic, WeaponOpticMode::Low);
     EXPECT_EQ(highDefinition.marketBuyPrice, 0U);
     EXPECT_EQ(highDefinition.weaponComponent->optic, WeaponOpticMode::High);
@@ -2385,7 +2392,7 @@ TEST(ContentRegistryTest, OpticDefinitionsSeparateTheReceiverMountAndOpticModes)
 TEST(ContentRegistryTest, FieldMedicalContentRetainsMandatoryEnemyAndBarricadeDefinitions)
 {
     const auto original = hospitalContentCandidateJson();
-    ASSERT_EQ(original.at("content_version").get<std::string>(), kHospitalHybridOutdoorContentVersion);
+    ASSERT_EQ(original.at("content_version").get<std::string>(), kGunsmithFirstBatchContentVersion);
     for (const auto *required : {"fortifications", "enemy_combat_definitions"})
     {
         SCOPED_TRACE(required);

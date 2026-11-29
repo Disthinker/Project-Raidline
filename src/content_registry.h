@@ -72,6 +72,11 @@ inline const BaseFacilityDefinitionId kBaseGeneratorFacilityId{"base_facility.ge
 inline const BaseConstructionProjectDefinitionId kBaseGeneratorProjectId{
     "base_construction.generator.level_1"};
 inline const ItemDefinitionId kFixedRaidOpticId{"item.component.optic_4x_5_45"};
+inline const ItemDefinitionId kFirstBatchFixedRaidOpticId{"item.component.lr01_scope"};
+[[nodiscard]] inline const ItemDefinitionId &fixedRaidOpticId(bool firstBatch) noexcept
+{
+    return firstBatch ? kFirstBatchFixedRaidOpticId : kFixedRaidOpticId;
+}
 inline const ItemDefinitionId kExpanding545AmmunitionId{"item.ammunition.5_45x39_expanding"};
 inline const ItemDefinitionId kHospitalNightVisionId{"item.device.night_vision_basic"};
 inline const ItemDefinitionId kHospitalFloorplanItemId{"item.intelligence.hospital_floorplan"};
@@ -153,6 +158,11 @@ inline constexpr float kRaidScavengerRetreatExitRadius = 8.0F;
 
 inline constexpr std::string_view kHospitalHybridOutdoorContentVersion{
     "proc-map-hospital-outdoor-content-94"};
+inline constexpr std::string_view kGunsmithFirstBatchContentVersion{"gunsmith-first-batch-content-95"};
+[[nodiscard]] inline bool supportsHospitalHybridOutdoorContent(std::string_view version) noexcept
+{
+    return version == kHospitalHybridOutdoorContentVersion || version == kGunsmithFirstBatchContentVersion;
+}
 inline constexpr std::uint32_t kHospitalLegacyOutdoorLayoutVersion = 4U;
 inline constexpr std::uint32_t kHospitalHybridOutdoorLayoutVersion = 6U;
 inline constexpr std::uint32_t kHospitalLandmarkInteriorLayoutVersion = 7U;
@@ -165,37 +175,37 @@ inline const RaidSpaceDefinitionId kHospitalDepotSpaceId{"raid_space.hospital_di
 
 [[nodiscard]] inline bool supportsRiversideArmedScavengersContent(std::string_view version) noexcept
 {
-    return version == kRiversideArmedScavengersContentVersion || version == kHospitalHybridOutdoorContentVersion;
+    return version == kRiversideArmedScavengersContentVersion || supportsHospitalHybridOutdoorContent(version);
 }
 
 [[nodiscard]] inline bool supportsRaidScavengerRetreatContent(std::string_view version) noexcept
 {
-    return version == kHospitalHybridOutdoorContentVersion;
+    return supportsHospitalHybridOutdoorContent(version);
 }
 
 [[nodiscard]] inline bool supportsFieldClueCacheContent(std::string_view version) noexcept
 {
-    return version == kHospitalHybridOutdoorContentVersion;
+    return supportsHospitalHybridOutdoorContent(version);
 }
 
 [[nodiscard]] inline bool supportsBaseRationPolicyContent(std::string_view version) noexcept
 {
-    return version == kHospitalHybridOutdoorContentVersion;
+    return supportsHospitalHybridOutdoorContent(version);
 }
 
 [[nodiscard]] inline bool supportsWorkshopExpediteContent(std::string_view version) noexcept
 {
-    return version == kHospitalHybridOutdoorContentVersion;
+    return supportsHospitalHybridOutdoorContent(version);
 }
 
 [[nodiscard]] inline bool supportsRaidVolatileBarrelsContent(std::string_view version) noexcept
 {
-    return version == kHospitalHybridOutdoorContentVersion;
+    return supportsHospitalHybridOutdoorContent(version);
 }
 
 [[nodiscard]] inline bool supportsFieldBarterContent(std::string_view version) noexcept
 {
-    return version == kHospitalHybridOutdoorContentVersion;
+    return supportsHospitalHybridOutdoorContent(version);
 }
 
 [[nodiscard]] inline bool supportsRaidFireSupportContent(std::string_view version) noexcept
@@ -312,6 +322,11 @@ struct LootTableDefinition
     LootTableDefinitionId id;
     std::uint32_t rollCount{};
     std::vector<LootContentEntry> entries;
+    std::vector<LootContentEntry> legacyGunsmithEntries;
+    [[nodiscard]] const std::vector<LootContentEntry> &snapshotEntries(bool firstBatch) const noexcept
+    {
+        return !firstBatch && !legacyGunsmithEntries.empty() ? legacyGunsmithEntries : entries;
+    }
 };
 
 struct EnemySpawnDefinition

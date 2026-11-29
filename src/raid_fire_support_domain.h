@@ -9,7 +9,8 @@ inline constexpr std::uint64_t kRaidFireSupportReplacementDelayMinutes = 72U * 6
 inline const MapDefinitionId kRaidFireSupportMapId{"map.v0.test"};
 inline const MapDefinitionId kRaidFireSupportReplacementMapId{"map.raid.frontier_exchange"};
 inline const RescueDefinitionId kRaidFireSupportReplacementRescueId{"rescue.ordinary.frontier_exchange"};
-inline const ItemDefinitionId kRaidFireSupportRifleId{"item.weapon.rifle_5_45_service"};
+inline const ItemDefinitionId kRaidFireSupportRifleId{"item.weapon.m4a1"};
+inline const ItemDefinitionId kHistoricalFireSupportRifleId{"item.weapon.rifle_5_45_service"};
 inline const ItemDefinitionId kRaidFireSupportAmmunitionId{"item.ammunition.5_45x39_standard"};
 
 [[nodiscard]] bool isRaidFireSupportMap(const MapDefinitionId &map) noexcept;

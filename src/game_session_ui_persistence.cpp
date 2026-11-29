@@ -128,8 +128,31 @@ ProfileUiSubmission GameSession::requestProfileUiCommand(const ProfileUiCommand 
                                                         std::string transaction) {
     if (profileUiCommitPending())
         return rejected(DomainErrorCode::IllegalDestination, "PROFILE SAVE PENDING");
-    if (alphaRaidActive_ || profile_.pendingRaid)
-        return rejected(DomainErrorCode::IllegalDestination, "BASE COMMAND UNAVAILABLE DURING RAID");
+    if (std::holds_alternative<WeaponComponentCommand>(command) && raidActionState_.active())
+        return rejected(DomainErrorCode::IllegalDestination, "WEAPON ACTION IN PROGRESS");
+    if (alphaRaidActive_ || profile_.pendingRaid) {
+        const auto *change = std::get_if<WeaponComponentCommand>(&command);
+        if (!change || !alphaRaidActive_ || !profile_.pendingRaid || !world_->raidSession().isActive())
+            return rejected(DomainErrorCode::IllegalDestination, "BASE COMMAND UNAVAILABLE DURING RAID");
+        if (profileUiNextRequestId_ == std::numeric_limits<std::uint64_t>::max())
+            return rejected(DomainErrorCode::RevisionOverflow, "Profile request IDs exhausted");
+        if (!profileUiPersistence_) profileUiPersistence_ = std::make_shared<ProfileUiPersistenceState>();
+        // Raid inventory commands update the live authority. Extraction or the
+        // existing Raid save boundary owns persistence; do not write a Base checkpoint.
+        auto receipt = executeWeaponComponentChange(profile_, publishedContentRegistry(), *change,
+            {profile_.revision, std::move(transaction)});
+        if (!receipt.succeeded) return rejected(receipt.error, receipt.message);
+        if (!receipt.alreadyCommitted && activeAlphaWeapon() == change->weaponAssetId) {
+            developerWeaponOverrides_.clear();
+            configuredWeaponAssetId_.reset();
+            synchronizeActiveAlphaWeapon();
+            synchronizeWeaponLight();
+        }
+        const auto id = profileUiNextRequestId_++;
+        profileUiPersistence_->completions.push_back({id, true, ProfileUiCompletionKind::Command, {},
+            ProfileUiCommandResult{std::move(receipt), change->weaponAssetId, {}}});
+        return {id, true, false, DomainErrorCode::None, {}};
+    }
     if (inventoryPersistencePending()) {
         requestInventoryPersistenceBarrier();
         return rejected(DomainErrorCode::IllegalDestination, "INVENTORY SAVE PENDING");

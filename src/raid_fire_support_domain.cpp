@@ -22,7 +22,7 @@ const StoredAssetLocation *stashLocation(const AssetRecord &asset) noexcept
 
 bool lendableRifle(const AssetRegistry &assets, const AssetRecord &asset)
 {
-    if (asset.definitionId != kRaidFireSupportRifleId || asset.quantity != 1U ||
+    if ((asset.definitionId != kRaidFireSupportRifleId && asset.definitionId != kHistoricalFireSupportRifleId) || asset.quantity != 1U ||
         !asset.currentDurability || asset.chamberedRound ||
         asset.weaponMalfunction != WeaponMalfunctionType::None)
         return false;
@@ -400,7 +400,7 @@ bool isRaidFireSupportLossRoot(const ContentRegistry &content, const AssetRecord
                               EquipmentSlotKind sourceSlot) noexcept
 {
     if (sourceSlot == kRifleLossSlot)
-        return asset.definitionId == kRaidFireSupportRifleId && asset.quantity == 1U;
+        return (asset.definitionId == kRaidFireSupportRifleId || asset.definitionId == kHistoricalFireSupportRifleId) && asset.quantity == 1U;
     return sourceSlot == kMagazineLossSlot && preparedMagazine(content, asset);
 }
 

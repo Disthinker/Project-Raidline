@@ -215,12 +215,18 @@ std::vector<std::string> projectUiItemSummary(
         lines.push_back(fmt::format("SHOT NOISE RANGE {:.0f}%",
             definition.weaponComponent->acoustics.noiseRadiusMultiplier * 100.0F));
         lines.push_back(fmt::format("HANDLING {:+}", definition.weaponComponent->handlingSpeed));
-        lines.emplace_back("5.45 SERVICE RIFLE ONLY");
+        if (definition.weaponComponent->mounts.empty() && definition.weaponComponent->weaponDefinitionId.value() == "item.weapon.rifle_5_45_service")
+            lines.emplace_back("5.45 SERVICE RIFLE ONLY");
     }
     if (definition.weaponComponent && definition.weaponComponent->optic != WeaponOpticMode::None) {
         lines.emplace_back(uiWeaponOpticBehaviorText(definition.weaponComponent->optic));
-        lines.emplace_back("5.45 SERVICE RIFLE ONLY");
+        if (definition.weaponComponent->mounts.empty() && definition.weaponComponent->weaponDefinitionId.value() == "item.weapon.rifle_5_45_service")
+            lines.emplace_back("5.45 SERVICE RIFLE ONLY");
     }
+    if (definition.weaponComponent && definition.weaponComponent->unassigned)
+        lines.emplace_back("NO LINKED WEAPON IN THIS BATCH");
+    if (definition.weaponComponent && definition.weaponComponent->slot == WeaponComponentSlot::Magazine)
+        lines.emplace_back("MAGAZINE APPEARANCE | USE A FEED MAGAZINE TO RELOAD");
     if (definition.definitionId == kFreightCrateKeyId)
         lines.emplace_back("FRONTIER EXCHANGE | FREIGHT SERVICE BAY");
     return lines;

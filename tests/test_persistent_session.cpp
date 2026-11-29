@@ -207,7 +207,7 @@ TEST(PersistentSessionTest, NewPlayableProfileStartsWithFiniteStarterAssets)
     EXPECT_NE(findDefinition(profile, alpha_content::backpack), 0U);
     EXPECT_EQ(findDefinition(
                   profile,
-                  ItemDefinitionId{"item.weapon.lmg_7_62x51_service"}),
+                  ItemDefinitionId{"item.weapon.pkm"}),
               0U);
     EXPECT_EQ(findDefinition(
                   profile,
@@ -223,7 +223,7 @@ TEST(PersistentSessionTest, NewPlayableProfileStartsWithFiniteStarterAssets)
     EXPECT_TRUE(profile.committedTransactions.contains(
         "bootstrap.warehouse_catalog.content_54"));
     EXPECT_FALSE(profile.committedTransactions.contains(
-        "developer.warehouse_catalog.content_63"));
+        kFirstBatchDeveloperWarehouseCatalogTransaction));
 }
 
 TEST(PersistentSessionTest, DeveloperCatalogGrantPersistsAndIsIdempotent)
@@ -241,7 +241,7 @@ TEST(PersistentSessionTest, DeveloperCatalogGrantPersistsAndIsIdempotent)
     EXPECT_TRUE(session.developerWarehouseCatalogGranted());
     EXPECT_NE(findDefinition(
                   session.profile(),
-                  ItemDefinitionId{"item.weapon.lmg_7_62x51_service"}),
+                  ItemDefinitionId{"item.weapon.pkm"}),
               0U);
     EXPECT_EQ(findDefinition(session.profile(), kHospitalFloorplanItemId), 0U);
     const std::uint64_t grantedFingerprint =
@@ -277,7 +277,7 @@ TEST(PersistentSessionTest, CurrentStarterProfileReopensWithoutCatalogMutation)
     EXPECT_FALSE(reopened.developerWarehouseCatalogGranted());
     EXPECT_EQ(findDefinition(
                   reopened.profile(),
-                  ItemDefinitionId{"item.weapon.lmg_7_62x51_service"}),
+                  ItemDefinitionId{"item.weapon.pkm"}),
               0U);
 }
 
@@ -2183,11 +2183,12 @@ TEST(PersistentSessionTest, OldDeveloperCatalogCanReceiveComponentsOnceAndPersis
     const auto &content = publishedContentRegistry();
     auto profile = makeNewPublishedProfile("old-catalog-components", content);
     std::vector<AssetInstanceId> parts;
+    std::set<ItemDefinitionId> definitions;
     for (const auto &[id, asset] : profile.assets.records())
-        if (content.item(asset.definitionId).weaponComponent) parts.push_back(id);
-    ASSERT_EQ(parts.size(), 3U);
+        if (content.item(asset.definitionId).weaponComponent) { parts.push_back(id); definitions.insert(asset.definitionId); }
+    ASSERT_EQ(parts.size(), 13U);
     for (auto id : parts) ASSERT_TRUE(profile.assets.erase(id));
-    profile.committedTransactions.insert("developer.warehouse_catalog.content_56");
+    profile.committedTransactions.insert("developer.warehouse_catalog.content_63");
     ASSERT_TRUE(SaveRepository{temporary.path()}.save(profile, content.contentVersion()).succeeded);
     GameSession session;
     session.configurePersistence(temporary.path());
@@ -2195,9 +2196,10 @@ TEST(PersistentSessionTest, OldDeveloperCatalogCanReceiveComponentsOnceAndPersis
     EXPECT_FALSE(session.developerWarehouseCatalogGranted());
     const auto receipt = session.grantDeveloperWarehouseCatalog();
     ASSERT_TRUE(receipt.succeeded) << receipt.message;
-    EXPECT_EQ(receipt.addedDefinitionCount, 3U);
-    for (const auto *id : {"item.component.precision_barrel", "item.component.rail_handguard", "item.component.vertical_grip"})
-        EXPECT_NE(findDefinition(session.profile(), ItemDefinitionId{id}), 0U);
+    EXPECT_EQ(receipt.addedDefinitionCount, definitions.size());
+    for (const auto &id : definitions)
+        EXPECT_NE(findDefinition(session.profile(), id), 0U);
+    EXPECT_EQ(findDefinition(session.profile(), ItemDefinitionId{"item.component.precision_barrel"}),0U);
     const auto fingerprint = profileStateFingerprint(session.profile());
     EXPECT_TRUE(session.grantDeveloperWarehouseCatalog().alreadyGranted);
     EXPECT_EQ(profileStateFingerprint(session.profile()), fingerprint);

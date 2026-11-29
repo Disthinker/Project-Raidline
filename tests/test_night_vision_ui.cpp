@@ -144,7 +144,7 @@ protected:
         ASSERT_NE(nightVision, 0U);
         ASSERT_NE(battery, 0U);
         if (equippedForRaid) {
-            rifle = find(profile, ItemDefinitionId{"item.weapon.rifle_5_45_service"});
+            rifle = add(profile, ItemDefinitionId{"item.weapon.rifle_5_45_service"});
             ASSERT_NE(rifle, 0U);
             for (const auto &id : {ItemDefinitionId{"item.component.rail_handguard"}, lampDefinition}) {
                 auto part = find(profile, id);

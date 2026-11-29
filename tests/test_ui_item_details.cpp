@@ -85,7 +85,8 @@ protected:
         path = saveDirectory.path();
         auto p = makeNewPublishedProfile("final-details", content);
         p.tutorial = TutorialProgress::Complete; p.homeFounding.hintsDismissed = true;
-        weapon = find(p, rifle);
+        weapon = add(p, rifle);
+        ASSERT_NE(add(p,ItemDefinitionId{"item.component.rail_handguard"}),0U);
         lamp = add(p, lampDefinition);
         knife = add(p, alpha_content::utilityKnife);
         decoy = add(p, alpha_content::noiseDecoy, 3);

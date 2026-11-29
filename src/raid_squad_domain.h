@@ -2,9 +2,9 @@
 
 #include "raid_fire_support_domain.h"
 
-inline const ItemDefinitionId kRaidSquadSupportWeaponId{"item.weapon.pistol_basic"};
+inline const ItemDefinitionId kRaidSquadSupportWeaponId{"item.weapon.g17"};
 inline const ItemDefinitionId kRaidSquadSupportAmmoId{"item.ammunition.9mm_basic"};
-inline const ItemDefinitionId kRaidSquadSniperWeaponId{"item.weapon.dmr_7_62x51_service"};
+inline const ItemDefinitionId kRaidSquadSniperWeaponId{"item.weapon.m14"};
 inline const ItemDefinitionId kRaidSquadSniperAmmoId{"item.ammunition.7_62x51_standard"};
 
 struct RaidSquadOptions

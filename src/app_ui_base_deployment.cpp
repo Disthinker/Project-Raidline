@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 #include <fmt/format.h>
 
 #include "first_raid_guidance.h"
@@ -125,6 +126,28 @@ bool App::handleBaseDeploymentConfirm() {
     auto &s = deploymentUi_;
     s.press.reset();
     if (s.squadOpen) return false;
+    if (gameSession_.inventoryPersistencePending()) {
+        // The durable inventory may have a different readiness result. Resume
+        // the same UI gesture after the save, with its normal risk checks.
+        if (pendingInventoryBarrierAction_) return false;
+        if (deferInventoryBarrier([this, expected = deploymentViewKey_, profileId = deploymentProjection_.profileId,
+                                   origin = gameSession_.profile().regionalOperations.activeBaseNodeId] {
+                if (!std::exchange(deploymentUi_.confirmAfterInventorySave, false) ||
+                    gameSession_.profile().profileId != profileId ||
+                    gameSession_.profile().regionalOperations.activeBaseNodeId != origin ||
+                    gameFlow_.activeBaseFacility() != BaseFacilityKind::RaidGate) return;
+                refreshBaseDeploymentUi(true);
+                if (deploymentViewKey_ != expected) return;
+                pendingDeploymentEvents_.clear();
+                static_cast<void>(handleBaseDeploymentConfirm());
+            })) {
+            s.confirmAfterInventorySave = static_cast<bool>(pendingInventoryBarrierAction_);
+            deploymentFeedback_ = uiMessage_;
+            s.feedbackScroll = 0;
+            return false;
+        }
+        refreshBaseDeploymentUi(true);
+    }
     if (!uiDeploymentEnabled(C::Deploy, s, deploymentProjection_)) {
         deploymentFeedback_ = uiDeploymentUnavailable({C::Deploy}, s, deploymentProjection_);
         uiMessage_ = deploymentFeedback_;
@@ -150,8 +173,14 @@ bool App::handleBaseDeploymentConfirm() {
         input_.suppressPrimaryPointerUntilRelease();
         return true;
     }
-    if (risk && deploymentWarningArmed_) s.confirmationKey = context;
-    else s.confirmationKey.reset();
+    if (risk && !confirmed && deploymentWarningArmed_) {
+        s.confirmationKey = context;
+    } else {
+        // A second gesture spends its authorization even if deployment
+        // subsequently fails. Retrying must start a fresh confirmation.
+        s.confirmationKey.reset();
+        deploymentWarningArmed_ = false;
+    }
     deploymentFeedback_ = uiMessage_;
     s.feedbackScroll = 0;
     refreshBaseDeploymentUi(true);

@@ -96,7 +96,7 @@ TEST(GrenadeSaveTest, NewAndCompatibilityCatalogsNeverGrantGrenades)
 {
     const auto &content=publishedContentRegistry();
     auto profile=makeNewPublishedProfile("grenade-no-grant",content);
-    EXPECT_EQ(find(profile,grenade),0U);EXPECT_EQ(profile.assets.records().size(),59U);
+    EXPECT_EQ(find(profile,grenade),0U);EXPECT_EQ(profile.assets.records().size(),71U);
     profile.committedTransactions.erase("bootstrap.warehouse_catalog.content_54");
     const auto grant=grantPublishedWarehouseCatalog(profile,content);
     ASSERT_TRUE(grant.succeeded)<<grant.message;EXPECT_EQ(find(profile,grenade),0U);

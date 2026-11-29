@@ -53,6 +53,17 @@ while(RAIDLINE_CONTENT_OFFSET LESS RAIDLINE_CONTENT_LENGTH)
         "${RAIDLINE_CONTENT_LENGTH} - ${RAIDLINE_CONTENT_OFFSET}")
     if(RAIDLINE_CONTENT_REMAINING GREATER 8000)
         set(RAIDLINE_CONTENT_CHUNK_LENGTH 8000)
+        # CMake measures bytes. Start the next literal on a full UTF-8
+        # character so MSVC can decode each source token independently.
+        while(TRUE)
+            math(EXPR next_byte "${RAIDLINE_CONTENT_OFFSET} + ${RAIDLINE_CONTENT_CHUNK_LENGTH}")
+            string(SUBSTRING "${RAIDLINE_PUBLISHED_CONTENT_JSON}" ${next_byte} 1 next_character)
+            string(HEX "${next_character}" next_hex)
+            if(NOT next_hex MATCHES "^[89aAbB]")
+                break()
+            endif()
+            math(EXPR RAIDLINE_CONTENT_CHUNK_LENGTH "${RAIDLINE_CONTENT_CHUNK_LENGTH} - 1")
+        endwhile()
     else()
         set(RAIDLINE_CONTENT_CHUNK_LENGTH ${RAIDLINE_CONTENT_REMAINING})
     endif()
@@ -418,6 +429,10 @@ add_library(raidline_simulation STATIC
     src/extraction_point.h
     src/gameplay_input.h
     src/gameplay_world.cpp
+    src/raid_urban_wildlife_habitat.cpp
+    src/raid_urban_wildlife_habitat.h
+    src/raid_urban_wildlife_runtime.cpp
+    src/raid_urban_wildlife_runtime.h
     src/raid_fire_support_runtime.cpp
     src/gameplay_world_scavengers.cpp
     src/gameplay_world.h
@@ -510,6 +525,8 @@ target_link_libraries(
 add_library(raidline::services ALIAS raidline_services)
 
 add_library(raidline_sdl_client STATIC
+    src/raid_urban_wildlife_art.h
+    src/raid_urban_wildlife_art.cpp
     src/authored_weapon_layer.h
     src/authored_weapon_layer.cpp
     src/app_throwable.cpp
@@ -522,6 +539,7 @@ add_library(raidline_sdl_client STATIC
     src/base_fortification_build_ui.h
     src/app.cpp
     src/frontier_road_art.cpp
+    src/frontier_surface_art.cpp
     src/authored_player_sprite.h
     src/app_weapon_optics.cpp
     src/ui_weapon_optic_view.cpp
@@ -605,6 +623,7 @@ add_library(raidline_sdl_client STATIC
     src/app_ui_base_medical.cpp
     src/ui_base_medical_presentation.cpp
     src/ui_base_medical_presentation.h
+    src/ui_gunsmith_art.cpp
     src/ui_weapon_components_presentation.cpp
     src/ui_weapon_components_presentation.h
     src/app_ui_base_supply.cpp
@@ -647,30 +666,25 @@ add_executable(Project_Raidline src/main.cpp)
 raidline_configure_executable(Project_Raidline)
 target_link_libraries(Project_Raidline PRIVATE raidline::sdl_client)
 
-# Source art may keep an older timestamp when it is published. Stage the sheet
-# and frame table by content even when the executable needs no relink.
-set(player_character_dir assets/characters/player)
-set(sync_player_motion "${CMAKE_CURRENT_BINARY_DIR}/sync-player-motion-$<CONFIG>.cmake")
-file(GENERATE OUTPUT "${sync_player_motion}" CONTENT
-    "foreach(name IN ITEMS authored_motion_v1/atlas.png authored_motion_v1/atlas.json
-                           authored_weapon_v1/body.png authored_weapon_v1/parts.png authored_weapon_v1/atlas.json)
-    configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/${player_character_dir}/\${name}\" \"$<TARGET_FILE_DIR:Project_Raidline>/${player_character_dir}/\${name}\" COPYONLY)
+# Keep the whole runtime package in sync on incremental builds, including
+# imported art whose modification time may predate the current executable.
+set(sync_playtest_assets "${CMAKE_CURRENT_BINARY_DIR}/sync-playtest-assets-$<CONFIG>.cmake")
+file(GENERATE OUTPUT "${sync_playtest_assets}" CONTENT
+    "file(GLOB_RECURSE assets LIST_DIRECTORIES false RELATIVE \"${CMAKE_CURRENT_SOURCE_DIR}/assets\" \"${CMAKE_CURRENT_SOURCE_DIR}/assets/*\")
+foreach(asset IN LISTS assets)
+    configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/assets/\${asset}\" \"$<TARGET_FILE_DIR:Project_Raidline>/assets/\${asset}\" COPYONLY)
 endforeach()
 ")
 add_custom_target(raidline_player_motion_assets
-    COMMAND ${CMAKE_COMMAND} -P "${sync_player_motion}" VERBATIM)
+    COMMAND ${CMAKE_COMMAND} -P "${sync_playtest_assets}" VERBATIM)
 add_dependencies(Project_Raidline raidline_player_motion_assets)
-
 add_executable(HospitalOutdoorInspect tools/hospital_outdoor_inspect.cpp)
 raidline_configure_executable(HospitalOutdoorInspect)
 target_link_libraries(HospitalOutdoorInspect PRIVATE raidline::services nlohmann_json::nlohmann_json)
 
-add_custom_command(
-    TARGET Project_Raidline
-    POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        ${CMAKE_SOURCE_DIR}/assets
-        $<TARGET_FILE_DIR:Project_Raidline>/assets)
+add_executable(RaidlineContinuityProfileVerify EXCLUDE_FROM_ALL tools/verify_continuity_profile.cpp)
+raidline_configure_executable(RaidlineContinuityProfileVerify)
+target_link_libraries(RaidlineContinuityProfileVerify PRIVATE raidline::services nlohmann_json::nlohmann_json)
 
 enable_testing()
 include(GoogleTest)
@@ -1184,7 +1198,17 @@ raidline_add_test(WeaponInventoryUiTest tests/test_weapon_inventory_ui.cpp raidl
 raidline_add_test(ArmoredInfectedTest tests/test_armored_infected.cpp raidline::services)
 
 raidline_add_test(DeveloperRangeTest tests/test_developer_test_range.cpp raidline::services)
+raidline_add_test(ContinuousPlaytestAssetsTest tests/test_continuous_playtest_assets.cpp raidline::sdl_client)
+add_dependencies(ContinuousPlaytestAssetsTest Project_Raidline)
 raidline_add_test(FrontierRoadArtTest tests/test_frontier_road_art.cpp raidline::sdl_client)
+raidline_add_test(RaidUrbanWildlifeHabitatTest tests/test_raid_urban_wildlife_habitat.cpp raidline::simulation)
+raidline_add_test(RaidUrbanWildlifeRuntimeTest tests/test_raid_urban_wildlife_runtime.cpp raidline::simulation)
+raidline_add_test(RaidUrbanWildlifeIntegrationTest tests/test_raid_urban_wildlife_integration.cpp raidline::simulation)
+raidline_add_test(RaidUrbanWildlifeArtTest tests/test_raid_urban_wildlife_art.cpp raidline::sdl_client)
+target_compile_definitions(
+    RaidUrbanWildlifeArtTest
+    PRIVATE
+    RAIDLINE_SOURCE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
 raidline_add_test(DeveloperRangeUiTest tests/test_developer_range_ui.cpp raidline::sdl_client)
 raidline_add_test(UiFoundationTest tests/test_ui_foundation.cpp raidline::sdl_client)
 raidline_add_test(InventoryPresentationUiTest tests/test_inventory_presentation_ui.cpp raidline::sdl_client)
@@ -1192,6 +1216,8 @@ raidline_add_test(UiItemContextTest tests/test_ui_item_context.cpp raidline::sdl
 raidline_add_test(UiQuickWheelTest tests/test_ui_quick_wheel.cpp raidline::sdl_client)
 raidline_add_test(UiBaseSupplyTest tests/test_ui_base_supply.cpp raidline::sdl_client)
 raidline_add_test(UiWeaponComponentsTest tests/test_ui_weapon_components.cpp raidline::sdl_client)
+# The offscreen startup regression uses the actual assets deployed beside the game.
+add_dependencies(UiWeaponComponentsTest Project_Raidline)
 raidline_add_test(UiBaseMedicalTest tests/test_ui_base_medical.cpp raidline::sdl_client)
 raidline_add_test(StashPagesTest tests/test_stash_pages.cpp raidline::domain)
 
@@ -1200,6 +1226,9 @@ raidline_add_test(UiBaseDormitoryTest tests/test_ui_base_dormitory.cpp raidline:
 
 raidline_add_test(UiBaseAllocationTest tests/test_ui_base_allocation.cpp raidline::sdl_client)
 raidline_add_test(UiBaseDeploymentTest tests/test_ui_base_deployment.cpp raidline::sdl_client)
+if(MSVC)
+    target_compile_options(UiBaseDeploymentTest PRIVATE /bigobj)
+endif()
 raidline_add_test(UiLostRecoveryTest tests/test_ui_lost_recovery.cpp raidline::sdl_client)
 raidline_add_test(UiRegionalOperationsTest tests/test_ui_regional_operations.cpp raidline::sdl_client)
 raidline_add_test(UiRaidResultTest tests/test_ui_raid_result.cpp raidline::sdl_client)

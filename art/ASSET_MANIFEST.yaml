@@ -18,6 +18,69 @@ pipeline:
   acceptance_report: art/reviews/batch_reports/phase1_week13_16_acceptance.md
 
 production_packages:
+  - id: held_scale_pilot_v1
+    status: local_candidate_pending_gameplay_acceptance
+    scope: human_player_held_only_five_weapon_pilot
+    publication_owner: art_controller
+    plan: RL-HELD-WEAPON-SCALE-PILOT-v1
+    source: "原持枪像素图与用户五枪比例标定"
+    source_sha256: 35b5d70a5e919dda201b21dded38d37433155990d1692f122eb2409b7da918b9
+    root: assets/gunsmith/held_scale_pilot_v1
+    package_tree_sha256: 1bae1684ddac438d90c0d96179e1fb6df6d2becfeb871fdc8db3ecae865bc4bc
+    digest_recipe: "SHA-256 over UTF-8 lines: relative POSIX path, space, file SHA-256, LF; sorted by path"
+    transparent_margin_px: 6
+    attachment_visual_scale: 1
+    weapon_definitions: [item.weapon.g17, item.weapon.mp5, item.weapon.akm, item.weapon.awm, item.weapon.pkm]
+    texture_count: 10
+    textures:
+      - {file: akm/left.png, size: [112, 41], visible_size: [100, 29], sha256: 5118a2e34c70a26fff88cf307eb82d8a76fc8c5e7d4181b46d496c9026535cd9}
+      - {file: akm/right.png, size: [112, 41], visible_size: [100, 29], sha256: 1c5efc5e513d382d1192126426b9a3a00f706f492272d1663d66d1c981384bb9}
+      - {file: awm/left.png, size: [143, 28], visible_size: [131, 16], sha256: 1c36dffc33aebb4f7df459ff08cfef4743dba3902e42987499a56d496cbb9fec}
+      - {file: awm/right.png, size: [143, 28], visible_size: [131, 16], sha256: 3467a79babca0c382d12c13b6b37df135b734fe0da1aa60d23a98cf22cfee83b}
+      - {file: g17/left.png, size: [49, 37], visible_size: [37, 25], sha256: a6b2ce7cf9c2c3c71823c64d9fb7564663cc6ea3700288b54235e6439c1279ec}
+      - {file: g17/right.png, size: [49, 37], visible_size: [37, 25], sha256: 9616fd6bd5a64ca366852067a817178d706bd1e8ee4fc374fcf8935b4420e759}
+      - {file: mp5/left.png, size: [96, 46], visible_size: [84, 34], sha256: a418ab2ac9c56f9a2b3cb74d502990938433eab42f485454ed6e4a2ea1106cfd}
+      - {file: mp5/right.png, size: [96, 46], visible_size: [84, 34], sha256: 2eab43777b5380549c36a7777862cf1dfc723b05a814248eba440badd7198c8f}
+      - {file: pkm/left.png, size: [143, 41], visible_size: [131, 29], sha256: 45fd43258321370a99563b44667b69370455ce14e185fd864e8388289ac17182}
+      - {file: pkm/right.png, size: [143, 41], visible_size: [131, 29], sha256: 3c982c0f28f135283741181ac51f883a1db3f6dbe8759e3de317daad5722818c}
+
+  - id: first_batch_gunsmith_v1
+    status: local_candidate_pending_gameplay_acceptance
+    source: "首批人工核验素材"
+    selection_version: 5
+    assembly_version: 4
+    source_sha256: 83da2d7cadf69d477fd57038e35e4971ad41d37c60f1c96ac3c83a19d575c2d7
+    root: assets/gunsmith/v1
+    catalog: assets/gunsmith/v1/catalog.json
+    catalog_sha256: 1d8c3208f40c50751249d63d7404e79de21ff9965453bcb151cb19442e9c3e47
+    package_tree_sha256: a7d754ec544096fc00f0d37528880c3af7ac79b6df7ab0eab7205d9a75321214
+    digest_recipe: "SHA-256 over UTF-8 lines: relative POSIX path, space, file SHA-256, LF; sorted by path"
+    guns: 8
+    components: 15
+    body_variants: 9
+    inventory_images: 23
+    texture_count: 113
+
+  - id: frontier_outdoor_surfaces_v1
+    status: local_candidate_pending_gameplay_acceptance
+    scope: frontier_exchange_ordinary_new_deployments_only
+    publication_owner: art_controller
+    plan: RL-ART-PROC-OUTDOOR-SURFACES-v1
+    root: assets/maps/outdoor_surfaces/v1
+    catalog: assets/maps/outdoor_surfaces/v1/surfaces.json
+    catalog_sha256: a4358a6368b92453a2108e07afd2e2b64331458f60e3e658db7b694fc2c8e4cc
+    texture_count: 76
+    tile_size: [64, 64]
+    base_count: 16
+    grass_dirt_edge_and_corner_count: 32
+    short_shoulder_slice_count: 4
+    narrow_curb_count: 16
+    paving_green_edge_count: 4
+    paver_decal_count: 4
+    road_art_dependency: raid_road_generation_v1
+    visual_only: true
+    candidate_decals: [split_slab_v9.png]
+
   - id: raid_road_generation_v1
     status: local_candidate_pending_gameplay_acceptance
     scope: frontier_exchange_new_deployments_only
@@ -145,6 +208,76 @@ production_packages:
     acceptance_report: art/reviews/ammo_9mm_pack_v1/acceptance.md
     repair_rounds_used: 1
     accepted_deviation: exact-four production composition replaced by formal-contract few-cartridge runtime readability
+
+  - id: urban_birds_v1
+    status: gameplay_accepted
+    scope: frontier_exchange_new_deployments_only
+    publication_owner: art_controller
+    plan: RL-RAID-URBAN-BIRDS-C1-v1
+    source_package: RL-ART-URBAN-ENVIRONMENT-BIRDS-v3
+    source_workspace: raidline_art_support_workspace
+    provenance: original_project_imagegen_frames_byte_copy
+    offline_art_accepted: true
+    offline_acceptance_date: "2026-11-29"
+    offline_acceptance_record: "art/work/urban_environment_birds_v3/review/人工验收记录.md"
+    offline_acceptance_record_sha256: 8c3dfb64194d777c2d1418e0f95aed95d4e25ea3c80f4c4866a02c28446deffe
+    gameplay_candidate_accepted: true
+    root: assets/characters/wildlife/urban_birds_v1
+    clips: assets/characters/wildlife/urban_birds_v1/clips.json
+    clips_sha256: ed927293765d51fcfc4fe7b9887b907de10ba10b6e54bf402b9456ba03d4ad6e
+    source_facing: right
+    allow_horizontal_mirror: true
+    world_units_per_native_pixel: 1
+    texture_count: 48
+    textures:
+      - {file: crow/peck/01.png, size: [32, 24], sha256: d8b5c2072420729e8194028e75bca190d37298087ba205a6720eda92f4dbdc82, original: art/work/urban_environment_review_v2/birds/native/crow/peck/01.png}
+      - {file: crow/peck/02.png, size: [32, 24], sha256: ed033ad1c3ab6fe7dc04423e61f882a459588c07fb266b23d3f297422ae6ff6e, original: art/work/urban_environment_review_v2/birds/native/crow/peck/02.png}
+      - {file: crow/peck/03.png, size: [32, 24], sha256: b5e580025337028a2ba3bde0f9c6c3d2e5ee6e36154a19ad57a115ea5739153f, original: art/work/urban_environment_review_v2/birds/native/crow/peck/03.png}
+      - {file: crow/peck/04.png, size: [32, 24], sha256: c0c8aa9381836e89d25d1df449ba3c5991078d4fdf19f1070c025b642f050c0e, original: art/work/urban_environment_review_v2/birds/native/crow/peck/04.png}
+      - {file: crow/alert/01.png, size: [32, 24], sha256: d77ff4f4d69152ee3777c9510ea51a35149f9c860390ea69bff6f2f8aa3f65a7, original: art/work/urban_environment_review_v2/birds/native/crow/alert/01.png}
+      - {file: crow/alert/02.png, size: [32, 24], sha256: fb44d4afad6cf6bc9c2679ae6c07dc27fe88f0626ca302088f2a40462a157fde, original: art/work/urban_environment_review_v2/birds/native/crow/alert/02.png}
+      - {file: crow/alert/03.png, size: [32, 24], sha256: fc5df68176cf568881ce63b96109721d24e165f89a5842efc82bfb237c8029ab, original: art/work/urban_environment_review_v2/birds/native/crow/alert/03.png}
+      - {file: crow/alert/04.png, size: [32, 24], sha256: eb30c195552a27ce6cae2bc3c48a5415b56e877c53d2cb0ffd4971de8b56be91, original: art/work/urban_environment_review_v2/birds/native/crow/alert/04.png}
+      - {file: crow/hop/01.png, size: [32, 24], sha256: 04afd7b5244861a07d18bc7e69be362d0b987f3fd373e1021128c3bd6b8595aa, original: art/work/urban_environment_birds_v3/crow/native/hop/01.png}
+      - {file: crow/hop/02.png, size: [32, 24], sha256: 0a3436396ebc34ccb901f3747e316743aecadeed5848fb1b298979c98150b086, original: art/work/urban_environment_birds_v3/crow/native/hop/02.png}
+      - {file: crow/hop/03.png, size: [32, 24], sha256: 2e30b18cc6af4d3b012854959fce9ae0fa9073ba0ee25568d23146bf34aefb35, original: art/work/urban_environment_birds_v3/crow/native/hop/03.png}
+      - {file: crow/hop/04.png, size: [32, 24], sha256: 99244ef3069911fc7b9c92070ba51d997697078461ec4563dbdcfbdcbae50364, original: art/work/urban_environment_birds_v3/crow/native/hop/04.png}
+      - {file: crow/takeoff/01.png, size: [48, 36], sha256: a7cd7ac5230e5b0eef39c13a0a9869abba599ef5be9581aed6369d87007cbbfb, original: art/work/urban_environment_birds_v3/crow/native/takeoff/01.png}
+      - {file: crow/takeoff/02.png, size: [48, 36], sha256: 549647b61aa6444b917b67bc5c6c74f410a346b470f5a36fc63e4706b86cd3d8, original: art/work/urban_environment_birds_v3/crow/native/takeoff/02.png}
+      - {file: crow/takeoff/03.png, size: [48, 36], sha256: 2457217aaa95079e4f705aaff42ecff4f558faa2ae162c2f6c40e5ffbb36a61e, original: art/work/urban_environment_birds_v3/crow/native/takeoff/03.png}
+      - {file: crow/takeoff/04.png, size: [48, 36], sha256: 5aa519c61d2ce5d42fccbca56157f3418002a6b71e66ff4cd8042e0b99d9a1ff, original: art/work/urban_environment_birds_v3/crow/native/takeoff/04.png}
+      - {file: crow/flight/01.png, size: [48, 36], sha256: b44e21e2175bb8257cf4b7360e3116a62e3d6838321d0017bbb3913c65b1630e, original: art/work/urban_environment_birds_v3/crow/native/flight/01.png}
+      - {file: crow/flight/02.png, size: [48, 36], sha256: 292d45b7867222d30fe6fc4c709dc5bfd97f051265bbf22a02bee24891443273, original: art/work/urban_environment_birds_v3/crow/native/flight/02.png}
+      - {file: crow/flight/03.png, size: [48, 36], sha256: d1c2f11b4d309f5344f6ecf6bd00fe6ee90dbb0214c5351dbb53db8438470515, original: art/work/urban_environment_birds_v3/crow/native/flight/03.png}
+      - {file: crow/flight/04.png, size: [48, 36], sha256: 038e861e6f0e034694dd3aeba1caf5dcc8a6282be1ae9e901b1de49f9f91ea95, original: art/work/urban_environment_birds_v3/crow/native/flight/04.png}
+      - {file: crow/landing/01.png, size: [48, 36], sha256: 5a07c4d0a4667ea084811249808cf4a5947219e7528cf80237ed8f19de8abf84, original: art/work/urban_environment_birds_v3/crow/native/landing/01.png}
+      - {file: crow/landing/02.png, size: [48, 36], sha256: 30c4b07d3b6d1a00d80f0020c6847389e2d557a75261daeb381896297d1a6da3, original: art/work/urban_environment_birds_v3/crow/native/landing/02.png}
+      - {file: crow/landing/03.png, size: [48, 36], sha256: ff91ccecf280627bca4faffeccd42817453d0364ae0b11207d0387d05ec28134, original: art/work/urban_environment_birds_v3/crow/native/landing/03.png}
+      - {file: crow/landing/04.png, size: [48, 36], sha256: 0418fc84bad8dc65981dda5691f7be57769e835e716d0fac96b0de7368606d90, original: art/work/urban_environment_birds_v3/crow/native/landing/04.png}
+      - {file: sparrow/peck/01.png, size: [20, 18], sha256: 7798f42f3455f67d0f5b4b7e16c1bd76dd598f827cac458b41c79b2bd421ce0b, original: art/work/urban_environment_review_v2/birds/native/sparrow/peck/01.png}
+      - {file: sparrow/peck/02.png, size: [20, 18], sha256: 9f7eb45b4b35afb8f4620336130fb3a88f53a17ec49c5aa6d022206e645702ac, original: art/work/urban_environment_review_v2/birds/native/sparrow/peck/02.png}
+      - {file: sparrow/peck/03.png, size: [20, 18], sha256: dd6cc660eaab1467ca1cc4e7dd48b6b63e4115a266411399866d1cd3f44da9a1, original: art/work/urban_environment_review_v2/birds/native/sparrow/peck/03.png}
+      - {file: sparrow/peck/04.png, size: [20, 18], sha256: c7747b8379b3a13e4e9ab559ba7144fb5f14ecf18cd33bfbb75cca48c0a622e9, original: art/work/urban_environment_review_v2/birds/native/sparrow/peck/04.png}
+      - {file: sparrow/alert/01.png, size: [20, 18], sha256: 630aaa17c145c770d75aa87263f3e378c7a5ec90715ad11ccaa5755fe9a3874c, original: art/work/urban_environment_review_v2/birds/native/sparrow/alert/01.png}
+      - {file: sparrow/alert/02.png, size: [20, 18], sha256: 1bbf37a1ae5d333d2dcfaa309b67174d95e0c1d81389fbb05c4dfe9871eb0d64, original: art/work/urban_environment_review_v2/birds/native/sparrow/alert/02.png}
+      - {file: sparrow/alert/03.png, size: [20, 18], sha256: a3227b38fe3b726e30ba3c48b466f7c2b04a6d92ecbfa8bd0b3c0d2376cec83d, original: art/work/urban_environment_review_v2/birds/native/sparrow/alert/03.png}
+      - {file: sparrow/alert/04.png, size: [20, 18], sha256: 4e86a63f05b2cbed5f1835049990a36e4041db5bb994d44711ca7fabc4770e8d, original: art/work/urban_environment_review_v2/birds/native/sparrow/alert/04.png}
+      - {file: sparrow/hop/01.png, size: [20, 18], sha256: 8b643998d218526553f51465788cde48d2ee821f6c7ab54ac14252d50c9b41f7, original: art/work/urban_environment_birds_v3/sparrow/native/hop/01.png}
+      - {file: sparrow/hop/02.png, size: [20, 18], sha256: 0329de93aa45718e0a10738d6a734be60e6ceadca77ea319f1e4c4da4aabf4d4, original: art/work/urban_environment_birds_v3/sparrow/native/hop/02.png}
+      - {file: sparrow/hop/03.png, size: [20, 18], sha256: 2fa9c3064b5e992a52a71e13150966732c6bfa7184e1757894c0e2dcaa20bcde, original: art/work/urban_environment_birds_v3/sparrow/native/hop/03.png}
+      - {file: sparrow/hop/04.png, size: [20, 18], sha256: 7f295d484a9fa00908516b673e66959a7ce0badc3ace4fcc8ad1940a234f8de7, original: art/work/urban_environment_birds_v3/sparrow/native/hop/04.png}
+      - {file: sparrow/takeoff/01.png, size: [32, 26], sha256: b9710cff84ac1910f5aa9bd13433352ade23af905d5a8edfceef22cfe826ddc2, original: art/work/urban_environment_birds_v3/sparrow/native/takeoff/01.png}
+      - {file: sparrow/takeoff/02.png, size: [32, 26], sha256: b8dcfed4f8133350f74ba8b6caa4b7204bb8bcd6677f115a2fc17fc248ac992e, original: art/work/urban_environment_birds_v3/sparrow/native/takeoff/02.png}
+      - {file: sparrow/takeoff/03.png, size: [32, 26], sha256: 5e75fba43d4d29ddf1a99d9e2fc9dd9b82a8203088fe3016984cfbde0514a364, original: art/work/urban_environment_birds_v3/sparrow/native/takeoff/03.png}
+      - {file: sparrow/takeoff/04.png, size: [32, 26], sha256: 6ede013b888403f932c29b6aca52e2f4c20e900af148fef67eff28d35f03f72a, original: art/work/urban_environment_birds_v3/sparrow/native/takeoff/04.png}
+      - {file: sparrow/flight/01.png, size: [32, 26], sha256: 8959957ccec0881f9f2bfee89cb217e97879e6056fa8b2f30ec2e4fdc51192c0, original: art/work/urban_environment_birds_v3/sparrow/native/flight/01.png}
+      - {file: sparrow/flight/02.png, size: [32, 26], sha256: 6a9ea896dd00695ed6c42d195c75c5c3b66b343931df93be8755ad92ccdcc962, original: art/work/urban_environment_birds_v3/sparrow/native/flight/02.png}
+      - {file: sparrow/flight/03.png, size: [32, 26], sha256: 31b4565ce92b38fb8e5db95955c2b5525ef609f47b020faedc48621f00e79c0b, original: art/work/urban_environment_birds_v3/sparrow/native/flight/03.png}
+      - {file: sparrow/flight/04.png, size: [32, 26], sha256: 02726435b7d8781db62b1e8589439348c067735595b7ef16043b18918b263f26, original: art/work/urban_environment_birds_v3/sparrow/native/flight/04.png}
+      - {file: sparrow/landing/01.png, size: [32, 26], sha256: 4dced4d189dfe5a10e7c556c9a61598612992495195912880b50588c494114d4, original: art/work/urban_environment_birds_v3/sparrow/native/landing/01.png}
+      - {file: sparrow/landing/02.png, size: [32, 26], sha256: 1f199b7d51f3ee9a4474985ec746465d5c2e42ea1def7d4ae12840570b7ec045, original: art/work/urban_environment_birds_v3/sparrow/native/landing/02.png}
+      - {file: sparrow/landing/03.png, size: [32, 26], sha256: 148478e0e6c095fdbc0d320157d3b4a981e639b2e9042d46f9b66dbbd33b60fa, original: art/work/urban_environment_birds_v3/sparrow/native/landing/03.png}
+      - {file: sparrow/landing/04.png, size: [32, 26], sha256: 3e1c9112c3ab03f123396d9c22a6770b2a7136530618278ecc53518aec11a76a, original: art/work/urban_environment_birds_v3/sparrow/native/landing/04.png}
 
 anchors:
   - id: player_static_existing_v1

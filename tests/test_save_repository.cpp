@@ -519,7 +519,7 @@ TEST(SaveRepositoryTest, FrontierRoadBlockadeUpgradePreservesSchema69FrozenRaidA
         std::ifstream file(path, std::ios::binary);
         return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
     };
-    const auto marker = std::string{".pre-proc-map-hospital-outdoor-v1."};
+    const auto marker = std::string{".pre-gunsmith-first-batch-v1."};
     EXPECT_EQ(read(directory.path() / ("profile" + marker + testSaveChecksum(frozen) + ".json")), frozen);
     EXPECT_EQ(read(directory.path() / ("profile.backup" + marker + testSaveChecksum(backup) + ".json")), backup);
     const auto reopened = repository.load(content);
@@ -568,7 +568,7 @@ TEST(SaveRepositoryTest, LostWeaponPursuitUpgradeKeepsExactContent88BlockadeAndA
         std::ifstream file(path, std::ios::binary);
         return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
     };
-    const auto marker = std::string{".pre-proc-map-hospital-outdoor-v1."};
+    const auto marker = std::string{".pre-gunsmith-first-batch-v1."};
     EXPECT_EQ(read(directory.path() / ("profile" + marker + testSaveChecksum(frozen) + ".json")), frozen);
     EXPECT_EQ(read(directory.path() / ("profile.backup" + marker + testSaveChecksum(backup) + ".json")), backup);
     const auto reopened = repository.load(content);
@@ -701,13 +701,13 @@ TEST(SaveRepositoryTest, HospitalLandmarkInteriorsPreservePreviousSingleRoomAndR
     const auto original = serializeProfileEnvelope(old, previous.contentVersion());
     const auto restored = deserializeProfileEnvelope(original, current);
     ASSERT_TRUE(restored.profile) << restored.message;
-    EXPECT_EQ(serializeProfileEnvelope(*restored.profile, current.contentVersion()), original);
+    EXPECT_EQ(serializeProfileEnvelope(*restored.profile, previous.contentVersion()), original);
     EXPECT_FALSE(restored.profile->raidInteriorIntelligence.knows(kHospitalDepotSpaceId));
 
     raidline::test::TemporaryDirectory directory;
     directory.claim("raidline-hospital-save-", "landmarks");
     SaveRepository repository{directory.path()};
-    ASSERT_TRUE(repository.save(old, current.contentVersion()).succeeded);
+    ASSERT_TRUE(repository.save(old, previous.contentVersion()).succeeded);
     const auto readBackup = [&] {
         std::ifstream file(repository.backupPath(), std::ios::binary);
         return std::string(std::istreambuf_iterator<char>{file}, {});
@@ -770,7 +770,9 @@ TEST(SaveRepositoryTest, HospitalUpdateKeepsEveryOtherMapDeploymentIdentical)
 {
     const auto previous = contentBeforeHospitalHybridOutdoor();
     const auto hospitalUpdate = contentBeforeHospitalLandmarkInteriors();
-    const auto &current = publishedContentRegistry();
+    auto postHospital = nlohmann::json::parse(publishedContentJson());
+    postHospital["content_version"] = kHospitalHybridOutdoorContentVersion;
+    const auto current = ContentRegistry::fromJson(postHospital.dump());
     for (const auto &id : {MapDefinitionId{"map.v0.test"}, MapDefinitionId{"map.raid.industrial"},
                            kFreightCrateMapId, kFieldIntelligenceSourceMapId})
     {
@@ -860,7 +862,7 @@ TEST(SaveRepositoryTest, RiversideSchema74FrozenEnemiesAndBothOriginalSlotsSurvi
     EXPECT_EQ(profileStateFingerprint(*loaded.profile), profileStateFingerprint(profile));
     const auto archiveMatches = [&](std::string name, const std::string &original)
     {
-        const auto archive = name + ".pre-proc-map-hospital-outdoor-v1." + testSaveChecksum(original) + ".json";
+        const auto archive = name + ".pre-gunsmith-first-batch-v1." + testSaveChecksum(original) + ".json";
         std::ifstream file(directory.path() / archive, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>{file}, {}) == original;
     };
@@ -946,10 +948,13 @@ TEST(SaveRepositoryTest, RiversideScavengerRetreatRoundTripsAndLegacyRosterKeeps
 TEST(SaveRepositoryTest, FireSupportMigratesSchema73AndRetainsFrozenNightRendezvous)
 {
     const auto &content = publishedContentRegistry();
-    auto profile = makeNewAlphaProfile("before-fire-support", content);
+    auto document = contentBeforeHospitalHybridOutdoorJson();
+    document["content_version"] = kRaidNightRendezvousContentVersion;
+    const auto previous = ContentRegistry::fromJson(document.dump());
+    auto profile = makeNewAlphaProfile("before-fire-support", previous);
     profile.nightRendezvousUnlocked = true;
     profile.worldClock.elapsedWorldMinutes = 2U * kWorldMinutesPerDay + 17U * kWorldMinutesPerHour;
-    const auto departure = executeDeploy(profile, content,
+    const auto departure = executeDeploy(profile, previous,
         {"schema73-night", "schema73-settlement", 9403U, kRaidNightRendezvousMapId},
         {profile.revision, "depart"});
     ASSERT_TRUE(departure.succeeded) << departure.message;
@@ -1214,7 +1219,7 @@ TEST(SaveRepositoryTest, FractureUpgradePreservesOldHospitalSnapshotAndBothSaveS
         std::ifstream file(path, std::ios::binary);
         return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
     };
-    const auto marker = std::string{".pre-proc-map-hospital-outdoor-v1."};
+    const auto marker = std::string{".pre-gunsmith-first-batch-v1."};
     EXPECT_EQ(read(directory.path() / ("profile" + marker + testSaveChecksum(frozen) + ".json")), frozen);
     EXPECT_EQ(read(directory.path() / ("profile.backup" + marker + testSaveChecksum(backup) + ".json")), backup);
     const auto reopened = repository.load(content);
@@ -3329,7 +3334,7 @@ TEST(SaveRepositoryTest, SchemaV38LoadsPreviousHighRiskCrisisContent)
             "loot.frontier.freight_manifest_v1"};
     }
     const LootTableDefinition &legacyCrisisTable =
-        content.lootTable(crisis.advancedLootTableId);
+        oldContent.lootTable(crisis.advancedLootTableId);
     std::size_t legacyLootIndex{};
     for (RaidLootSnapshot &loot : profile.pendingRaid->loot)
     {
@@ -3354,7 +3359,8 @@ TEST(SaveRepositoryTest, SchemaV38LoadsPreviousHighRiskCrisisContent)
         asset->weaponMalfunction = WeaponMalfunctionType::None;
         asset->fireMode.reset();
     }
-    ASSERT_TRUE(validateProfileState(profile, content).valid);
+    const auto validation = validateProfileState(profile, content);
+    ASSERT_TRUE(validation.valid) << validation.message;
     const std::uint64_t fingerprint = profileStateFingerprint(profile);
 
     const SaveLoadResult loaded = deserializeProfileEnvelope(
@@ -5129,4 +5135,66 @@ TEST(SaveRepositoryTest, Schema54LoadsCrossedLegacyCoordinatesWithoutImplicitMig
     auto newLayout = *loaded.profile;
     newLayout.stashLayoutVersion = 1;
     EXPECT_FALSE(validateProfileState(newLayout, content).valid);
+}
+
+TEST(SaveRepositoryTest, FirstBatchPreservesOldWeaponTreePendingLootAndBothOriginalFiles)
+{
+    const auto &content = publishedContentRegistry();
+    auto document = nlohmann::json::parse(publishedContentJson());
+    document["content_version"] = kHospitalHybridOutdoorContentVersion;
+    for (auto &table : document.at("loot_tables"))
+    {
+        if (!table.contains("legacy_gunsmith_entries")) continue;
+        table["entries"] = table.at("legacy_gunsmith_entries");
+        table.erase("legacy_gunsmith_entries");
+    }
+    const auto historical = ContentRegistry::fromJson(document.dump());
+    auto before = makeNewAlphaProfile("gunsmith-historical", historical);
+    const ItemDefinitionId historicalRifle{"item.weapon.rifle_5_45_service"};
+    const ItemDefinitionId historicalBarrel{"item.component.precision_barrel"};
+    const auto &rifle = historical.item(historicalRifle);
+    const auto place = findFirstProfileFit(before,historical,ProfileContainerId::stash(),rifle,ItemOrientation::Degrees0);
+    ASSERT_TRUE(place);
+    const auto gun = before.assets.create(rifle,StoredAssetLocation{ProfileContainerId::stash(),*place});
+    const auto part = before.assets.create(historical.item(historicalBarrel),InstalledWeaponComponentLocation{gun});
+    ASSERT_TRUE(executeInventory(before,historical,InventoryEquipCommand{gun,EquipmentSlotKind::PrimaryWeapon},
+        {before.revision,"equip-historical"}).succeeded);
+    auto raid = before;
+    const auto deployed = executeDeploy(raid,historical,
+        {"old-gunsmith-raid","old-gunsmith-settlement",7712201U,MapDefinitionId{"map.raid.frontier_exchange"}},
+        {raid.revision,"old-deploy"});
+    ASSERT_TRUE(deployed.succeeded) << deployed.message;
+    ASSERT_TRUE(raid.pendingRaid);
+    EXPECT_FALSE(raid.pendingRaid->firstBatchItemSources);
+    EXPECT_TRUE(std::any_of(raid.pendingRaid->loot.begin(),raid.pendingRaid->loot.end(),
+        [](const auto &entry){ return entry.definitionId == kFixedRaidOpticId; }));
+    const auto frozen = serializeProfileEnvelope(raid,historical.contentVersion());
+    const auto backup = serializeProfileEnvelope(before,historical.contentVersion());
+    raidline::test::TemporaryDirectory directory;
+    directory.claim("raidline-first-batch-", "upgrade");
+    const SaveRepository repository{directory.path()};
+    { std::ofstream file(repository.primaryPath(),std::ios::binary); file << frozen; ASSERT_TRUE(file.good()); }
+    { std::ofstream file(repository.backupPath(),std::ios::binary); file << backup; ASSERT_TRUE(file.good()); }
+
+    const auto loaded = repository.load(content);
+    ASSERT_TRUE(loaded.profile && loaded.profile->pendingRaid) << loaded.message;
+    EXPECT_EQ(profileStateFingerprint(*loaded.profile),profileStateFingerprint(raid));
+    EXPECT_EQ(serializeProfileEnvelope(*loaded.profile,historical.contentVersion()),frozen);
+    for (int i=0; i<2; ++i) {
+        const auto saved = repository.save(*loaded.profile,content.contentVersion());
+        ASSERT_TRUE(saved.succeeded) << saved.message;
+        const auto after = repository.load(content);
+        ASSERT_TRUE(after.profile && after.profile->pendingRaid) << after.message;
+        EXPECT_FALSE(after.profile->pendingRaid->firstBatchItemSources);
+        EXPECT_EQ(after.profile->assets.find(gun)->definitionId,historicalRifle);
+        EXPECT_EQ(std::get<InstalledWeaponComponentLocation>(after.profile->assets.find(part)->location).weaponAssetId,gun);
+        EXPECT_EQ(profileStateFingerprint(*after.profile),profileStateFingerprint(raid));
+        EXPECT_EQ(serializeProfileEnvelope(*after.profile,historical.contentVersion()),frozen);
+    }
+    const auto bytes = [&](const std::string &name, const std::string &source) {
+        std::ifstream stream(directory.path()/(name+".pre-gunsmith-first-batch-v1."+testSaveChecksum(source)+".json"),std::ios::binary);
+        return std::string{std::istreambuf_iterator<char>(stream),std::istreambuf_iterator<char>()};
+    };
+    EXPECT_EQ(bytes("profile",frozen),frozen);
+    EXPECT_EQ(bytes("profile.backup",backup),backup);
 }

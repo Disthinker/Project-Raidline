@@ -28,20 +28,23 @@ struct Key {
     }
 };
 
-void addClock(Key &key, const WorldClockProjection &clock) {
-    key.number(clock.day);
-    key.number(clock.hour);
-    key.number(clock.minute);
-    key.number(clock.timeOfDay);
-}
-
 std::string contextKey(const ProfileState &profile, const UiDeploymentProjection &p, const UiDeploymentState &state) {
     Key key;
     key.add(p.profileId);
+    key.add(profile.regionalOperations.activeBaseNodeId.value());
+    Key equipped;
+    for (const auto &[id, asset] : profile.assets.records()) {
+        if (const auto *location = std::get_if<EquippedAssetLocation>(&asset.location)) {
+            equipped.number(location->slot);
+            equipped.number(id);
+        }
+    }
+    key.add(equipped.value);
     key.number(state.squad.size());
     for (const auto &member : state.squad) {
         key.number(member.role);
         key.number(member.weaponAssetId);
+        key.number(member.cargoAssetIds.size());
         for (auto id : member.cargoAssetIds) key.number(id);
     }
     key.number(state.specialistRescue.has_value());
@@ -52,11 +55,12 @@ std::string contextKey(const ProfileState &profile, const UiDeploymentProjection
     for (const auto &options : p.squadOptions) {
         key.number(options.residentAvailable);
         key.number(options.preparationRounds);
+        key.number(options.requiredRounds);
+        key.number(options.weapons.size());
         for (auto id : options.weapons) key.number(id);
+        key.number(options.cargo.size());
         for (auto id : options.cargo) key.number(id);
     }
-    key.number(p.revision);
-    key.number(p.worldMinute);
     key.number(p.language);
     key.add(p.selectedMapId.value());
     key.number(p.mapValid);
@@ -74,10 +78,10 @@ std::string contextKey(const ProfileState &profile, const UiDeploymentProjection
     key.number(p.travel.returnMinutes);
     key.number(p.travel.failureRegroupMinutes);
     key.number(p.travel.usesOnlineOutpost);
-    addClock(key, p.travel.departure);
-    addClock(key, p.travel.arrival);
-    addClock(key, p.travel.extractedReturn);
-    addClock(key, p.travel.failureReturn);
+    // The live clock refreshes the briefing every second. Bind gestures to
+    // the resulting conditions at arrival, so reading the clock cannot by
+    // itself invalidate a press or the second risk confirmation.
+    key.number(p.travel.arrival.timeOfDay);
     key.number(p.travel.routeIds.size());
     for (const auto &route : p.travel.routeIds) key.add(route.value());
     for (const auto &row : p.intelligence) {
@@ -180,6 +184,11 @@ std::string contextKey(const ProfileState &profile, const UiDeploymentProjection
     key.number(p.aging.activeRecordCount);
     key.number(p.aging.recordsExpiringOnNextSettlement);
     key.number(p.aging.assetInstancesExpiringOnNextSettlement);
+    if (p.expiryRisk) {
+        for (const auto &[id, record] : profile.lostRaidRecords)
+            if (record.subsequentRaidSettlementCount >= kLostRaidRecordRetainedSettlementCount)
+                key.add(id);
+    }
     key.number(p.cannotFire);
     key.number(p.expiryRisk);
     key.number(p.wish.relevance);

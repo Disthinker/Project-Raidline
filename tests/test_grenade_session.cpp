@@ -562,7 +562,7 @@ TEST(VolatileBarrelSessionTest, ARealRifleShotSpendsOneRoundAndAppliesTheBlastTo
         return AssetInstanceId{};
     };
     const ItemDefinitionId rounds{"item.ammunition.5_45x39_standard"};
-    const auto gun = findAsset(ItemDefinitionId{"item.weapon.rifle_5_45_service"});
+    const auto gun = findAsset(ItemDefinitionId{"item.weapon.m4a1"});
     const auto mag = findAsset(ItemDefinitionId{"item.magazine.5_45x39_30"});
     ASSERT_NE(gun, 0U);
     ASSERT_NE(mag, 0U);

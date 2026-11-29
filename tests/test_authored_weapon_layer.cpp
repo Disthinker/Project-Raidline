@@ -1,5 +1,11 @@
 #include "authored_weapon_layer.h"
 #include "authored_weapon_pose.h"
+#include "content_registry.h"
+#include "ui_gunsmith_art.h"
+#include "weapon_component_domain.h"
+#include "test_temp_directory.h"
+#include <SDL3_image/SDL_image.h>
+#include <cstdlib>
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -45,7 +51,7 @@ protected:
 
     void SetUp() override
     {
-        surface = SDL_CreateSurface(160, 160, SDL_PIXELFORMAT_RGBA32);
+        surface = SDL_CreateSurface(256, 192, SDL_PIXELFORMAT_RGBA32);
         ASSERT_NE(surface, nullptr);
         renderer = SDL_CreateSoftwareRenderer(surface);
         ASSERT_NE(renderer, nullptr) << SDL_GetError();
@@ -145,6 +151,52 @@ TEST_F(AuthoredWeaponLayerTest, PickupOrderFreeHandsAndMovingFeetFollowAuthoredF
     }
 }
 
+TEST_F(AuthoredWeaponLayerTest, ReplacementGunKeepsDrawOrderAndMovesOnlyTheAttachedSupportHand)
+{
+    auto* bitmap = SDL_CreateSurface(8,4,SDL_PIXELFORMAT_RGBA32);
+    ASSERT_NE(bitmap,nullptr);
+    ASSERT_TRUE(SDL_FillSurfaceRect(bitmap,nullptr,SDL_MapSurfaceRGBA(bitmap,0,0,0,0)));
+    const SDL_Rect marker{4,2,1,1};
+    ASSERT_TRUE(SDL_FillSurfaceRect(bitmap,&marker,SDL_MapSurfaceRGBA(bitmap,255,0,255,255)));
+    std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> texture{
+        SDL_CreateTextureFromSurface(renderer,bitmap),SDL_DestroyTexture};
+    SDL_DestroySurface(bitmap);
+    ASSERT_TRUE(texture);
+    AuthoredWeaponPoseInput input;
+    input.active = {17,AuthoredGunKind::Rifle};
+    input.aimDirection = {0.8F,-0.6F};
+    AuthoredWeaponPoseClock clock;
+    clock.update(input,0.0F);
+    const auto full = layer.compose(clock.frame());
+    ASSERT_EQ(full.count,6U);
+    // Keep the actual hand/gun order, isolating their pixels from the torso which
+    // intentionally occludes the support hand on this authored idle frame.
+    AuthoredWeaponComposition composed;
+    for (const auto& d : full.draws)
+        if (d.part == Layer::FarHand || d.part == Layer::Gun) composed.draws[composed.count++]=d;
+    ASSERT_EQ(composed.count,2U);
+    SDL_SetTextureBlendMode(texture.get(),SDL_BLENDMODE_BLEND);
+    AuthoredGunSprite art{texture.get(),{0,0,8,4},SDL_FPoint{2,2},SDL_FPoint{6,2}};
+    const auto snapshot = [&] {
+        SDL_SetRenderDrawColor(renderer,0,0,0,0); SDL_RenderClear(renderer);
+        layer.draw(renderer,{16,16,128,128},composed,&art);
+        SDL_RenderPresent(renderer);
+        const auto* p=static_cast<const Uint8*>(surface->pixels);
+        return std::vector<Uint8>(p,p+surface->pitch*surface->h);
+    };
+    auto far=std::find_if(composed.draws.begin(),composed.draws.end(),[](const auto& d){ return d.part==Layer::FarHand; });
+    ASSERT_NE(far,composed.draws.end());
+    far->attached = false;
+    const auto reaching = snapshot();
+    art.farGrip = SDL_FPoint{0,0};
+    EXPECT_EQ(snapshot(),reaching);
+    far->attached=true;
+    const auto held=snapshot();
+    art.farGrip=SDL_FPoint{6,2};
+    EXPECT_NE(snapshot(),held);
+    EXPECT_NE(snapshot(),render(composed));
+}
+
 TEST_F(AuthoredWeaponLayerTest, AllGunProfilesKeepBothGripsOnADiagonalAndReverseAimContinuously)
 {
     for (bool left : {false, true})
@@ -188,5 +240,237 @@ TEST_F(AuthoredWeaponLayerTest, AllGunProfilesKeepBothGripsOnADiagonalAndReverse
             EXPECT_NE(render(layer.compose(pose)), pixels);
         }
 }
+TEST_F(AuthoredWeaponLayerTest, FiveGunPilotKeepsNativePixelsAndAlignedMountsInBothDirections)
+{
+    const auto assets = std::filesystem::path(__FILE__).parent_path().parent_path() / "assets";
+    const auto nativeRoot = assets / "gunsmith/held_scale_pilot_v1";
+    UiGunsmithArt art;
+    ASSERT_TRUE(art.load(renderer, assets / "gunsmith/v1"));
+    ASSERT_TRUE(art.loadHeldScalePilot(renderer, nativeRoot));
+    const auto &content = publishedContentRegistry();
+    auto profile = makeNewAlphaProfile("held-scale-render", content);
+    const auto create = [&](std::string_view definition) {
+        const auto &item = content.item(ItemDefinitionId{std::string(definition)});
+        const auto stash = ProfileContainerId::stash();
+        const auto spot = findFirstProfileFit(profile, content, stash, item, ItemOrientation::Degrees0);
+        if (!spot) {
+            ADD_FAILURE() << "Test inventory is full";
+            return AssetInstanceId{};
+        }
+        return profile.assets.create(item, StoredAssetLocation{stash, *spot});
+    };
+    struct GunCase {
+        const char *name;
+        AuthoredGunKind kind;
+        const char *firstPart;
+        const char *secondPart;
+    };
+    constexpr std::array cases{
+        GunCase{"g17", AuthoredGunKind::Pistol, "g_mag25", "panoramic_red_dot"},
+        GunCase{"mp5", AuthoredGunKind::Compact, "mp5_drum50", ""},
+        GunCase{"akm", AuthoredGunKind::Rifle, "ak_mag40", "panoramic_red_dot"},
+        GunCase{"awm", AuthoredGunKind::Rifle, "lr01_scope", "panoramic_red_dot"},
+        GunCase{"pkm", AuthoredGunKind::Rifle, "pkm_belt_box", ""}
+    };
+    const auto writeFrame = [&](const std::string &name) {
+        if (const char *directory = std::getenv("RAIDLINE_HELD_SCALE_QA_DIR")) {
+            const auto root = std::filesystem::path(directory);
+            std::filesystem::create_directories(root);
+            ASSERT_TRUE(SDL_SaveBMP(surface, (root / (name + ".bmp")).string().c_str()));
+        }
+    };
+    for (const auto &test : cases) {
+        const auto definition = ItemDefinitionId{std::string("item.weapon.") + test.name};
+        const auto weapon = create(definition.value());
+        ASSERT_NE(weapon, 0U);
+        std::array<AssetInstanceId,2> parts{};
+        parts[0] = create(std::string("item.component.") + test.firstPart);
+        if (*test.secondPart) parts[1] = create(std::string("item.component.") + test.secondPart);
+        const auto change = [&](AssetInstanceId part, bool remove=false) {
+            const auto &item = content.item(profile.assets.find(part)->definitionId);
+            const auto slot = weaponComponentSlotFor(item, definition);
+            ASSERT_TRUE(slot);
+            const auto receipt = executeWeaponComponentChange(profile, content, {weapon, *slot, remove ? 0 : part},
+                {profile.revision, "held-fixture-" + std::to_string(profile.revision)});
+            ASSERT_TRUE(receipt.succeeded) << receipt.message;
+        };
+        for (bool left : {false, true}) {
+            const std::string direction = left ? "left" : "right";
+            SCOPED_TRACE(std::string(test.name) + "-" + direction);
+            const auto *gun = art.sprite(renderer, profile, content, weapon, left, true);
+            ASSERT_TRUE(gun && gun->nativeWorldPixels);
+            const auto *inventory = art.sprite(renderer, profile, content, weapon, left);
+            ASSERT_TRUE(inventory && !inventory->nativeWorldPixels);
+            const auto near = gun->anchors.at("grip_near");
+            if (definition.value() == "item.weapon.awm" || definition.value() == "item.weapon.pkm") {
+                const auto far = gun->anchors.at("grip_far");
+                const float forward = (far.x - near.x) * (left ? -1.0F : 1.0F);
+                EXPECT_GT(forward, 20);
+                EXPECT_LT(forward, 35);
+            }
+            const auto source = nativeRoot / test.name / (direction + ".png");
+            std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> expected{
+                IMG_Load(source.string().c_str()), SDL_DestroySurface};
+            ASSERT_TRUE(expected);
+            EXPECT_EQ(gun->content.w, expected->w - 12);
+            EXPECT_EQ(gun->content.h, expected->h - 12);
+
+            // Render through the same gun-layer path at a 90-unit avatar.
+            // Check the whole bare silhouette against its frozen directional PNG.
+            AuthoredWeaponComposition isolated;
+            isolated.draws[0] = {Layer::Gun, {0,0,8,4}, {32,32}};
+            isolated.count = 1;
+            const AuthoredGunSprite reference{gun->texture.get(), gun->content, near, {}, true};
+            SDL_SetRenderDrawColor(renderer, 0,0,0,0);
+            ASSERT_TRUE(SDL_RenderClear(renderer));
+            constexpr SDL_FRect bounds{78,37,90,90};
+            layer.draw(renderer, bounds, isolated, &reference);
+            ASSERT_TRUE(SDL_RenderPresent(renderer));
+            const int x = static_cast<int>(std::floor(bounds.x + bounds.w/2 - near.x));
+            const int y = static_cast<int>(std::floor(bounds.y + bounds.h/2 - near.y));
+            int area = 0;
+            for(int yy=0; yy<surface->h; ++yy) for(int xx=0; xx<surface->w; ++xx) {
+                Uint8 r{},g{},b{},a{};
+                ASSERT_TRUE(SDL_ReadSurfacePixel(surface,xx,yy,&r,&g,&b,&a));
+                area += a != 0;
+            }
+            int opaque = 0;
+            unsigned differences = 0;
+            for(int yy=0; yy<expected->h-12; ++yy) for(int xx=0; xx<expected->w-12; ++xx) {
+                Uint8 er{},eg{},eb{},ea{}, ar{},ag{},ab{},aa{};
+                ASSERT_TRUE(SDL_ReadSurfacePixel(expected.get(),xx+6,yy+6,&er,&eg,&eb,&ea));
+                ASSERT_TRUE(SDL_ReadSurfacePixel(surface,x+xx,y+yy,&ar,&ag,&ab,&aa));
+                opaque += ea != 0;
+                differences += aa != ea || (ea && (ar!=er || ag!=eg || ab!=eb));
+            }
+            EXPECT_EQ(area, opaque);
+            EXPECT_EQ(differences, 0U);
+
+            const auto anchors = gun->anchors;
+            const auto before = profileStateFingerprint(profile);
+            const auto renderPose = [&](const char *state, PlayerMotionClip motion, bool aim,
+                                        const UiGunsmithArt::Sprite &sprite) {
+                AuthoredWeaponPoseInput input;
+                input.motion = {motion, static_cast<std::uint8_t>(motion == PlayerMotionClip::Walk ? 3 : 0), left};
+                input.active = {weapon, test.kind};
+                input.aimRequested = aim;
+                input.adsProgress = aim ? 1.0F : 0.0F;
+                input.aimDirection = {left ? -1.0F : 1.0F, aim ? -.25F : 0.0F};
+                AuthoredWeaponPoseClock clock;
+                clock.update(input,0);
+                const auto pose = layer.compose(clock.frame());
+                ASSERT_EQ(pose.count, 6U);
+                const auto grip = [&](const char *handle) -> std::optional<SDL_FPoint> {
+                    const auto it = sprite.anchors.find(handle);
+                    return it == sprite.anchors.end() ? std::nullopt : std::optional{it->second};
+                };
+                const AuthoredGunSprite held{sprite.texture.get(), sprite.content, grip("grip_near"), grip("grip_far"), true};
+                EXPECT_EQ(held.farGrip.has_value(), test.kind != AuthoredGunKind::Pistol);
+                SDL_SetRenderDrawColor(renderer, 30,36,38,255);
+                ASSERT_TRUE(SDL_RenderClear(renderer));
+                layer.draw(renderer, bounds, pose, &held);
+                ASSERT_TRUE(SDL_RenderPresent(renderer));
+                writeFrame(std::string(test.name)+"-"+direction+"-"+state);
+            };
+            renderPose("bare", PlayerMotionClip::Idle, false, *gun);
+            EXPECT_EQ(profileStateFingerprint(profile), before);
+            change(parts[0]);
+            const auto *first = art.sprite(renderer,profile,content,weapon,left,true);
+            ASSERT_TRUE(first);
+            renderPose("part", PlayerMotionClip::Idle, false, *first);
+            if (parts[1]) change(parts[1]);
+            const auto *fitted = art.sprite(renderer,profile,content,weapon,left,true);
+            ASSERT_TRUE(fitted && fitted->nativeWorldPixels);
+            for (const auto &[key, point] : anchors) {
+                const auto current = fitted->anchors.at(key);
+                const auto mountedNear = fitted->anchors.at("grip_near");
+                EXPECT_NEAR(current.x - mountedNear.x, point.x - near.x, .001);
+                EXPECT_NEAR(current.y - mountedNear.y, point.y - near.y, .001);
+            }
+            renderPose("walk", PlayerMotionClip::Walk, false, *fitted);
+            renderPose("ads", PlayerMotionClip::Idle, true, *fitted);
+            const auto *normal = art.sprite(renderer,profile,content,weapon,left);
+            ASSERT_TRUE(normal && !normal->nativeWorldPixels);
+            for (const auto part : parts)
+                if (part && std::holds_alternative<InstalledWeaponComponentLocation>(profile.assets.find(part)->location))
+                    change(part,true);
+            const auto *restored = art.sprite(renderer,profile,content,weapon,left,true);
+            ASSERT_TRUE(restored);
+            sameRect(restored->content, reference.source);
+        }
+    }
+    const auto nonPilot = create("item.weapon.m14");
+    const auto *legacy = art.sprite(renderer,profile,content,nonPilot,false,true);
+    ASSERT_TRUE(legacy);
+    EXPECT_EQ(legacy, art.sprite(renderer,profile,content,nonPilot,false));
+}
+
+TEST_F(AuthoredWeaponLayerTest, EnlargedGunKeepsMountedPartAtNativeSizeAndPivot)
+{
+    raidline::test::TemporaryDirectory tmp;
+    ASSERT_NO_THROW(tmp.claim("raidline-held-scale-", "calibration-test"));
+    const auto root = tmp.path();
+    const auto bitmap = [&](const char *name, int width, int height, bool isPart) {
+        std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> image{
+            SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+        ASSERT_TRUE(image);
+        ASSERT_TRUE(SDL_FillSurfaceRect(image.get(), nullptr, SDL_MapSurfaceRGBA(image.get(), 0, 0, 0, 0)));
+        const SDL_Rect block = isPart ? SDL_Rect{3, 1, 6, 4} : SDL_Rect{0, 0, width, height};
+        const auto color = isPart ? SDL_MapSurfaceRGBA(image.get(), 252, 6, 113, 255)
+                                  : SDL_MapSurfaceRGBA(image.get(), 39, 57, 84, 255);
+        ASSERT_TRUE(SDL_FillSurfaceRect(image.get(), &block, color));
+        ASSERT_TRUE(SDL_SaveBMP(image.get(), (root / name).string().c_str()));
+    };
+    bitmap("body.bmp",21,14,false);
+    bitmap("part.bmp",12,8,true);
+    {
+        std::ofstream catalog(root / "catalog.json");
+        catalog << R"({"parts":{"item.component.g_mag25":{"image":"part.bmp","pivot":[5,3],"layer":3}},
+          "guns":{"item.weapon.g17":{"body":"body.bmp","canvas":[21,14],
+            "anchors":{"magazine":[8,9],"grip_near":[5,9]}}}})";
+    }
+    UiGunsmithArt art;
+    ASSERT_TRUE(art.load(renderer, root));
+    const auto pilotRoot = std::filesystem::path(__FILE__).parent_path().parent_path() / "assets/gunsmith/held_scale_pilot_v1";
+    ASSERT_TRUE(art.loadHeldScalePilot(renderer, pilotRoot));
+    const auto &content = publishedContentRegistry();
+    auto profile = makeNewAlphaProfile("native-pivot-proof", content);
+    AssetInstanceId weapon{};
+    for (const auto &[id, asset] : profile.assets.records())
+        if (asset.definitionId == ItemDefinitionId{"item.weapon.g17"}) weapon = id;
+    ASSERT_NE(weapon, 0U);
+    const auto &part = content.item(ItemDefinitionId{"item.component.g_mag25"});
+    const auto stash = ProfileContainerId::stash();
+    const auto fit = findFirstProfileFit(profile, content, stash, part, ItemOrientation::Degrees0);
+    ASSERT_TRUE(fit);
+    const auto id = profile.assets.create(part, StoredAssetLocation{stash,*fit});
+    ASSERT_TRUE(executeWeaponComponentChange(profile, content, {weapon, WeaponComponentSlot::Magazine, id},
+        {profile.revision, "native-pivot-proof-install"}).succeeded);
+    for (bool left : {false, true}) {
+        const auto *sprite = art.sprite(renderer, profile, content, weapon, left, true);
+        ASSERT_TRUE(sprite && sprite->nativeWorldPixels);
+        const auto mount = sprite->anchors.at("magazine");
+        const SDL_FRect destination{10,10,sprite->content.w,sprite->content.h};
+        SDL_SetRenderDrawColor(renderer, 0,0,0,0);
+        ASSERT_TRUE(SDL_RenderClear(renderer));
+        ASSERT_TRUE(SDL_RenderTexture(renderer, sprite->texture.get(), &sprite->content, &destination));
+        ASSERT_TRUE(SDL_RenderPresent(renderer));
+        int minX = surface->w, maxX = -1, minY = surface->h, maxY = -1;
+        for (int y = 0; y < 70; ++y) for (int x = 0; x < 80; ++x) {
+            Uint8 r{},g{},b{},a{};
+            ASSERT_TRUE(SDL_ReadSurfacePixel(surface, x,y,&r,&g,&b,&a));
+            if (r != 252 || g != 6 || b != 113 || a != 255) continue;
+            minX = std::min(minX, x); maxX = std::max(maxX, x);
+            minY = std::min(minY, y); maxY = std::max(maxY, y);
+        }
+        EXPECT_EQ(maxX-minX+1, 6);
+        EXPECT_EQ(maxY-minY+1, 4);
+        const float pivotX = static_cast<float>(minX-10) + (left ? 4.0F : 2.0F);
+        const float pivotY = static_cast<float>(minY-10) + 2.0F;
+        EXPECT_NEAR(pivotX, mount.x, .51);
+        EXPECT_NEAR(pivotY, mount.y, .51);
+    }
+}
+
 }
 

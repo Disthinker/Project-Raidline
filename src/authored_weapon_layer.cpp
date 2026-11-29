@@ -166,7 +166,7 @@ Overlay blendOverlay(const Overlay &a, const Overlay &b, float t)
 
 AuthoredSpriteDraw sprite(Layer kind, const Placement &p)
 {
-    return {kind, p.part->rect, p.at, p.part->pivot, p.angle};
+    return {kind, p.part->rect, p.at, p.part->pivot, p.angle, p.attached};
 }
 }
 
@@ -321,13 +321,44 @@ AuthoredWeaponComposition AuthoredWeaponLayer::compose(const AuthoredWeaponPoseF
 }
 
 void AuthoredWeaponLayer::draw(SDL_Renderer *renderer, const SDL_FRect &bounds,
-                               const AuthoredWeaponComposition &composition) const
+                               const AuthoredWeaponComposition &composition,
+                               const AuthoredGunSprite *replacement) const
 {
     if (!data_) return;
     const float sx = bounds.w / 64.0F, sy = bounds.h / 64.0F;
+    const bool replace = replacement && replacement->texture && replacement->source.w > 0 && replacement->source.h > 0;
+    float artScale = 1.0F;
+    SDL_FPoint artPivot{};
+    std::optional<SDL_FPoint> attachedFarPosition;
+    if (replace) {
+        const auto gun = std::find_if(composition.draws.begin(), composition.draws.begin() + composition.count,
+            [](const auto& d) { return d.part == Layer::Gun; });
+        if (gun != composition.draws.begin() + composition.count) {
+            const auto src = replacement->source;
+            // The held pilot is authored at 1 texel per world unit with a
+            // 90-unit avatar. Use the same basis in live and scope passes.
+            artScale = replacement->nativeWorldPixels ? 64.0F/90.0F
+                : std::min(gun->source.w / src.w, gun->source.h / src.h);
+            artPivot = replacement->nearGrip ? subtract(*replacement->nearGrip, {src.x,src.y}) :
+                SDL_FPoint{gun->pivot.x * src.w / gun->source.w, gun->pivot.y * src.h / gun->source.h};
+            if (replacement->farGrip) {
+                const auto far = subtract(subtract(*replacement->farGrip,{src.x,src.y}),artPivot);
+                attachedFarPosition = add(gun->position,rotate({far.x*artScale,far.y*artScale},static_cast<float>(gun->angle)));
+            }
+        }
+    }
     for (std::size_t i = 0; i < composition.count; ++i)
     {
-        const auto &d = composition.draws[i];
+        auto d = composition.draws[i];
+        if (replace && d.part == Layer::Gun) {
+            const auto src = replacement->source;
+            const SDL_FPoint pivot{artPivot.x * artScale * sx, artPivot.y * artScale * sy};
+            const SDL_FRect target{bounds.x + d.position.x*sx - pivot.x, bounds.y + d.position.y*sy - pivot.y,
+                                   src.w*artScale*sx, src.h*artScale*sy};
+            SDL_RenderTextureRotated(renderer,replacement->texture,&src,&target,d.angle,&pivot,SDL_FLIP_NONE);
+            continue;
+        }
+        if (d.part == Layer::FarHand && d.attached && attachedFarPosition) d.position = *attachedFarPosition;
         const bool fromParts = d.part == Layer::Gun || d.part == Layer::NearHand || d.part == Layer::FarHand;
         auto *sheet = (fromParts ? data_->parts : data_->body).get();
         const SDL_FRect dst{bounds.x + (d.position.x - d.pivot.x) * sx, bounds.y + (d.position.y - d.pivot.y) * sy,

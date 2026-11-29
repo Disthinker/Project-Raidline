@@ -1,3 +1,4 @@
+#include "historical_gunsmith_fixture.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -59,6 +60,10 @@ ContentRegistry legacyContent70()
         { return item.at("id").template get<std::string>() == std::string{suppressor.value()}; }), items.end());
     for (auto &table : root["loot_tables"])
     {
+        if (table.contains("legacy_gunsmith_entries")) {
+            table["entries"] = table.at("legacy_gunsmith_entries");
+            table.erase("legacy_gunsmith_entries");
+        }
         auto &entries = table["entries"];
         entries.erase(std::remove_if(entries.begin(), entries.end(), [](const auto &entry)
             { return entry.at("item").template get<std::string>() == std::string{suppressor.value()}; }), entries.end());
@@ -113,10 +118,9 @@ std::vector<std::filesystem::path> archives(const std::filesystem::path &directo
 ProfileState installedProfile()
 {
     const auto &content = publishedContentRegistry();
-    auto profile = makeNewPublishedProfile("suppressor-save", content);
-    profile.currency = 1000;
-    EXPECT_TRUE(executeEconomy(profile, content, PurchaseCommand{suppressor, 1},
-        {profile.revision, "purchase-suppressor"}).succeeded);
+    auto profile = makeNewAlphaProfile("suppressor-save", content);
+    EXPECT_NE(raidline::test::addHistoricalGunsmithAsset(profile, content, rifle), 0U);
+    EXPECT_NE(raidline::test::addHistoricalGunsmithAsset(profile, content, suppressor), 0U);
     EXPECT_TRUE(executeWeaponComponentChange(profile, content,
         {find(profile, rifle), WeaponComponentSlot::Muzzle, find(profile, suppressor)},
         {profile.revision, "install-suppressor"}).succeeded);
@@ -128,7 +132,8 @@ TEST(WeaponSuppressorSaveTest, Content70FrozenRaidAndInventoryUpgradeWithoutGran
 {
     const auto oldContent = legacyContent70();
     const auto &content = publishedContentRegistry();
-    auto profile = makeNewPublishedProfile("suppressor-old-frozen", oldContent);
+    auto profile = makeNewAlphaProfile("suppressor-old-frozen", oldContent);
+    ASSERT_NE(raidline::test::addHistoricalGunsmithAsset(profile, oldContent, rifle), 0U);
     ASSERT_EQ(find(profile, suppressor), 0U);
     ASSERT_TRUE(executeDeploy(profile, oldContent,
         DeployCommand{"old-suppressor-raid", "old-suppressor-result", 8512U,
@@ -150,7 +155,7 @@ TEST(WeaponSuppressorSaveTest, Content70UpgradeKeepsBothSourcesImmutableAcrossRo
     const auto &content = publishedContentRegistry();
     TemporaryDirectory temporary;
     SaveRepository repository{temporary.path()};
-    auto profile = makeNewAlphaProfile("suppressor-upgrade", content);
+    auto profile = makeNewAlphaProfile("suppressor-upgrade", legacyContent70());
     const auto primary = serializeProfileEnvelope(profile, "base-field-medical-supplies-content-70");
     ++profile.revision;
     const auto backup = serializeProfileEnvelope(profile, "base-field-medical-supplies-content-70");
@@ -184,7 +189,7 @@ TEST(WeaponSuppressorSaveTest, Content70PendingMirrorPreservesOldSourcesAndExact
     const auto &content = publishedContentRegistry();
     TemporaryDirectory temporary;
     SaveRepository repository{temporary.path()};
-    auto profile = makeNewPublishedProfile("suppressor-old-pending", oldContent);
+    auto profile = makeNewAlphaProfile("suppressor-old-pending", oldContent);
     ASSERT_TRUE(executeDeploy(profile, oldContent,
         DeployCommand{"suppressor-upgrade-raid", "suppressor-upgrade-result", 8513U,
             MapDefinitionId{"map.raid.frontier_exchange"}},
@@ -211,7 +216,7 @@ TEST(WeaponSuppressorSaveTest, Content70BackupRecoveryPreservesCorruptPrimaryByt
     const auto &content = publishedContentRegistry();
     TemporaryDirectory temporary;
     SaveRepository repository{temporary.path()};
-    const auto profile = makeNewAlphaProfile("suppressor-recovery", content);
+    const auto profile = makeNewAlphaProfile("suppressor-recovery", legacyContent70());
     const auto backup = serializeProfileEnvelope(profile, "base-field-medical-supplies-content-70");
     const std::string primary{"{broken source\r\n"};
     writeBytes(repository.primaryPath(), primary);
@@ -233,7 +238,7 @@ TEST(WeaponSuppressorSaveTest, ConflictingUpgradeArchiveRejectsWithoutReplacingE
         SCOPED_TRACE(blockBackup);
         TemporaryDirectory temporary;
         SaveRepository repository{temporary.path()};
-        auto profile = makeNewAlphaProfile("suppressor-conflict", content);
+        auto profile = makeNewAlphaProfile("suppressor-conflict", legacyContent70());
         const auto primary = serializeProfileEnvelope(profile, "base-field-medical-supplies-content-70");
         ++profile.revision;
         const auto backup = serializeProfileEnvelope(profile, "base-field-medical-supplies-content-70");
@@ -255,7 +260,7 @@ TEST(WeaponSuppressorSaveTest, ArchiveCreationFailureLeavesSourcesUntouched)
     const auto &content = publishedContentRegistry();
     TemporaryDirectory temporary;
     SaveRepository repository{temporary.path()};
-    const auto profile = makeNewAlphaProfile("suppressor-unwriteable", content);
+    const auto profile = makeNewAlphaProfile("suppressor-unwriteable", legacyContent70());
     const auto old = serializeProfileEnvelope(profile, "base-field-medical-supplies-content-70");
     writeBytes(repository.primaryPath(), old);
     writeBytes(repository.backupPath(), old);

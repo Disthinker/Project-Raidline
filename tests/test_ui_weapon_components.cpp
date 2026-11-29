@@ -13,6 +13,7 @@ struct UiWeaponComponentsTestAccess {
     static auto &flow(App &a) { return a.gameFlow_; }
     static auto &session(App &a) { return a.gameSession_; }
     static auto &rows(App &a) { a.refreshWeaponComponents(); return a.componentRows_; }
+    static auto &art(App &a) { return a.gunsmithArt_; }
     static auto &text(App &a) { return a.uiTextRenderer_; }
     static auto &message(App &a) { return a.uiMessage_; }
     static auto &press(App &a) { return a.componentPress_; }
@@ -20,6 +21,10 @@ struct UiWeaponComponentsTestAccess {
     static auto weapon(App &a) { return a.componentWeapon_; }
     static auto choice(App &a) { return a.componentChoice_; }
     static bool action(App &a) { return a.componentActionSelected_; }
+    static auto &hoverPlan(App &a) { return a.componentHoverPlan_; }
+    static bool pickerOpen(App &a) { return a.componentPickerOpen_; }
+    static bool weaponSelectorOpen(App &a) { return a.componentWeaponSelectorOpen_; }
+    static auto activeSlot(App &a) { return a.componentSlot_; }
     static auto &preview(App &a) { return a.componentPreview_; }
     static auto weaponPage(App &a) { return a.componentWeaponPage_; }
     static auto choicePage(App &a) { return a.componentChoicePage_; }
@@ -39,15 +44,42 @@ struct UiWeaponComponentsTestAccess {
     }
     static void frame(App &a) { a.processEvents(); a.update(0); a.syncRaidPointerCapture(); a.pendingRelativeAimMotion_={}; a.input_.endFrame(); settle(a); }
     static void draw(App &a) { a.renderWeaponComponents(); }
+    static void drawInventory(App &a) { a.renderProfileInventory(true,false); }
+    static void checkStartupTextures(SDL_Renderer* renderer) {
+        auto client = std::make_unique<App>();
+        client->renderer_ = renderer;
+        ASSERT_TRUE(client->loadTextures()) << SDL_GetError();
+        ASSERT_TRUE(client->gunsmithArt_.ready());
+        std::size_t guns{},parts{};
+        for (const auto& item : publishedContentRegistry().items()) {
+            if (!item.inventoryTexturePath.starts_with("gunsmith/v1/")) continue;
+            const auto* inventory = client->inventoryIconFor(item.definitionId);
+            ASSERT_TRUE(inventory && inventory->valid()) << item.definitionId.value();
+            const auto legacy = legacyItemId(item.definitionId);
+            const auto dynamic = client->catalogWorldIcons_.find(item.definitionId);
+            const Texture* world = legacy ? &client->worldItemTextures_[static_cast<std::size_t>(*legacy)] :
+                dynamic != client->catalogWorldIcons_.end() ? &dynamic->second : nullptr;
+            ASSERT_TRUE(world && world->valid()) << item.definitionId.value();
+            EXPECT_NE(inventory->get(),world->get()) << item.definitionId.value();
+            guns += item.weaponUse.has_value(); parts += item.weaponComponent.has_value();
+        }
+        EXPECT_EQ(guns,8U); EXPECT_EQ(parts,15U);
+    }
     static void attach(App &a, SDL_Renderer *r, float scale) {
         a.renderer_ = r; ASSERT_TRUE(a.uiTextRenderer_.initialize(r)); a.uiTextRenderer_.setRasterScale(scale);
         const auto root = std::filesystem::path{__FILE__}.parent_path().parent_path() / "assets";
+        ASSERT_TRUE(a.gunsmithArt_.load(r, root / "gunsmith/v1"));
+        for (const auto& d : publishedContentRegistry().items()) {
+            if (!d.inventoryTexturePath.starts_with("gunsmith/v1/")) continue;
+            a.catalogWeaponIcons_.emplace(d.definitionId, loadInventoryTexture(r,root / d.inventoryTexturePath));
+        }
         for (std::size_t i = 0; i < itemCount(); ++i) {
             const auto &d = publishedContentRegistry().item(legacyItemDefinitionId(static_cast<ItemId>(i)));
             a.inventoryItemTextures_[i] = loadInventoryTexture(r, root / d.inventoryTexturePath);
         }
     }
     static void detach(App &a) {
+        a.gunsmithArt_ = {}; a.catalogWeaponIcons_.clear();
         for (auto &t : a.inventoryItemTextures_) t.reset(); a.uiTextRenderer_.shutdown(); a.renderer_ = nullptr;
     }
 };
@@ -83,12 +115,19 @@ protected:
         ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS));
         window=SDL_CreateWindow("headless UI capture regression",1280,720,SDL_WINDOW_HIDDEN);
         ASSERT_NE(window,nullptr);
-        ASSERT_NO_THROW(saveDirectory.claim("raidline-component-ui-",
-            testing::UnitTest::GetInstance()->current_test_info()->name()));
+        ASSERT_NO_THROW(saveDirectory.claim("raidline-gunsmith-","panel"));
         path = saveDirectory.path();
-        auto p = makeNewPublishedProfile("component-ui", content);
+        auto p = makeNewAlphaProfile("component-ui", content);
+        // Simulates a migrated player's previously owned parts after the new catalog replaced grants.
+        for (const auto& id : {rifle,barrel,rail,grip}) {
+            const auto& d = content.item(id);
+            const auto cell = findFirstProfileFit(p,content,ProfileContainerId::stash(),d,ItemOrientation::Degrees0);
+            ASSERT_TRUE(cell);
+            static_cast<void>(p.assets.create(d,StoredAssetLocation{ProfileContainerId::stash(),*cell}));
+        }
         p.tutorial = TutorialProgress::Complete; p.homeFounding.hintsDismissed = true;
-        ASSERT_TRUE(SaveRepository(path).save(p, content.contentVersion()).succeeded);
+        const auto saved = SaveRepository(path).save(p, content.contentVersion());
+        ASSERT_TRUE(saved.succeeded) << saved.message;
         app = std::make_unique<App>();A::bindWindow(*app,window); A::flow(*app).configurePersistence(path); ASSERT_TRUE(A::flow(*app).continueGame());
         A::frame(*app); ASSERT_TRUE(A::flow(*app).openBaseFacilityForManagement(BaseFacilityKind::Supply));A::frame(*app);
         attach(1280, 720); A::open(*app, find(rifle));
@@ -106,8 +145,14 @@ protected:
     }
     void click(SDL_FRect r) { const auto p = center(r); pointer(p, true); pointer(p, false); A::frame(*app); }
     void control(Control c) { click(uiComponentControl(c)); }
-    void slot(WeaponComponentSlot s) { click(uiComponentSlot(static_cast<std::size_t>(s))); }
+    void slot(WeaponComponentSlot s) { click(uiComponentSlot(static_cast<std::size_t>(s), A::rows(*app))); }
+    void selectInstalled() {
+        const auto mounted = A::rows(*app).installed[static_cast<std::size_t>(A::activeSlot(*app))];
+        ASSERT_NE(mounted, 0U);
+        select(mounted);
+    }
     void select(AssetInstanceId id) {
+        if (!A::pickerOpen(*app)) slot(A::activeSlot(*app));
         auto rows = A::rows(*app).choices;
         auto it = std::find_if(rows.begin(), rows.end(), [id](const auto &r) { return r.id == id; });
         ASSERT_NE(it, rows.end()); const auto index = static_cast<std::size_t>(it - rows.begin());
@@ -141,7 +186,10 @@ protected:
         e.wheel.mouse_x = p.x; e.wheel.mouse_y = p.y; ASSERT_TRUE(SDL_PushEvent(&e)); A::frame(*app);
     }
     void draw(const std::string &name) {
-        SDL_SetRenderDrawColor(renderer, 13, 20, 24, 255); SDL_RenderClear(renderer); A::draw(*app); ASSERT_TRUE(SDL_RenderPresent(renderer));
+        SDL_SetRenderDrawColor(renderer, 13, 20, 24, 255); SDL_RenderClear(renderer);
+        if (name.starts_with("first-batch-")) A::drawInventory(*app);
+        else A::draw(*app);
+        ASSERT_TRUE(SDL_RenderPresent(renderer));
         if (const char *dir = std::getenv("RAIDLINE_COMPONENT_QA_DIR")) {
             std::filesystem::create_directories(dir); ASSERT_TRUE(SDL_SaveBMP(surface, (std::filesystem::path(dir) / (name + ".bmp")).string().c_str()));
         }
@@ -171,7 +219,7 @@ TEST_F(UiWeaponComponentsTest, ExplicitChoicePreviewAndSingleConfirmationPersist
 }
 TEST_F(UiWeaponComponentsTest, SlotAndWeaponSwitchClearPendingOperationButKeepAssets) {
     install(barrel); A::open(*app, find(rifle)); const auto before = profileStateFingerprint(profile());
-    select(0); ASSERT_TRUE(A::preview(*app)->canCommit); slot(WeaponComponentSlot::Grip);
+    selectInstalled(); ASSERT_TRUE(A::preview(*app)->canCommit); slot(WeaponComponentSlot::Grip);
     EXPECT_FALSE(A::action(*app)); control(Control::Confirm); EXPECT_EQ(profileStateFingerprint(profile()), before);
     slot(WeaponComponentSlot::Barrel); control(Control::Confirm); EXPECT_EQ(profileStateFingerprint(profile()), before);
 }
@@ -182,7 +230,7 @@ TEST_F(UiWeaponComponentsTest, MissingInterfaceIsExplainedAndCannotCommit) {
 }
 TEST_F(UiWeaponComponentsTest, RestoreListsEveryCascadingPartAndReturnsAllWithOriginalIdentity) {
     install(rail); install(grip);
-    A::open(*app, find(rifle)); slot(WeaponComponentSlot::Handguard); select(0);
+    A::open(*app, find(rifle)); slot(WeaponComponentSlot::Handguard); selectInstalled();
     ASSERT_TRUE(A::preview(*app)->canCommit); ASSERT_EQ(A::preview(*app)->returned.size(), 2);
     const auto returned = A::preview(*app)->returned;
     draw("cascade"); control(Control::Confirm);
@@ -190,7 +238,7 @@ TEST_F(UiWeaponComponentsTest, RestoreListsEveryCascadingPartAndReturnsAllWithOr
     EXPECT_FALSE(A::action(*app));
 }
 TEST_F(UiWeaponComponentsTest, FullWarehouseRejectsEntireRemovalWithoutChangingAnyParticipant) {
-    install(rail); install(grip); fullStash(); A::open(*app, find(rifle)); slot(WeaponComponentSlot::Handguard); select(0);
+    install(rail); install(grip); fullStash(); A::open(*app, find(rifle)); slot(WeaponComponentSlot::Handguard); selectInstalled();
     ASSERT_TRUE(A::preview(*app)); EXPECT_FALSE(A::preview(*app)->canCommit);
     const auto before = profileStateFingerprint(profile()); control(Control::Confirm); draw("full"); EXPECT_EQ(profileStateFingerprint(profile()), before);
 }
@@ -229,7 +277,7 @@ TEST_F(UiWeaponComponentsTest, MissingWeaponNeverFallsBackToFirstSameModel) {
     control(Control::Confirm); EXPECT_EQ(profileStateFingerprint(profile()), before);
 }
 TEST_F(UiWeaponComponentsTest, PreviewChangedWithoutRevisionMustBeChosenAgain) {
-    install(barrel); A::open(*app, find(rifle)); select(0); ASSERT_TRUE(A::preview(*app)->canCommit);
+    install(barrel); A::open(*app, find(rifle)); selectInstalled(); ASSERT_TRUE(A::preview(*app)->canCommit);
     fullStash(false); const auto before = profileStateFingerprint(profile()); control(Control::Confirm);
     EXPECT_FALSE(A::action(*app)); EXPECT_EQ(profileStateFingerprint(profile()), before);
     EXPECT_EQ(A::message(*app), "COMPONENT STATE CHANGED - SELECT AGAIN");
@@ -245,14 +293,22 @@ TEST_F(UiWeaponComponentsTest, EveryWeaponAndComponentInstanceAcrossIndependentP
     A::open(*app, find(rifle)); const auto before = profileStateFingerprint(profile());
     const auto weapons = A::rows(*app).weapons;
     for (std::size_t i = 0; i < weapons.size(); ++i) {
-        for(std::size_t moves=0;A::weaponPage(*app)<i/6 && moves<=weapons.size()/6+1;++moves)control(Control::WeaponNext);
+        ASSERT_FALSE(A::weaponSelectorOpen(*app));
+        control(Control::WeaponSelector);
+        ASSERT_TRUE(A::weaponSelectorOpen(*app));
+        for(std::size_t moves=0; A::weaponPage(*app)!=i/6 && moves<=weapons.size()/6+1; ++moves)
+            control(A::weaponPage(*app)<i/6 ? Control::WeaponNext : Control::WeaponPrevious);
         ASSERT_EQ(A::weaponPage(*app),i/6);
         click(uiComponentWeaponRow(i % 6)); EXPECT_EQ(A::weapon(*app), weapons[i].id); EXPECT_FALSE(A::action(*app));
     }
+    // Several guns share only some mounts; exercise the specific slot populated above.
+    slot(WeaponComponentSlot::Barrel);
     const auto choices = A::rows(*app).choices;
+    ASSERT_GT(choices.size(), kUiComponentPageSize);
     for (const auto &c : choices) select(c.id);
     EXPECT_EQ(profileStateFingerprint(profile()), before);
-    control(Control::WeaponPrevious); EXPECT_FALSE(A::action(*app)); EXPECT_EQ(A::choicePage(*app), 1);
+    control(Control::WeaponSelector); control(Control::WeaponPrevious);
+    EXPECT_FALSE(A::action(*app)); EXPECT_EQ(A::choicePage(*app), 1);
 }
 TEST_F(UiWeaponComponentsTest, ReturnPreservesSupplyTabPageAndDropsUnconfirmedAction) {
     A::supply(*app).tab = UiBaseSupplyTab::Recycle; A::supply(*app).pages[1] = 1;
@@ -273,7 +329,7 @@ TEST_F(UiWeaponComponentsTest, TabClosesInventoryAndLateReleaseCannotConfirm) {
     EXPECT_EQ(profileStateFingerprint(profile()), before);
 }
 TEST_F(UiWeaponComponentsTest, IdleRenderingReusesRowsAndPreviewWithoutCloningAgain) {
-    install(barrel); A::open(*app, find(rifle)); select(0); ASSERT_FALSE(A::preview(*app)->returned.empty());
+    install(barrel); A::open(*app, find(rifle)); selectInstalled(); ASSERT_FALSE(A::preview(*app)->returned.empty());
     const auto *returns = A::preview(*app)->returned.data(); const auto *rows = A::rows(*app).weapons.data();
     const auto before = profileStateFingerprint(profile());
     for (int i = 0; i < 25; ++i) { draw("cached"); EXPECT_EQ(A::preview(*app)->returned.data(), returns); EXPECT_EQ(A::rows(*app).weapons.data(), rows); }
@@ -300,7 +356,7 @@ TEST_F(UiWeaponComponentsTest, ThreeWindowSizesAndBothLanguagesRenderAllImportan
     for (const auto size : kUiWindowSizes) for (const auto language : {UiLanguage::SimplifiedChinese, UiLanguage::English}) {
         detach(); attach(size.width, size.height); A::text(*app).setLanguage(language);
         const auto suffix = std::to_string(size.width) + (language == UiLanguage::SimplifiedChinese ? "-zh" : "-en");
-        A::open(*app, find(rifle)); slot(WeaponComponentSlot::Handguard); select(0); draw("cascade-" + suffix);
+        A::open(*app, find(rifle)); slot(WeaponComponentSlot::Handguard); selectInstalled(); draw("cascade-" + suffix);
         wheel(center(uiComponentDetails()), 3); draw("cascade-scrolled-" + suffix);
     }
     for (int i = 0; i < 7; ++i) { create(rifle); create(barrel); }
@@ -308,7 +364,9 @@ TEST_F(UiWeaponComponentsTest, ThreeWindowSizesAndBothLanguagesRenderAllImportan
         detach(); attach(size.width, size.height); A::text(*app).setLanguage(language);
         const auto suffix = std::to_string(size.width) + (language == UiLanguage::SimplifiedChinese ? "-zh" : "-en");
         A::open(*app, find(rifle)); draw("paged-first-" + suffix);
-        control(Control::WeaponNext); control(Control::ChoiceNext); draw("paged-last-" + suffix);
+        control(Control::WeaponSelector); control(Control::WeaponNext); draw("paged-weapon-last-" + suffix);
+        control(Control::WeaponSelector); slot(WeaponComponentSlot::Barrel);
+        control(Control::ChoiceNext); draw("paged-parts-last-" + suffix);
     }
 }
 
@@ -337,14 +395,15 @@ TEST_F(UiWeaponComponentsTest, LightAndItsBatteryKeepIdentityThroughCascadingRem
     const auto cell = find(cellDef) ? find(cellDef) : create(cellDef);
     A::open(*app, find(rifle)); slot(WeaponComponentSlot::Light); select(light); ASSERT_TRUE(A::preview(*app)->canCommit); control(Control::Confirm);
     ASSERT_TRUE(A::session(*app).changeDeviceBattery({light, cell}, "fixture-light-battery").succeeded);
-    slot(WeaponComponentSlot::Handguard); select(0); ASSERT_TRUE(A::preview(*app)->canCommit); EXPECT_EQ(A::preview(*app)->returned.size(), 3);
+    slot(WeaponComponentSlot::Handguard); selectInstalled(); ASSERT_TRUE(A::preview(*app)->canCommit); EXPECT_EQ(A::preview(*app)->returned.size(), 3);
     control(Control::Confirm);
     EXPECT_TRUE(std::holds_alternative<StoredAssetLocation>(profile().assets.find(light)->location));
     EXPECT_EQ(std::get<InstalledDeviceBatteryLocation>(profile().assets.find(cell)->location).deviceAssetId, light);
     EXPECT_TRUE(validateProfileState(profile(), content).valid);
 }
 TEST_F(UiWeaponComponentsTest, EmptyWeaponListIsReadableAndDoesNotSendEmptyCommand) {
-    ASSERT_TRUE(A::session(*app).executeProfileEconomy(RecycleCommand{find(rifle)}, "fixture-empty-weapons").succeeded);
+    for (const auto& row : std::vector<UiWeaponComponentRow>(A::rows(*app).weapons))
+        ASSERT_TRUE(A::session(*app).executeProfileEconomy(RecycleCommand{row.id}, "fixture-empty-" + std::to_string(row.id)).succeeded);
     A::open(*app, 0); EXPECT_TRUE(A::rows(*app).weapons.empty()); const auto before = profileStateFingerprint(profile());
     for (const auto language : {UiLanguage::SimplifiedChinese, UiLanguage::English}) {
         A::text(*app).setLanguage(language); draw(language == UiLanguage::English ? "empty-en" : "empty-zh"); control(Control::Confirm);
@@ -355,16 +414,22 @@ TEST_F(UiWeaponComponentsTest, EmptyWeaponListIsReadableAndDoesNotSendEmptyComma
 TEST_F(UiWeaponComponentsTest, EverySlotIncludingOpticHasItsOwnHitTargetAndKeepsBrowsingReadOnly) {
     const auto before = profileStateFingerprint(profile());
     const auto &rows = A::rows(*app);
-    ASSERT_EQ(rows.installed.size(), 6U);
+    ASSERT_EQ(rows.installed.size(), kUiComponentSlotCount);
     for (std::size_t i = 0; i < kUiComponentSlotCount; ++i) {
-        const auto box = uiComponentSlot(i);
-        const auto hit = hitUiWeaponComponents(center(box), rows, 0, 0, std::nullopt);
+        const auto box = uiComponentSlot(i,rows);
+        if (!rows.supported[i]) { EXPECT_EQ(box.w, 0); continue; }
+        const auto hit = hitUiWeaponComponents(center(box), rows, 0, 0, std::nullopt, false);
         ASSERT_TRUE(hit);
         EXPECT_EQ(hit->control, Control::Slot);
         EXPECT_EQ(hit->index, i);
-        EXPECT_GE(box.x, 338.0F);
-        EXPECT_LE(box.x + box.w, 806.0F);
-        if (i) EXPECT_LT(uiComponentSlot(i - 1).x + uiComponentSlot(i - 1).w, box.x);
+        EXPECT_GE(box.x, kUiComponentDiagram.x);
+        EXPECT_LE(box.x + box.w, kUiComponentDiagram.x + kUiComponentDiagram.w);
+        EXPECT_GE(box.y, kUiComponentDiagram.y);
+        EXPECT_LE(box.y + box.h, kUiComponentDiagram.y + kUiComponentDiagram.h);
+        for (std::size_t j = 0; j < i; ++j) {
+            const auto other = uiComponentSlot(j, rows);
+            EXPECT_FALSE(SDL_HasRectIntersectionFloat(&box, &other));
+        }
         slot(static_cast<WeaponComponentSlot>(i));
         EXPECT_FALSE(A::action(*app));
     }
@@ -396,7 +461,7 @@ TEST_F(UiWeaponComponentsTest, MuzzlePreviewAndConfirmationUseOneSuppressorWitho
     EXPECT_EQ(std::get<InstalledWeaponComponentLocation>(profile().assets.find(part)->location).weaponAssetId, weapon);
     EXPECT_EQ(A::rows(*app).installed[4], part);
     EXPECT_FLOAT_EQ(effectiveWeaponUse(profile(), content, weapon).acoustics.fireGain, 0.55F);
-    select(0);
+    selectInstalled();
     ASSERT_TRUE(A::preview(*app)->canCommit);
     EXPECT_FLOAT_EQ(A::preview(*app)->after.acoustics.noiseRadiusMultiplier, 1.0F);
     control(Control::Confirm);
@@ -429,12 +494,12 @@ TEST_F(UiWeaponComponentsTest, OpticPreviewSwapAndRemovalKeepInstanceIdentity) {
 
     A::text(*app).setLanguage(UiLanguage::SimplifiedChinese);
     const auto &choices = A::rows(*app).choices;
-    ASSERT_EQ(choices.size(), 3U);
-    EXPECT_EQ(localizeUiText(UiLanguage::SimplifiedChinese, choices[0].name), "卸下瞄具");
-    EXPECT_EQ(choices[1].id, low);
-    EXPECT_EQ(choices[1].name, "1.5 倍瞄具");
-    EXPECT_EQ(choices[2].id, high);
-    EXPECT_EQ(choices[2].name, "4 倍瞄具");
+    ASSERT_EQ(choices.size(), 2U);
+    EXPECT_EQ(choices[0].id, low);
+    EXPECT_EQ(choices[0].name, "1.5 倍瞄具");
+    EXPECT_EQ(choices[1].id, high);
+    EXPECT_EQ(choices[1].name, "4 倍瞄具");
+    EXPECT_EQ(localizeUiText(UiLanguage::SimplifiedChinese, uiComponentActionLabel(0, low)), "确认安装");
 
     const auto before = profileStateFingerprint(profile());
     select(low);
@@ -445,6 +510,9 @@ TEST_F(UiWeaponComponentsTest, OpticPreviewSwapAndRemovalKeepInstanceIdentity) {
     EXPECT_EQ(A::rows(*app).installed[static_cast<std::size_t>(WeaponComponentSlot::Optic)], low);
     EXPECT_EQ(std::get<InstalledWeaponComponentLocation>(profile().assets.find(low)->location).weaponAssetId, weapon);
 
+    ASSERT_EQ(A::rows(*app).choices.front().id, low);
+    EXPECT_EQ(A::rows(*app).choices.front().definitionId, lowOptic);
+    EXPECT_EQ(localizeUiText(UiLanguage::SimplifiedChinese, uiComponentActionLabel(low, high)), "替换");
     select(high);
     ASSERT_TRUE(A::preview(*app)->canCommit);
     EXPECT_EQ(A::preview(*app)->after.optic, WeaponOpticMode::High);
@@ -452,7 +520,9 @@ TEST_F(UiWeaponComponentsTest, OpticPreviewSwapAndRemovalKeepInstanceIdentity) {
     EXPECT_EQ(A::rows(*app).installed[static_cast<std::size_t>(WeaponComponentSlot::Optic)], high);
     EXPECT_TRUE(std::holds_alternative<StoredAssetLocation>(profile().assets.find(low)->location));
 
-    select(0);
+    selectInstalled();
+    EXPECT_EQ(A::choice(*app), high);
+    EXPECT_EQ(localizeUiText(UiLanguage::SimplifiedChinese, uiComponentActionLabel(high, high)), "卸下");
     ASSERT_TRUE(A::preview(*app)->canCommit);
     EXPECT_EQ(A::preview(*app)->after.optic, WeaponOpticMode::None);
     control(Control::Confirm);
@@ -463,7 +533,7 @@ TEST_F(UiWeaponComponentsTest, OpticPreviewSwapAndRemovalKeepInstanceIdentity) {
 TEST_F(UiWeaponComponentsTest, OpticLabelsAndPreviewFitAtSmallAndLargeRasterScales) {
     const auto high = create(highOptic);
     ASSERT_NE(high, 0U);
-    const auto opticBox = uiComponentSlot(static_cast<std::size_t>(WeaponComponentSlot::Optic));
+    const auto opticBox = uiComponentSlot(static_cast<std::size_t>(WeaponComponentSlot::Optic), A::rows(*app));
     for (const UiWindowSize size : {UiWindowSize{1024, 576}, UiWindowSize{1600, 900}, UiWindowSize{1920, 1080}}) {
         for (const auto language : {UiLanguage::SimplifiedChinese, UiLanguage::English}) {
             detach();
@@ -482,6 +552,171 @@ TEST_F(UiWeaponComponentsTest, OpticLabelsAndPreviewFitAtSmallAndLargeRasterScal
             draw("optic-preview-" + suffix);
         }
     }
+}
+
+TEST_F(UiWeaponComponentsTest, GameStartupLoadsAllFirstBatchWorldAndInventoryTexturesOffscreen) {
+    A::checkStartupTextures(renderer);
+}
+
+TEST_F(UiWeaponComponentsTest, AllFirstBatchGunsKeepCalibratedMountsReachableAroundTheDrawing) {
+    unsigned guns = 0;
+    for (const auto &definition : content.items()) {
+        if (!definition.weaponUse || !definition.inventoryTexturePath.starts_with("gunsmith/v1/"))
+            continue;
+        SCOPED_TRACE(definition.definitionId.value());
+        ++guns;
+        const auto existing = find(definition.definitionId);
+        const auto id = existing ? existing : create(definition.definitionId);
+        ASSERT_NE(id, 0U);
+        A::open(*app, id, true);
+        EXPECT_FALSE(A::pickerOpen(*app));
+        const auto *sprite = A::art(*app).sprite(renderer, profile(), content, id);
+        ASSERT_NE(sprite, nullptr);
+        const auto picture = UiGunsmithArt::place(*sprite, kUiComponentPicture);
+        EXPECT_LE(picture.w, kUiComponentDiagram.w * .63F);
+        const auto rows = A::rows(*app);
+        for (std::size_t i = 0; i < rows.supported.size(); ++i) {
+            if (!rows.supported[i]) continue;
+            const auto box = uiComponentSlot(i, rows);
+            EXPECT_FALSE(SDL_HasRectIntersectionFloat(&box, &picture));
+            EXPECT_FALSE(SDL_HasRectIntersectionFloat(&box, &kUiComponentChoices));
+            for (std::size_t j = 0; j < i; ++j) {
+                const auto other = uiComponentSlot(j, rows);
+                EXPECT_FALSE(SDL_HasRectIntersectionFloat(&box, &other));
+            }
+            const auto slotKind = static_cast<WeaponComponentSlot>(i);
+            const auto key = std::string(weaponComponentSlotKey(slotKind));
+            if (const auto authored = sprite->anchors.find(key); authored != sprite->anchors.end()) {
+                const auto point = UiGunsmithArt::placeAnchor(*sprite, picture, authored->second);
+                ASSERT_TRUE(rows.mounts[i]);
+                EXPECT_FLOAT_EQ(rows.mounts[i]->x, point.x);
+                EXPECT_FLOAT_EQ(rows.mounts[i]->y, point.y);
+            } else {
+                EXPECT_FALSE(rows.mounts[i]);
+            }
+            slot(slotKind);
+            EXPECT_EQ(A::activeSlot(*app), slotKind);
+            EXPECT_TRUE(A::pickerOpen(*app));
+        }
+        draw("first-batch-ring-" + std::to_string(guns));
+    }
+    EXPECT_EQ(guns, 8U);
+}
+
+TEST_F(UiWeaponComponentsTest, FirstBatchMountsAndHoverAtMinimumAndFullHD) {
+    const auto m14 = create(ItemDefinitionId{"item.weapon.m14"});
+    const auto frame = create(ItemDefinitionId{"item.component.m14_tactical_frame"});
+    const auto scope = create(ItemDefinitionId{"item.component.lr01_scope"});
+    ASSERT_NE(m14,0U); ASSERT_NE(frame,0U); ASSERT_NE(scope,0U);
+    for (const auto size : {UiWindowSize{1024,576}, UiWindowSize{1920,1080}}) {
+        detach(); attach(size.width,size.height);
+        A::text(*app).setLanguage(UiLanguage::SimplifiedChinese);
+        A::open(*app,m14,true);
+        const auto suffix = "-" + std::to_string(size.width);
+        draw("first-batch-m14-base" + suffix);
+        const auto* before = A::art(*app).sprite(renderer,profile(),content,m14,false);
+        ASSERT_NE(before,nullptr);
+        const auto original = before->anchors.at("optic");
+        ASSERT_EQ(A::art(*app).sprite(renderer,profile(),content,m14,false),before);
+        slot(WeaponComponentSlot::Special);
+        select(frame); ASSERT_TRUE(A::preview(*app)->canCommit);
+        control(Control::Confirm);
+        const auto* variant = A::art(*app).sprite(renderer,profile(),content,m14,false);
+        ASSERT_NE(variant,nullptr);
+        const auto mounted = variant->anchors.at("optic");
+        EXPECT_TRUE(mounted.x != original.x || mounted.y != original.y);
+        ASSERT_TRUE(A::rows(*app).supported[static_cast<std::size_t>(WeaponComponentSlot::Tactical)]);
+        slot(WeaponComponentSlot::Optic);
+        const auto& choices = A::rows(*app).choices;
+        const auto it = std::find_if(choices.begin(), choices.end(), [scope](const auto& r) { return r.id==scope; });
+        ASSERT_NE(it,choices.end());
+        const auto pos = center(uiComponentChoiceRow(static_cast<std::size_t>(it-choices.begin())));
+        SDL_Event e{}; e.type = SDL_EVENT_MOUSE_MOTION; e.motion.x=pos.x; e.motion.y=pos.y;
+        ASSERT_TRUE(SDL_PushEvent(&e)); A::frame(*app);
+        ASSERT_TRUE(A::hoverPlan(*app));
+        draw("first-batch-m14-hover"+suffix);
+        slot(WeaponComponentSlot::Special);
+        selectInstalled(); control(Control::Confirm);
+        ASSERT_FALSE(A::rows(*app).supported[static_cast<std::size_t>(WeaponComponentSlot::Tactical)]);
+    }
+}
+
+TEST_F(UiWeaponComponentsTest, AuthoredArtUsesExactAnchorsReplacementLayersAndConditionalBodies) {
+    const auto root = path / "gun-art";
+    std::filesystem::create_directory(root);
+    const auto bitmap = [&](const char* file, int w, int h, SDL_Color color) {
+        SDL_Surface* img = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32);
+        ASSERT_NE(img,nullptr);
+        ASSERT_TRUE(SDL_FillSurfaceRect(img,nullptr,SDL_MapSurfaceRGBA(img,color.r,color.g,color.b,255)));
+        ASSERT_TRUE(SDL_SaveBMP(img,(root / file).string().c_str()));
+        SDL_DestroySurface(img);
+    };
+    const SDL_Color red{255,0,0,255}, blue{0,0,255,255}, green{0,255,0,255}, yellow{255,255,0,255};
+    bitmap("body.bmp",8,4,red); bitmap("stock.bmp",8,4,blue);
+    bitmap("part.bmp",2,1,green); bitmap("alternate.bmp",8,4,yellow);
+    {
+        std::ofstream index(root / "catalog.json");
+        index << R"({"parts":{"p":{"image":"part.bmp","pivot":[0,0],"layer":4}},
+            "guns":{"g":{"body":"body.bmp","canvas":[8,4],"anchors":{"optic":[2,1]},
+              "baseLayers":[{"image":"stock.bmp","layer":1,"hideWhen":["p"]}],
+              "variants":[{"requires":["frame"],"body":"stock.bmp","anchors":{"optic":[5,2]},
+              "hiddenParts":["frame"],"alternate":{"body":"alternate.bmp","anchors":{"optic":[3,1]}}}]}}})";
+    }
+    UiGunsmithArt art;
+    ASSERT_TRUE(art.load(renderer,root)); ASSERT_TRUE(art.ready());
+    const auto expectPixel = [&](int x, int y, SDL_Color expected) {
+        Uint8 r{},g{},b{},a{};
+        ASSERT_TRUE(SDL_FlushRenderer(renderer));
+        ASSERT_TRUE(SDL_ReadSurfacePixel(surface,x,y,&r,&g,&b,&a));
+        EXPECT_EQ(r,expected.r); EXPECT_EQ(g,expected.g); EXPECT_EQ(b,expected.b);
+    };
+    const SDL_FRect box{16,16,80,40};
+    const auto paint = [&](const std::vector<UiGunsmithMountedPart>& parts,std::optional<bool> left = {}) {
+        return art.draw(renderer,"g",parts,box,left);
+    };
+    ASSERT_TRUE(paint({}));
+    expectPixel(20,20,blue);
+    ASSERT_TRUE(paint({{"optic","p"}}));
+    expectPixel(20,20,red); expectPixel(37,27,green);
+    const auto flipped = paint({{"optic","p"}}, true);
+    ASSERT_TRUE(flipped);
+    EXPECT_FLOAT_EQ(flipped->at("optic").x,76);
+    expectPixel(57,27,green); expectPixel(37,27,red);
+    const auto variant = paint({{"special","frame"}});
+    ASSERT_TRUE(variant); EXPECT_FLOAT_EQ(variant->at("optic").x,66);
+    expectPixel(20,20,blue);
+    const auto alternate = paint({{"special","frame"}},true);
+    ASSERT_TRUE(alternate); EXPECT_FLOAT_EQ(alternate->at("optic").x,46);
+    expectPixel(20,20,yellow);
+}
+
+TEST_F(UiWeaponComponentsTest, InventoryMountOpensPickerAndMouseMotionPreviewsWithoutSelecting) {
+    A::open(*app, find(rifle), true);
+    ASSERT_FALSE(A::pickerOpen(*app));
+    const auto fingerprint = profileStateFingerprint(profile());
+    const auto id = find(barrel);
+    slot(WeaponComponentSlot::Barrel);
+    ASSERT_TRUE(A::pickerOpen(*app));
+    const auto& rows = A::rows(*app);
+    const auto pos = std::find_if(rows.choices.begin(), rows.choices.end(), [id](const auto& r) { return r.id == id; });
+    ASSERT_NE(pos, rows.choices.end());
+    const auto target = uiComponentChoiceRow(static_cast<std::size_t>(pos - rows.choices.begin()) % kUiComponentPageSize);
+    EXPECT_LT(target.y + target.h, 481.0F);
+    const auto motion = [&](Vec2 point) {
+        SDL_Event e{}; e.type = SDL_EVENT_MOUSE_MOTION;
+        e.motion.x = point.x; e.motion.y = point.y; ASSERT_TRUE(SDL_PushEvent(&e));
+        A::frame(*app);
+    };
+    motion(center(target));
+    ASSERT_TRUE(A::hoverPlan(*app));
+    EXPECT_TRUE(A::hoverPlan(*app)->canCommit);
+    EXPECT_NE(A::hoverPlan(*app)->before, A::hoverPlan(*app)->after);
+    EXPECT_FALSE(A::action(*app));
+    draw("hover");
+    motion({81,64});
+    EXPECT_FALSE(A::hoverPlan(*app));
+    control(Control::Confirm);
+    EXPECT_EQ(profileStateFingerprint(profile()), fingerprint);
 }
 
 TEST_F(UiWeaponComponentsTest, OpticHoverUsesLocalizedNameAndModeFromDefinition) {

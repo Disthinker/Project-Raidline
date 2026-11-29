@@ -1,4 +1,5 @@
 #include "frontier_road_art.h"
+#include "frontier_surface_art.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3_image/SDL_image.h>
@@ -147,7 +148,7 @@ void FrontierRoadArt::build(const RaidGeneratedMapLayout &layout, Vec2 size)
     }
 }
 void FrontierRoadArt::draw(SDL_Renderer *renderer, const RaidGeneratedMapLayout &layout,
-                           ContentRect ground, ContentRect visible)
+                           ContentRect ground, ContentRect visible, const FrontierSurfaceArt *surfaces)
 {
     if (chunks_.empty() || hash_ != layout.layoutHash)
         build(layout, ground.size);
@@ -167,6 +168,10 @@ void FrontierRoadArt::draw(SDL_Renderer *renderer, const RaidGeneratedMapLayout 
                     SDL_FRect rect = s.bounds;
                     rect.x += ground.position.x;
                     rect.y += ground.position.y;
+                    if (s.image == 6 && surfaces &&
+                        surfaces->replaceStraightCurb(renderer, int(s.bounds.x) / 64,
+                            int(s.bounds.y) / 64, (s.angle / 90 + 2) % 4, rect))
+                        continue;
                     SDL_RenderTextureRotated(renderer, textures_[s.image].get(), nullptr, &rect,
                                              s.angle, nullptr, SDL_FLIP_NONE);
                 }

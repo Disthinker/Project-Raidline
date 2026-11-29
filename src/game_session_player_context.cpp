@@ -89,8 +89,8 @@ AuthoredWeaponPoseInput GameSession::authoredWeaponPoseInput(const GameplayInput
         {
             value.id = asset->instanceId;
             const auto &definition = asset->definitionId.value();
-            if (definition == "item.weapon.pistol_basic") value.kind = AuthoredGunKind::Pistol;
-            else if (definition == "item.weapon.carbine_5_45_compact") value.kind = AuthoredGunKind::Compact;
+            if (definition == "item.weapon.pistol_basic" || definition == "item.weapon.g17") value.kind = AuthoredGunKind::Pistol;
+            else if (definition == "item.weapon.carbine_5_45_compact" || definition == "item.weapon.mp5") value.kind = AuthoredGunKind::Compact;
             else value.kind = AuthoredGunKind::Rifle;
         }
         return value;

@@ -6,12 +6,14 @@
 #include <array>
 #include <vector>
 
+class FrontierSurfaceArt;
+
 class FrontierRoadArt
 {
   public:
     bool load(SDL_Renderer *, const std::string &root);
     void draw(SDL_Renderer *, const RaidGeneratedMapLayout &, ContentRect ground,
-              ContentRect visible);
+              ContentRect visible, const FrontierSurfaceArt *surfaces = nullptr);
 
   private:
     struct Stamp
