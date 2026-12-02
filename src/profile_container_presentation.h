@@ -85,10 +85,19 @@ struct ProfileCarriedGrid {
     ProfileContainerId container;
     InventoryScreenRect bounds;
     std::string label;
+    float cellSize{};
 };
-[[nodiscard]] int maximumProfileCarriedScroll(const ProfileState &, const ContentRegistry &);
+// Geometry of the scrollable carried panel. Values are in UI logical units.
+struct ProfileCarriedMetrics {
+    InventoryScreenRect clip{kProfileCarriedClip};
+    float startX{kProfileCarriedClip.x}, startY{kProfileCarriedClip.y + 24};
+    float rigCell{kProfileItemCell}, bagCell{kProfileItemCell};
+    float pocketGap{28}, groupGap{28};
+};
+[[nodiscard]] int maximumProfileCarriedScroll(const ProfileState &, const ContentRegistry &,
+                                             ProfileCarriedMetrics = {});
 [[nodiscard]] std::vector<ProfileCarriedGrid> layoutProfileCarriedGrids(
-    const ProfileState &, const ContentRegistry &, int scroll);
+    const ProfileState &, const ContentRegistry &, int scroll, ProfileCarriedMetrics = {});
 
 // The returned rectangle describes the unrotated texture before center
 // rotation.

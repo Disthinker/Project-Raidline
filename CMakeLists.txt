@@ -22,6 +22,7 @@ find_package(nlohmann_json CONFIG REQUIRED)
 find_package(SDL3 CONFIG REQUIRED)
 find_package(SDL3_image CONFIG REQUIRED)
 find_package(Threads REQUIRED)
+include(cmake/field-kit-rml.cmake)
 
 set(RAIDLINE_PUBLISHED_CONTENT_FILE
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/content/v1/core.json")
@@ -637,6 +638,9 @@ add_library(raidline_sdl_client STATIC
     src/ui_quick_wheel_presentation.h
     src/ui_text_renderer.cpp
     src/ui_text_renderer.h
+    src/ui_field_canvas.cpp
+    src/ui_field_canvas.h
+    src/app_field_kit.cpp
 )
 raidline_configure_library(raidline_sdl_client)
 target_compile_definitions(raidline_sdl_client PRIVATE $<$<CONFIG:Debug>:RAIDLINE_LIGHTING_DEBUG_CONSOLE>)
@@ -646,6 +650,7 @@ target_link_libraries(
     raidline::services
     SDL3::SDL3
     PRIVATE
+    raidline_rml_renderer
     fmt::fmt
     nlohmann_json::nlohmann_json
     SDL3_image::SDL3_image)

@@ -1,5 +1,6 @@
 // Implementation of the App class
 #include "app.h"
+#include "ui_field_canvas.h"
 #include "ui_raid_world_viewport.h"
 #include "authored_player_sprite.h"
 #include "ui_raid_illumination.h"
@@ -44,6 +45,7 @@
 
 namespace
 {
+    bool sameItemContextView(const ProfileInventoryPresentation &, const ProfileInventoryPresentation &);
     SoundEventId weaponShotSound(const std::optional<DeveloperWeaponTuningSnapshot> &tuning) {
         // Immutable original model timbre, independent of the instance selector.
         return tuning && tuning->weaponUse.automaticFire ? SoundEventId::WeaponRifleFire : SoundEventId::WeaponPistolFire;
@@ -694,16 +696,42 @@ namespace
     }
 
 
-    SDL_FRect equipmentSlotRect(EquipmentSlotKind slot) noexcept
+    std::string_view fieldSlotId(EquipmentSlotKind slot) noexcept
     {
+        switch (slot) {
+        case EquipmentSlotKind::Helmet: return "slot-helmet";
+        case EquipmentSlotKind::BodyArmor: return "slot-armor";
+        case EquipmentSlotKind::ChestRig: return "slot-rig";
+        case EquipmentSlotKind::Backpack: return "slot-bag";
+        case EquipmentSlotKind::PrimaryWeapon: return "slot-primary";
+        case EquipmentSlotKind::SecondaryWeapon: return "slot-secondary";
+        case EquipmentSlotKind::Sidearm: return "slot-sidearm";
+        case EquipmentSlotKind::QuickMelee: return "slot-melee";
+        }
+        return {};
+    }
+    SDL_FRect equipmentSlotRect(EquipmentSlotKind slot, const UiFieldCanvas *canvas = nullptr) noexcept
+    {
+        if (canvas) return canvas->bounds(fieldSlotId(slot));
         const auto r=profileEquipmentBounds(slot);
         return {r.x,r.y,r.width,r.height};
     }
 
-    SDL_FRect installedMagazineRect(EquipmentSlotKind slot) noexcept
+    SDL_FRect installedMagazineRect(EquipmentSlotKind slot, const UiFieldCanvas *canvas = nullptr) noexcept
     {
-        const auto r=equipmentSlotRect(slot);
+        const auto r=equipmentSlotRect(slot,canvas);
+        if (canvas) return {r.x+r.w-23,r.y+3,20,r.h-6};
         return {r.x+r.w-28,r.y+r.h-34,24,30};
+    }
+
+    ProfileCarriedMetrics carriedMetrics(const UiFieldCanvas *canvas)
+    {
+        if (!canvas) return {};
+        const auto clip=canvas->bounds("carried-clip");
+        const auto rig=canvas->bounds("rig-grid");
+        const auto bag=canvas->bounds("bag-grid");
+        return {{clip.x,clip.y,clip.w,clip.h},rig.x,rig.y,rig.w/5,bag.w/9,
+            rig.y-clip.y,bag.y-rig.y-rig.h};
     }
 
     std::optional<std::pair<EquipmentSlotKind, AssetInstanceId>>
@@ -748,22 +776,23 @@ namespace
         std::string label;
         std::optional<SDL_FRect> clip;
         std::optional<ProfileInventoryViewport> viewport;
+        bool rightPanel{};
     };
 
     std::vector<ProfileGridView> profileGridViews(
         const ProfileState &profile, bool includeStash,
         std::optional<AssetInstanceId> externalContainerId = std::nullopt,
-        const ProfileInventoryPresentation *presentation = nullptr)
+        const ProfileInventoryPresentation *presentation = nullptr, const UiFieldCanvas *canvas = nullptr)
     {
         const ProfileInventoryPresentation fallback;
         const auto &state=presentation?*presentation:fallback;
         const auto &content=publishedContentRegistry();
         std::vector<ProfileGridView> result;
-        const auto append=[&](ProfileContainerId container,float x,float y,
+        const auto append=[&](ProfileContainerId container,float x,float y,float cell,
                               InventoryGridSize window,std::string label,
                               std::optional<SDL_FRect> panelClip=std::nullopt) {
             ProfileInventoryViewport v{profileContainerSize(profile,content,container),window,
-                state.originFor(container),x,y,kProfileItemCell,
+                state.originFor(container),x,y,cell,
                 container.kind==ProfileContainerKind::Stash};
             // Personal grids are continuous and scroll as one module.
             if(panelClip) v.origin={}; else v.clamp();
@@ -773,26 +802,29 @@ namespace
                 if(!SDL_GetRectIntersectionFloat(&clip,&*panelClip,&intersection))return;
                 clip=intersection;
             }
-            result.push_back({container,x-v.origin.x*kProfileItemCell,
-                y-v.origin.y*kProfileItemCell,kProfileItemCell,std::move(label),clip,v});
+            result.push_back({container,x-v.origin.x*cell,
+                y-v.origin.y*cell,cell,std::move(label),clip,v,!panelClip});
         };
+        const SDL_FRect right = canvas ? canvas->bounds("stash-grid") : SDL_FRect{808,128,448,448};
         if(externalContainerId) {
             if(const auto *owner=profile.assets.find(*externalContainerId)) {
                 const auto &d=content.item(owner->definitionId);
                 if(!d.containerCompartments.empty()) {
                     const auto index=std::min(state.externalCompartment,
                         static_cast<std::uint32_t>(d.containerCompartments.size()-1));
-                    append(ProfileContainerId::compartment(*externalContainerId,index),808,128,{8,8},"");
+                    append(ProfileContainerId::compartment(*externalContainerId,index),right.x,right.y,right.w/8,{8,8},"");
                 }
             }
         } else if(includeStash) {
             const bool overflow=state.legacyOverflow && !assetsInContainer(profile,ProfileContainerId::legacyOverflow()).empty();
             const bool returns=!overflow && state.returns && !assetsInContainer(profile,ProfileContainerId::baseIntake()).empty();
-            append(overflow?ProfileContainerId::legacyOverflow():returns?ProfileContainerId::baseIntake():ProfileContainerId::stash(),808,128,{8,8},"");
+            append(overflow?ProfileContainerId::legacyOverflow():returns?ProfileContainerId::baseIntake():ProfileContainerId::stash(),
+                   right.x,right.y,right.w/8,{8,8},"");
         }
-        const SDL_FRect clip{kProfileCarriedClip.x,kProfileCarriedClip.y,kProfileCarriedClip.width,kProfileCarriedClip.height};
-        for(const auto &grid:layoutProfileCarriedGrids(profile,content,state.chestScroll))
-            append(grid.container,grid.bounds.x,grid.bounds.y,{9,32},grid.label,clip);
+        const auto metrics=carriedMetrics(canvas);
+        const SDL_FRect clip{metrics.clip.x,metrics.clip.y,metrics.clip.width,metrics.clip.height};
+        for(const auto &grid:layoutProfileCarriedGrids(profile,content,state.chestScroll,metrics))
+            append(grid.container,grid.bounds.x,grid.bounds.y,grid.cellSize,{9,32},grid.label,clip);
         return result;
     }
 
@@ -1037,7 +1069,7 @@ namespace
     std::optional<ProfileAssetHit> profileAssetHitAt(
         const ProfileState &profile, MousePosition position, bool includeStash,
         std::optional<AssetInstanceId> externalContainerId = std::nullopt,
-        const ProfileInventoryPresentation *presentation = nullptr)
+        const ProfileInventoryPresentation *presentation = nullptr, const UiFieldCanvas *canvas = nullptr)
     {
             for (const EquipmentSlotKind slot : kWeaponEquipmentSlots)
             {
@@ -1048,17 +1080,17 @@ namespace
                 }
                 if (const auto magazine = installedMagazine(profile, *weapon);
                     magazine.has_value() &&
-                    contains(installedMagazineRect(slot), position))
+                    contains(installedMagazineRect(slot, canvas), position))
                 {
                     return ProfileAssetHit{profile.assets.find(*magazine),
-                                           installedMagazineRect(slot),
+                                           installedMagazineRect(slot, canvas),
                                            kBasePocketCellSize, GridPosition{},
                                            GridPosition{}};
                 }
             }
             for (EquipmentSlotKind slot : kProfileEquipmentSlots)
             {
-                const SDL_FRect bounds = equipmentSlotRect(slot);
+                const SDL_FRect bounds = equipmentSlotRect(slot, canvas);
                 if (contains(bounds, position))
                 {
                     if (const auto id = equippedAsset(profile, slot))
@@ -1072,7 +1104,7 @@ namespace
             }
 
         for (const ProfileGridView &view : profileGridViews(
-                 profile, includeStash, externalContainerId, presentation))
+                 profile, includeStash, externalContainerId, presentation, canvas))
         {
             if (view.clip && !contains(*view.clip, position))
                 continue;
@@ -1129,14 +1161,11 @@ namespace
 
     std::optional<SDL_FRect> profileAssetBounds(
         const ProfileState &profile, const AssetRecord &asset,
-        bool includeStash,
-        std::optional<AssetInstanceId> externalContainerId = std::nullopt,
-        const ProfileInventoryPresentation *presentation = nullptr)
+        const std::vector<ProfileGridView> &views,const UiFieldCanvas *canvas)
     {
         if (const auto *stored = std::get_if<StoredAssetLocation>(&asset.location))
         {
-            for (const ProfileGridView &view : profileGridViews(
-                     profile, includeStash, externalContainerId, presentation))
+            for (const ProfileGridView &view : views)
             {
                 if (view.container != stored->container)
                 {
@@ -1154,7 +1183,7 @@ namespace
         }
         if (const auto *equipped = std::get_if<EquippedAssetLocation>(&asset.location))
         {
-            return equipmentSlotRect(equipped->slot);
+            return equipmentSlotRect(equipped->slot, canvas);
         }
         if (std::holds_alternative<InstalledMagazineLocation>(asset.location))
         {
@@ -1163,13 +1192,13 @@ namespace
             if (const auto slot = equippedWeaponSlot(
                     profile, installed.weaponAssetId))
             {
-                return installedMagazineRect(*slot);
+                return installedMagazineRect(*slot, canvas);
             }
         }
         return std::nullopt;
     }
 
-    SDL_FRect profileBaseGroundDropRect() noexcept;
+    SDL_FRect profileBaseGroundDropRect(const UiFieldCanvas *canvas = nullptr) noexcept;
     SDL_FRect profileGroundContainerPickupRect() noexcept;
 
     std::optional<ProfileDropTarget> profileDropTargetAt(
@@ -1177,12 +1206,12 @@ namespace
         bool allowBaseGround, GridPosition grabOffset,
         std::optional<AssetInstanceId> draggedAssetId,
         std::optional<AssetInstanceId> externalContainerId = std::nullopt,
-        const ProfileInventoryPresentation *presentation = nullptr)
+        const ProfileInventoryPresentation *presentation = nullptr, const UiFieldCanvas *canvas = nullptr)
     {
         // Legacy migration storage is a source only, including special item
         // actions such as loading a magazine displayed in that area.
         for (const auto &view : profileGridViews(
-                 profile, includeStash, externalContainerId, presentation))
+                 profile, includeStash, externalContainerId, presentation, canvas))
             if (view.container.kind == ProfileContainerKind::LegacyOverflow &&
                 view.clip && contains(*view.clip, position))
                 return std::nullopt;
@@ -1199,16 +1228,16 @@ namespace
         {
             // Equipment remains visible alongside an opened container.
             for (const auto slot : kWeaponEquipmentSlots) {
-                if (!contains(equipmentSlotRect(slot), position)) continue;
+                if (!contains(equipmentSlotRect(slot, canvas), position)) continue;
                 if (const auto gun = equippedAsset(profile, slot))
                     return WeaponComponentDropTarget{*gun};
             }
             if (const auto hit = profileAssetHitAt(profile, position, includeStash,
-                                                  externalContainerId, presentation);
+                                                  externalContainerId, presentation, canvas);
                 hit && publishedContentRegistry().item(hit->asset->definitionId).weaponUse)
                 return WeaponComponentDropTarget{hit->asset->instanceId};
         }
-        if (allowBaseGround && contains(profileBaseGroundDropRect(), position))
+        if (allowBaseGround && contains(profileBaseGroundDropRect(canvas), position))
         {
             return BaseGroundTarget{};
         }
@@ -1216,7 +1245,7 @@ namespace
         {
                 for (const EquipmentSlotKind slot : kWeaponEquipmentSlots)
                 {
-                    if (!contains(equipmentSlotRect(slot), position))
+                    if (!contains(equipmentSlotRect(slot, canvas), position))
                     {
                         continue;
                     }
@@ -1235,7 +1264,7 @@ namespace
                 }
             if (const auto hit =
                     profileAssetHitAt(profile, position, includeStash,
-                                      externalContainerId, presentation);
+                                      externalContainerId, presentation, canvas);
                 dragged != nullptr && hit.has_value())
             {
                 const ItemCategory category = publishedContentRegistry()
@@ -1266,14 +1295,14 @@ namespace
         }
             for (EquipmentSlotKind slot : kProfileEquipmentSlots)
             {
-                if (contains(equipmentSlotRect(slot), position))
+                if (contains(equipmentSlotRect(slot, canvas), position))
                 {
                     return EquipmentSlotTarget{slot};
                 }
             }
 
         for (const ProfileGridView &view : profileGridViews(
-                 profile, includeStash, externalContainerId, presentation))
+                 profile, includeStash, externalContainerId, presentation, canvas))
         {
             if (view.clip && !contains(*view.clip, position))
                 continue;
@@ -1311,8 +1340,8 @@ namespace
         const char *label{"BLOCKED"};
     };
 
-    SDL_FRect profileBaseGroundDropRect() noexcept
-    { return {32,642,232,26}; }
+    SDL_FRect profileBaseGroundDropRect(const UiFieldCanvas *canvas) noexcept
+    { return canvas ? canvas->bounds("ground-drop") : SDL_FRect{32,642,232,26}; }
 
     SDL_FRect profileGroundContainerPickupRect() noexcept
     { return {1148,64,108,26}; }
@@ -1763,6 +1792,11 @@ bool App::loadTextures()
     playerAtlas_ = std::move(playerAtlas);
     playerWeaponLayer_ = std::move(playerWeaponLayer);
     assetRoot_ = std::filesystem::u8path(assetRoot);
+    fieldKit_ = UiFieldCanvas::create(renderer_, assetRoot_);
+    fieldKitLegacy_ = SDL_getenv("RAIDLINE_LEGACY_STORAGE") &&
+        std::string_view{SDL_getenv("RAIDLINE_LEGACY_STORAGE")} == "1";
+    fieldKitReducedMotion_ = SDL_getenv("RAIDLINE_REDUCED_MOTION") &&
+        std::string_view{SDL_getenv("RAIDLINE_REDUCED_MOTION")} == "1";
     urbanWildlifeArtLoadAttempted_ = false;
     scavengerIdleTexture_ =
         std::move(scavengerIdleTexture);
@@ -3582,6 +3616,11 @@ void App::handleRaidProfileClick(const BasePointerClick &click)
     profileAssetSelection_.reset();
 }
 
+const UiFieldCanvas *App::activeProfileCanvas() const
+{
+    return fieldKitActive() ? fieldKit_.get() : nullptr;
+}
+
 void App::handleProfileInventoryUiEvent(
     const InventoryUiEvent &event,
     bool inRaid)
@@ -3635,7 +3674,7 @@ void App::handleProfileInventoryUiEvent(
         ? openedRaidSceneContainerId_
         : openedBaseGroundContainerId_;
     const bool includeStash = !inRaid &&
-        inventoryOverlayState_.showsExternalContainer() &&
+        (inventoryOverlayState_.showsExternalContainer() || gameFlow_.activeBaseFacility() == BaseFacilityKind::Storage) &&
         !externalContainerId.has_value();
     const ProfileState &profile = gameSession_.profileForInventoryPresentation();
     if (handleProfilePresentationEvent(event, includeStash,
@@ -3663,7 +3702,7 @@ void App::handleProfileInventoryUiEvent(
         }
         const auto hit =
             profileAssetHitAt(profile, *quick.pointerPosition, includeStash,
-                              externalContainerId, &profilePresentation_);
+                              externalContainerId, &profilePresentation_, activeProfileCanvas());
         if (!hit.has_value() || hit->asset == nullptr)
         {
             return;
@@ -3722,9 +3761,9 @@ void App::handleProfileInventoryUiEvent(
                  stored != nullptr &&
                  stored->container.kind == ProfileContainerKind::Stash)
         {
-            for (const ProfileGridView &view : profileGridViews(profile, false))
+            for (const auto &grid : layoutProfileCarriedGrids(profile,publishedContentRegistry(),0))
             {
-                destinations.push_back(view.container);
+                destinations.push_back(grid.container);
             }
         }
         else
@@ -3829,12 +3868,14 @@ void App::handleProfileInventoryUiEvent(
         {
             return;
         }
-        clearProfileItemContext();
+        if (fieldKitActive()) clearProfileItemHover();
+        else clearProfileItemContext();
         const auto hit =
             profileAssetHitAt(profile, position, includeStash,
-                              externalContainerId, &profilePresentation_);
+                              externalContainerId, &profilePresentation_, activeProfileCanvas());
         if (!hit.has_value() || hit->asset == nullptr)
         {
+            if (fieldKitActive()) fieldKitSelection_.reset();
             return;
         }
         const ItemDefinition &definition =
@@ -3918,13 +3959,15 @@ void App::handleProfileInventoryUiEvent(
                                                  .source()
                                                  ->instanceId}
             : std::nullopt,
-        externalContainerId, &profilePresentation_);
+        externalContainerId, &profilePresentation_, activeProfileCanvas());
 
     switch (pointer.type)
     {
     case InventoryPointerEventType::Motion:
         profileInventoryInteraction_.updatePointerPosition(
             pointer.position, target);
+        if (fieldKitActive() && profileInventoryInteraction_.pointerPhase() == InventoryPointerPhase::Dragging)
+            fieldKitSelection_.reset();
         break;
     case InventoryPointerEventType::LeftButtonDown:
         beginPress(pointer.position, false, false);
@@ -3936,10 +3979,21 @@ void App::handleProfileInventoryUiEvent(
             InventoryPointerPhase::Pressed)
         {
             const auto source = profileInventoryInteraction_.source();
+            const auto *canvas = activeProfileCanvas();
+            std::optional<AssetInstanceId> selected;
+            if (canvas) {
+                const auto hit=profileAssetHitAt(profile,pointer.position,includeStash,
+                                                  externalContainerId,&profilePresentation_,canvas);
+                if (source && source->quantity == 0 && hit && hit->asset && hit->asset->instanceId == source->instanceId &&
+                    profileDragSourceMatches(profile,*source))
+                    selected=source->instanceId;
+            }
             if (source)
-                locateProfileInventoryAsset(source->instanceId, includeStash,
-                                            externalContainerId);
+                locateProfileInventoryAsset(source->instanceId, includeStash, externalContainerId);
+            if (canvas) fieldKitSelection_=selected;
         }
+        else if (fieldKitActive() && profileInventoryInteraction_.pointerPhase() == InventoryPointerPhase::Dragging)
+            fieldKitSelection_.reset();
         if (const auto request = profileInventoryInteraction_.releasePointer(
                 pointer.position, target))
         {
@@ -3972,11 +4026,11 @@ void App::handleProfileRightClick(MousePosition position, bool inRaid)
         ? openedRaidSceneContainerId_
         : openedBaseGroundContainerId_;
     const bool includeStash = !inRaid &&
-        inventoryOverlayState_.showsExternalContainer() &&
+        (inventoryOverlayState_.showsExternalContainer() || gameFlow_.activeBaseFacility() == BaseFacilityKind::Storage) &&
         !externalContainerId.has_value();
     const auto hit =
         profileAssetHitAt(gameSession_.profileForInventoryPresentation(), position, includeStash,
-                          externalContainerId, &profilePresentation_);
+                          externalContainerId, &profilePresentation_, activeProfileCanvas());
     if (!hit.has_value() || hit->asset == nullptr)
     {
         clearProfileItemContext();
@@ -4038,14 +4092,17 @@ bool App::submitInventoryUi(const InventoryCommand &command, std::string transac
     } else submission=openedBaseGroundContainerId_
         ? gameFlow_.requestBaseGroundContainerInventory(*openedBaseGroundContainerId_,command,std::move(transactionId))
         : gameSession_.requestProfileInventory(command,std::move(transactionId));
+    const AssetInstanceId item = std::visit([](const auto &op){ return op.instanceId; }, command);
     if(!submission.accepted) {
+        if (fieldKitActive()) { fieldKitReceiptId_ = item; fieldKitReceiptSucceeded_ = false; fieldKitReceiptTick_ = SDL_GetTicks(); }
         uiMessage_=submission.receipt.message;gameAudio_.play(SoundEventId::UiDeny);return false;
     }
     if(submission.pending) {
         pendingInventoryUiFeedback_.insert_or_assign(submission.requestId,
-            PendingInventoryUiFeedback{std::move(successMessage),sound});
+            PendingInventoryUiFeedback{std::move(successMessage),sound,item});
         uiMessage_="SAVING INVENTORY";
     } else {
+        if (fieldKitActive()) { fieldKitReceiptId_ = item; fieldKitReceiptSucceeded_ = true; fieldKitReceiptTick_ = SDL_GetTicks(); }
         uiMessage_=std::move(successMessage);gameAudio_.play(sound);
     }
     return true;
@@ -4076,6 +4133,11 @@ void App::updateInventoryUiPersistence(float deltaTime)
     consumeProfileUiCompletions();
     for(const auto &completion:gameSession_.takeInventoryUiCompletions()) {
         const auto found=pendingInventoryUiFeedback_.find(completion.requestId);
+        if (found != pendingInventoryUiFeedback_.end() && fieldKitActive()) {
+            fieldKitReceiptId_ = found->second.item;
+            fieldKitReceiptSucceeded_ = completion.succeeded;
+            fieldKitReceiptTick_ = SDL_GetTicks();
+        }
         if(!completion.succeeded) {
             uiMessage_=completion.message;gameAudio_.play(SoundEventId::UiDeny);
             pendingInventoryBarrierAction_={};
@@ -5020,6 +5082,19 @@ void App::processEvents()
             deploymentUi_.confirmAfterInventorySave = false;
             if (deploymentUi_.confirmationKey) deploymentWarningArmed_ = false;
             deploymentUi_.confirmationKey.reset();
+        }
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && windowHasInputFocus_ &&
+            fieldKit_ && fieldKitPageOpen() && !pauseMenu_.isOpen() && !profileDetailsAsset_ &&
+            !profileContextMenu_ && !inventoryWeaponComponentsOpen_ && !uiPointerPressed_ &&
+            !profileInventoryInteraction_.pointerGestureActive() && pendingInventoryUiEvents_.empty() &&
+            (event.key.scancode == SDL_SCANCODE_F2 || event.key.scancode == SDL_SCANCODE_F3)) {
+            if (event.key.scancode == SDL_SCANCODE_F2) {
+                fieldKitLegacy_ = !fieldKitLegacy_;
+                fieldKitWasOpen_ = false;
+                profilePresentation_.chestScroll = 0;
+                clearProfileItemContext();
+            } else fieldKitReducedMotion_ = !fieldKitReducedMotion_;
+            continue;
         }
         if (routeSquadDeploymentShortcut(event)) continue;
         input_.handleEvent(event);
@@ -12851,7 +12926,17 @@ void App::renderProfileDragFeedback(
 
     ProfileDropFeedback feedback;
     const auto target = profileInventoryInteraction_.hoveredTarget();
-    if (target.has_value())
+    const auto *canvas = activeProfileCanvas();
+    const bool currentProjection = canvas && fieldKitProjection_.source == &profile &&
+        fieldKitProjection_.profileId == profile.profileId && fieldKitProjection_.revision == profile.revision;
+    const bool cacheable = currentProjection && target &&
+        (std::holds_alternative<StoredCellTarget>(*target) || std::holds_alternative<EquipmentSlotTarget>(*target));
+    auto &hint = fieldKitProjection_.ordinaryDrop;
+    if (cacheable && hint && hint->request.source == *source && hint->request.target == *target) {
+        feedback.kind = hint->allowed ? ProfileDropFeedbackKind::Ordinary : ProfileDropFeedbackKind::Invalid;
+        feedback.label = hint->label;
+    }
+    else if (target.has_value())
     {
         const ProfileDropRequest request{*source, *target};
         std::visit(
@@ -13051,6 +13136,7 @@ void App::renderProfileDragFeedback(
                 }
             },
             *target);
+        if (cacheable) hint = FieldKitProjection::DropHint{request,feedback.kind == ProfileDropFeedbackKind::Ordinary,feedback.label};
     }
 
     if (inRaid && raidSceneContainerRoot(profile, source->instanceId) && target &&
@@ -13069,6 +13155,17 @@ void App::renderProfileDragFeedback(
         color = SDL_Color{74, 158, 232, 255};
     }
 
+    std::vector<ProfileGridView> views;
+    if (currentProjection && sameItemContextView(fieldKitProjection_.view,profilePresentation_)) {
+        views.reserve(fieldKitProjection_.grids.size());
+        for (const auto &grid : fieldKitProjection_.grids) {
+            const auto &v=grid.viewport;
+            views.push_back({grid.container,v.x-v.origin.x*v.cellSize,v.y-v.origin.y*v.cellSize,
+                             v.cellSize,{},grid.clip,v,!grid.carried});
+        }
+    } else {
+        views=profileGridViews(profile, includeStash, externalContainerId, &profilePresentation_, canvas);
+    }
     if (target.has_value())
     {
         std::optional<SDL_FRect> targetBounds;
@@ -13078,9 +13175,7 @@ void App::renderProfileDragFeedback(
                 using Target = std::decay_t<decltype(typedTarget)>;
                 if constexpr (std::is_same_v<Target, StoredCellTarget>)
                 {
-                    for (const ProfileGridView &view : profileGridViews(
-                             profile, includeStash, externalContainerId,
-                             &profilePresentation_))
+                    for (const ProfileGridView &view : views)
                     {
                         if (view.container == typedTarget.location.container)
                         {
@@ -13095,12 +13190,12 @@ void App::renderProfileDragFeedback(
                 }
                 else if constexpr (std::is_same_v<Target, EquipmentSlotTarget>)
                 {
-                    targetBounds = equipmentSlotRect(typedTarget.slot);
+                    targetBounds = equipmentSlotRect(typedTarget.slot, canvas);
                 }
                 else if constexpr (
                     std::is_same_v<Target, BaseGroundTarget>)
                 {
-                    targetBounds = profileBaseGroundDropRect();
+                    targetBounds = profileBaseGroundDropRect(canvas);
                 }
                 else
                 {
@@ -13125,9 +13220,7 @@ void App::renderProfileDragFeedback(
                     }
                     if (const AssetRecord *targetAsset = profile.assets.find(id))
                     {
-                        targetBounds = profileAssetBounds(
-                            profile, *targetAsset, includeStash,
-                            externalContainerId, &profilePresentation_);
+                        targetBounds = profileAssetBounds(profile,*targetAsset,views,canvas);
                     }
                 }
             },
@@ -13140,9 +13233,7 @@ void App::renderProfileDragFeedback(
                 if (const auto *stored = std::get_if<StoredAssetLocation>(&gun->location))
                     targetGrid = stored->container;
         if (targetBounds && targetGrid)
-            for (const auto &view :
-                 profileGridViews(profile, includeStash, externalContainerId,
-                                  &profilePresentation_))
+            for (const auto &view : views)
                 if (view.container == *targetGrid &&
                     view.clip)
                 {
@@ -13182,12 +13273,22 @@ void App::renderProfileDragFeedback(
     {
         ghost.quantity = *visual->selectedQuantity;
     }
+    float ghostCell = kProfileItemCell;
+    if (canvas) {
+        ghostCell = carriedMetrics(canvas).bagCell;
+        for (const auto &view : views) {
+            if (view.clip && contains(*view.clip,visual->pointerPosition)) {
+                ghostCell = view.cellSize;
+                break;
+            }
+        }
+    }
     const SDL_FRect ghostBounds{
-        visual->pointerPosition.x - visual->grabOffsetInCells.x * kProfileItemCell,
-        visual->pointerPosition.y - visual->grabOffsetInCells.y * kProfileItemCell,
-        static_cast<float>(visual->footprint.width) * kProfileItemCell,
-        static_cast<float>(visual->footprint.height) * kProfileItemCell};
-    renderProfileAsset(ghost, ghostBounds, kProfileItemCell, 150);
+        visual->pointerPosition.x - visual->grabOffsetInCells.x * ghostCell,
+        visual->pointerPosition.y - visual->grabOffsetInCells.y * ghostCell,
+        static_cast<float>(visual->footprint.width) * ghostCell,
+        static_cast<float>(visual->footprint.height) * ghostCell};
+    renderProfileAsset(ghost, ghostBounds, ghostCell, 150);
     SDL_SetRenderDrawColor(renderer_, color.r, color.g, color.b, 255);
     SDL_RenderRect(renderer_, &ghostBounds);
     uiTextRenderer_.render(
@@ -13478,6 +13579,112 @@ void App::renderDeveloperWeaponPanel()
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
 }
 
+void App::rebuildFieldKitProjection(const ProfileState &profile)
+{
+    auto &page = fieldKitProjection_;
+    const auto &content = publishedContentRegistry();
+    page = {};
+    page.source = &profile;
+    page.profileId = profile.profileId;
+    page.revision = profile.revision;
+    page.maxScroll = maximumProfileCarriedScroll(profile, content, carriedMetrics(fieldKit_.get()));
+    profilePresentation_.chestScroll = std::clamp(profilePresentation_.chestScroll, 0, page.maxScroll);
+    page.view = profilePresentation_;
+    page.weightGrams = gameSession_.currentRaidCarriedWeightGrams();
+    const auto views = profileGridViews(profile, true, std::nullopt, &page.view, fieldKit_.get());
+    for (const auto &view : views) {
+        if (!view.viewport || !view.clip) continue;
+        FieldKitGrid grid{view.container, *view.viewport, *view.clip, view.label, 0, {}, !view.rightPanel};
+        if (grid.carried) {
+            if (const auto *owner = profile.assets.find(view.container.ownerAssetId)) {
+                const auto &definition = content.item(owner->definitionId);
+                grid.heading = definition.displayName;
+                if (definition.containerCompartments.size() > 1)
+                    grid.heading += fmt::format("  {}/{}", view.container.compartmentIndex + 1,
+                                               definition.containerCompartments.size());
+            }
+        } else {
+            grid.heading = view.container == ProfileContainerId::legacyOverflow() ? "LEGACY ITEMS"
+                : view.container == ProfileContainerId::baseIntake() ? "UNASSIGNED RETURNS" : "WAREHOUSE";
+        }
+        for (const auto *asset : assetsInContainer(profile, view.container)) {
+            const auto &stored = std::get<StoredAssetLocation>(asset->location);
+            const auto shape = inventoryFootprint(content.item(asset->definitionId), asset->orientation);
+            grid.occupied += shape.width * shape.height;
+            const auto b = view.viewport->bounds(stored.origin, shape);
+            const SDL_FRect cell{b.x, b.y, b.width, b.height};
+            if (SDL_HasRectIntersectionFloat(&cell, &*view.clip))
+                grid.items.push_back({asset->instanceId, cell});
+        }
+        std::sort(grid.items.begin(),grid.items.end(),[](const auto &a,const auto &b) {
+            return a.bounds.y==b.bounds.y ? a.bounds.x<b.bounds.x : a.bounds.y<b.bounds.y;
+        });
+        page.grids.push_back(std::move(grid));
+    }
+    for (auto slot : kProfileEquipmentSlots)
+        page.slots.push_back({slot, equipmentSlotRect(slot,fieldKit_.get()), installedMagazineRect(slot,fieldKit_.get()), equipmentSlotLabel(slot)});
+    for (const auto &[id, asset] : profile.assets.records()) {
+        if (const auto *gear = std::get_if<EquippedAssetLocation>(&asset.location))
+            page.equipped.emplace(gear->slot, id);
+        else if (const auto *mag = std::get_if<InstalledMagazineLocation>(&asset.location))
+            page.magazines.emplace(mag->weaponAssetId, id);
+        else if (const auto *stored = std::get_if<StoredAssetLocation>(&asset.location)) {
+            page.hasLegacy |= stored->container.kind == ProfileContainerKind::LegacyOverflow;
+            page.hasReturns |= stored->container == ProfileContainerId::baseIntake();
+        }
+    }
+    if (fieldKitSelection_) {
+        const auto selected=*fieldKitSelection_;
+        const auto worn=[&](const auto &entry){ return entry.second==selected; };
+        const bool onPage=std::any_of(page.equipped.begin(),page.equipped.end(),worn) ||
+            std::any_of(page.magazines.begin(),page.magazines.end(),worn) ||
+            std::any_of(page.grids.begin(),page.grids.end(),[&](const auto &grid) {
+                return std::any_of(grid.items.begin(),grid.items.end(),[&](const auto &item){return item.id==selected;});
+            });
+        if (!onPage) { fieldKitSelection_.reset(); fieldKitDetailId_=0; fieldKitDetailProgress_=0; }
+    }
+}
+
+bool App::renderFieldKit()
+{
+    if (!fieldKit_->draw(uiTextRenderer_.language() == UiLanguage::SimplifiedChinese)) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Field kit unavailable. Restoring storage layout.");
+        fieldKitLegacy_ = true;
+        profileInventoryInteraction_.reset();
+        clearProfileItemContext();
+        return false;
+    }
+    const auto &profile = gameSession_.profileForInventoryPresentation();
+    if (!fieldKitWasOpen_ || fieldKitProjection_.source != &profile ||
+        fieldKitProjection_.profileId != profile.profileId || fieldKitProjection_.revision != profile.revision ||
+        !sameItemContextView(fieldKitProjection_.view, profilePresentation_))
+        rebuildFieldKitProjection(profile);
+    const Uint64 now = SDL_GetTicks();
+    const float dt = fieldKitWasOpen_ ? std::min(0.25F, static_cast<float>(now-fieldKitLastTick_)/1000.0F) : 0;
+    if (!fieldKitWasOpen_) fieldKitOpenProgress_ = 0;
+    fieldKitWasOpen_ = true;
+    fieldKitLastTick_ = now;
+    fieldKitOpenProgress_ = fieldKitReducedMotion_ ? 1.0F : std::min(1.0F, fieldKitOpenProgress_ + dt / .18F);
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    renderFieldKitContents(profile);
+    for (const auto &grid : fieldKitProjection_.grids)
+        if (!grid.carried) renderFieldKitToolbar(grid.viewport, fieldKitProjection_.hasReturns, fieldKitProjection_.hasLegacy);
+    updateProfileItemContext(0);
+    if (!inventoryWeaponComponentsOpen_ && !profileContextMenu_) {
+        renderFieldKitDetail(profile, dt);
+        if (SDL_GetModState() & SDL_KMOD_SHIFT) renderProfileItemCard(true, false);
+    }
+    renderProfileDragFeedback(true, false, std::nullopt);
+    if (inventoryWeaponComponentsOpen_) renderWeaponComponents();
+    else renderProfileContextMenu(false);
+    if (fieldKitOpenProgress_ < 1) {
+        SDL_SetRenderDrawColor(renderer_, 17,19,24, static_cast<Uint8>(65 * (1-fieldKitOpenProgress_)));
+        SDL_RenderFillRect(renderer_, nullptr);
+    }
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+    return true;
+}
+
 void App::renderProfileInventory(
     bool includeStash,
     bool inRaid,
@@ -13488,6 +13695,7 @@ void App::renderProfileInventory(
     if (freightCrate && !gameSession_.raidSceneContainerAvailable(*externalContainerId))
         return;
     if(profileDetailsAsset_) {renderProfileWeaponDetails();return;}
+    if (includeStash && !inRaid && !externalContainerId && fieldKitActive() && renderFieldKit()) return;
     const auto &profile=gameSession_.profileForInventoryPresentation();
     const bool right=includeStash || externalContainerId.has_value();
     SDL_SetRenderDrawBlendMode(renderer_,SDL_BLENDMODE_BLEND);
@@ -15524,6 +15732,7 @@ void App::shutdown()
     playerAtlas_.reset();
     urbanWildlifeArt_.reset();
     assetRoot_.clear();
+    fieldKit_.reset();
     urbanWildlifeArtLoadAttempted_ = false;
     scavengerMoveTexture_.reset();
     scavengerIdleTexture_.reset();
@@ -15933,12 +16142,27 @@ SDL_FRect personalInventoryTabRect(int tab)
 {
     return {42.0F + tab * 192.0F, 94, 184, 32};
 }
-SDL_FRect inventoryPreviousPageRect() { return {808, 94, 64, 26}; }
-SDL_FRect inventoryNextPageRect() { return {1192, 94, 64, 26}; }
-SDL_FRect inventoryReturnsRect() { return {1004, 64, 120, 24}; }
-SDL_FRect inventoryLegacyOverflowRect() { return {1132, 64, 124, 24}; }
-SDL_FRect inventoryLocateRect() { return {808, 602, 448, 26}; }
-SDL_FRect inventoryReturnViewRect() { return {1080, 94, 104, 26}; }
+SDL_FRect inventoryPageStatusRect(const UiFieldCanvas *canvas) {
+    return canvas ? canvas->bounds("page-status") : SDL_FRect{880,94,188,26};
+}
+SDL_FRect inventoryPreviousPageRect(const UiFieldCanvas *canvas = nullptr) {
+    return canvas ? canvas->bounds("page-prev") : SDL_FRect{808, 94, 64, 26};
+}
+SDL_FRect inventoryNextPageRect(const UiFieldCanvas *canvas = nullptr) {
+    return canvas ? canvas->bounds("page-next") : SDL_FRect{1192, 94, 64, 26};
+}
+SDL_FRect inventoryReturnsRect(const UiFieldCanvas *canvas = nullptr) {
+    return canvas ? canvas->bounds("tab-returns") : SDL_FRect{1004, 64, 120, 24};
+}
+SDL_FRect inventoryLegacyOverflowRect(const UiFieldCanvas *canvas = nullptr) {
+    return canvas ? canvas->bounds("tab-legacy") : SDL_FRect{1132, 64, 124, 24};
+}
+SDL_FRect inventoryLocateRect(const UiFieldCanvas *canvas = nullptr) {
+    return canvas ? canvas->bounds("locate") : SDL_FRect{808, 602, 448, 26};
+}
+SDL_FRect inventoryReturnViewRect(const UiFieldCanvas *canvas = nullptr) {
+    return canvas ? canvas->bounds("return-view") : SDL_FRect{1080, 94, 104, 26};
+}
 } // namespace
 
 void App::locateProfileInventoryAsset(AssetInstanceId id, bool includeStash,
@@ -15951,18 +16175,20 @@ void App::locateProfileInventoryAsset(AssetInstanceId id, bool includeStash,
     const auto *stored = std::get_if<StoredAssetLocation>(&asset->location);
     if (!stored)
         return;
-    for(const auto &grid:layoutProfileCarriedGrids(profile,publishedContentRegistry(),0))
+    const auto metrics = carriedMetrics(activeProfileCanvas());
+    for(const auto &grid:layoutProfileCarriedGrids(profile,publishedContentRegistry(),0,metrics))
         if(grid.container==stored->container) {
             const auto f=inventoryFootprint(publishedContentRegistry().item(asset->definitionId),asset->orientation);
-            const float top=grid.bounds.y+stored->origin.y*kProfileItemCell;
-            const float bottom=top+f.height*kProfileItemCell;
-            if(top-profilePresentation_.chestScroll<128)profilePresentation_.chestScroll=static_cast<int>(top-128);
-            else if(bottom-profilePresentation_.chestScroll>632)profilePresentation_.chestScroll=static_cast<int>(bottom-632);
-            profilePresentation_.chestScroll=std::clamp(profilePresentation_.chestScroll,0,maximumProfileCarriedScroll(profile,publishedContentRegistry()));
+            const float top=grid.bounds.y+stored->origin.y*grid.cellSize;
+            const float bottom=top+f.height*grid.cellSize;
+            const float clipBottom=metrics.clip.y+metrics.clip.height;
+            if(top-profilePresentation_.chestScroll<metrics.clip.y)profilePresentation_.chestScroll=static_cast<int>(std::floor(top-metrics.clip.y));
+            else if(bottom-profilePresentation_.chestScroll>clipBottom)profilePresentation_.chestScroll=static_cast<int>(std::ceil(bottom-clipBottom));
+            profilePresentation_.chestScroll=std::clamp(profilePresentation_.chestScroll,0,maximumProfileCarriedScroll(profile,publishedContentRegistry(),metrics));
             clearProfileItemContext();return;
         }
     for (const auto &view : profileGridViews(profile, includeStash, external,
-                                             &profilePresentation_))
+                                             &profilePresentation_, activeProfileCanvas()))
     {
         if (view.container != stored->container || !view.viewport)
             continue;
@@ -16041,6 +16267,7 @@ bool App::handleProfilePresentationEvent(
     std::optional<AssetInstanceId> external)
 {
     const auto &profile = gameSession_.profileForInventoryPresentation();
+    const auto *canvas = activeProfileCanvas();
     const auto *pointer = std::get_if<InventoryPointerEvent>(&event);
     const auto *navigation = std::get_if<InventoryNavigationEvent>(&event);
     if (pointer)
@@ -16066,11 +16293,11 @@ bool App::handleProfilePresentationEvent(
                 profile, point, includeStash, !raid && !external, offset,
                 source ? std::optional<AssetInstanceId>{source->instanceId}
                        : std::nullopt,
-                external, &profilePresentation_));
+                external, &profilePresentation_, activeProfileCanvas()));
     };
     if (press && !profileInventoryInteraction_.pointerGestureActive())
     {
-        if (includeStash && contains(inventoryReturnsRect(), point) &&
+        if (includeStash && contains(inventoryReturnsRect(canvas), point) &&
             !assetsInContainer(profile, ProfileContainerId::baseIntake())
                  .empty())
         {
@@ -16079,7 +16306,7 @@ bool App::handleProfilePresentationEvent(
             refresh();
             return true;
         }
-        if (includeStash && contains(inventoryLegacyOverflowRect(), point) &&
+        if (includeStash && contains(inventoryLegacyOverflowRect(canvas), point) &&
             !assetsInContainer(profile, ProfileContainerId::legacyOverflow())
                  .empty())
         {
@@ -16104,7 +16331,7 @@ bool App::handleProfilePresentationEvent(
                 }
             }
         if (profilePresentation_.returnContainer &&
-            contains(inventoryReturnViewRect(), point))
+            contains(inventoryReturnViewRect(canvas), point))
         {
             profilePresentation_.remember(*profilePresentation_.returnContainer,
                                           profilePresentation_.returnOrigin);
@@ -16113,7 +16340,7 @@ bool App::handleProfilePresentationEvent(
             return true;
         }
         if (profilePresentation_.locateAsset &&
-            contains(inventoryLocateRect(), point))
+            contains(inventoryLocateRect(canvas), point))
         {
             const auto id = *profilePresentation_.locateAsset;
             if (const auto *asset = profile.assets.find(id))
@@ -16146,7 +16373,7 @@ bool App::handleProfilePresentationEvent(
         }
     }
     const auto views = profileGridViews(profile, includeStash, external,
-                                        &profilePresentation_);
+                                        &profilePresentation_, activeProfileCanvas());
     for (const auto &view : views)
         if (view.clip && contains(*view.clip, point))
         {
@@ -16155,26 +16382,30 @@ bool App::handleProfilePresentationEvent(
         }
     int pageDelta = navigation ? navigation->pageDelta : 0;
     const bool restorePage = press && (includeStash || external) &&
-                             contains(SDL_FRect{880, 94, 188, 26}, point);
+                             contains(inventoryPageStatusRect(canvas), point);
     if (press && (includeStash || external))
     {
-        if (contains(inventoryPreviousPageRect(), point))
+        if (contains(inventoryPreviousPageRect(canvas), point))
             pageDelta = -1;
-        if (contains(inventoryNextPageRect(), point))
+        if (contains(inventoryNextPageRect(canvas), point))
             pageDelta = 1;
         // Explicit page buttons select the external/right side.
         if (pageDelta || restorePage)
             for (const auto &v : views)
-                if (v.clip && v.clip->x >= 808)
+                if (v.rightPanel)
                     profilePresentation_.lastTarget = v.container;
     }
+    if (canvas && pageDelta)
+        for (const auto &view : views)
+            if (view.rightPanel) profilePresentation_.lastTarget = view.container;
     if (!navigation && !pageDelta && !restorePage)
         return false;
-    if (navigation && !navigation->pageDelta && kProfileCarriedClip.contains(point))
+    const auto metrics=carriedMetrics(canvas);
+    if (navigation && !navigation->pageDelta && metrics.clip.contains(point))
     {
         profilePresentation_.chestScroll = std::clamp(
-            profilePresentation_.chestScroll + navigation->rows * static_cast<int>(kProfileItemCell),
-            0,maximumProfileCarriedScroll(profile,publishedContentRegistry()));
+            profilePresentation_.chestScroll + navigation->rows * static_cast<int>(metrics.bagCell),
+            0,maximumProfileCarriedScroll(profile,publishedContentRegistry(),metrics));
         refresh();
         return true;
     }
@@ -16184,7 +16415,7 @@ bool App::handleProfilePresentationEvent(
             selected = &view;
     if (!selected)
         for (const auto &view : views)
-            if (view.clip && view.clip->x >= 808)
+            if (view.rightPanel)
             {
                 selected = &view;
                 break;
@@ -16205,7 +16436,8 @@ bool App::handleProfilePresentationEvent(
 
 void App::updateProfilePresentationHover(float deltaTime)
 {
-    if (!inventoryOverlayState_.isOpen() || inventoryWeaponComponentsOpen_ ||
+    const bool warehouse = fieldKitPageOpen();
+    if ((!inventoryOverlayState_.isOpen() && !warehouse) || inventoryWeaponComponentsOpen_ ||
         profileDetailsAsset_ ||
         !profileInventoryInteraction_.activeDragVisual())
     {
@@ -16214,20 +16446,17 @@ void App::updateProfilePresentationHover(float deltaTime)
         return;
     }
     int tab = -1;
+    const auto *canvas = activeProfileCanvas();
     const bool raid = gameFlow_.state() == GameFlowState::Raid;
     const auto external =
         raid ? openedRaidSceneContainerId_ : openedBaseGroundContainerId_;
-    if (!raid && !external && inventoryOverlayState_.showsExternalContainer() &&
-        !assetsInContainer(gameSession_.profileForInventoryPresentation(),
-                           ProfileContainerId::baseIntake())
-             .empty() &&
-        contains(inventoryReturnsRect(), profilePresentationPointer_))
+    if (warehouse &&
+        contains(inventoryReturnsRect(canvas), profilePresentationPointer_) &&
+        !assetsInContainer(gameSession_.profileForInventoryPresentation(), ProfileContainerId::baseIntake()).empty())
         tab = 3;
-    if (!raid && !external && inventoryOverlayState_.showsExternalContainer() &&
-        !assetsInContainer(gameSession_.profileForInventoryPresentation(),
-                           ProfileContainerId::legacyOverflow())
-             .empty() &&
-        contains(inventoryLegacyOverflowRect(), profilePresentationPointer_))
+    if (warehouse &&
+        contains(inventoryLegacyOverflowRect(canvas), profilePresentationPointer_) &&
+        !assetsInContainer(gameSession_.profileForInventoryPresentation(), ProfileContainerId::legacyOverflow()).empty())
         tab = 5;
     if (external &&
         contains(SDL_FRect{1004, 64, 136, 24}, profilePresentationPointer_))
@@ -16282,6 +16511,46 @@ void App::updateProfilePresentationHover(float deltaTime)
                                   profilePresentationPointer_},
             raid);
     }
+}
+
+void App::renderFieldKitToolbar(const ProfileInventoryViewport &view, bool hasReturns, bool hasLegacy)
+{
+    const auto *canvas = fieldKit_.get();
+    const bool english = uiTextRenderer_.language() == UiLanguage::English;
+    const auto button = [&](SDL_FRect rect, std::string_view label, bool enabled = true,
+                            bool active = false, bool outline = true) {
+        const bool hover = enabled && windowHasInputFocus_ && pointerWorldPosition_ &&
+                           uiPointerInside_ && uiContains(rect,*pointerWorldPosition_);
+        if (outline) {
+            SDL_SetRenderDrawColor(renderer_,hover || active ? 68 : 42,hover || active ? 71 : 47,hover || active ? 75 : 51,255);
+            SDL_RenderFillRect(renderer_,&rect);
+            SDL_SetRenderDrawColor(renderer_,active ? 230 : 114,active ? 196 : 119,active ? 149 : 122,255);
+            SDL_RenderRect(renderer_,&rect);
+        }
+        SDL_SetRenderDrawColor(renderer_,enabled ? 237 : 155,enabled ? 231 : 159,enabled ? 220 : 161,255);
+        const int size=rect.w < 40 ? 17 : 13;
+        uiTextRenderer_.renderBox(renderer_,{rect.x+2,rect.y+1,rect.w-4,rect.h-1},
+                                  label,{size,UiTextAlign::Center,1});
+    };
+    if (hasReturns)
+        button(inventoryReturnsRect(canvas), profilePresentation_.returns
+            ? (english ? "Back to stash" : "返回仓储") : (english ? "Unassigned returns" : "待领取返还"),
+            true,profilePresentation_.returns);
+    if (hasLegacy)
+        button(inventoryLegacyOverflowRect(canvas),profilePresentation_.legacyOverflow
+            ? (english ? "Back to stash" : "返回仓储") : (english ? "Legacy · withdraw only" : "旧档待整理 · 只能取出"),
+            true,profilePresentation_.legacyOverflow);
+    button(inventoryPreviousPageRect(canvas),"‹",view.page()>0);
+    button(inventoryNextPageRect(canvas),"›",view.page()+1<view.pageCount());
+    const bool locating = !view.isolatedPages &&
+        (view.origin.x % view.window.width != 0 || view.origin.y % view.window.height != 0);
+    auto pageLabel = fmt::format("{} / {}",view.page()+1,view.pageCount());
+    if (locating) pageLabel += english ? " · Restore page" : " · 回到整页";
+    button(inventoryPageStatusRect(canvas),pageLabel,true,locating,locating);
+    if (!view.isolatedPages && profilePresentation_.returnContainer)
+        button(inventoryReturnViewRect(canvas),english ? "Previous view" : "返回原视图");
+    if (profilePresentation_.locateAsset)
+        button(inventoryLocateRect(canvas),english ? "Locate item" : "定位物品");
 }
 
 void App::renderProfileInventoryToolbar(bool includeStash, bool inRaid,
@@ -16403,6 +16672,7 @@ void App::clearProfileItemHover() noexcept {
     profileItemCardValid_ = false;
 }
 void App::clearProfileItemContext() noexcept {
+    fieldKitSelection_.reset();
     if (profileContextMenu_ && profileContextMenu_->press.held) {
         profileMenuReleaseGuard_ = true;
         input_.suppressPrimaryPointerUntilRelease();
@@ -16457,9 +16727,9 @@ void App::handleProfileContextMenuClick(MousePosition position, bool inRaid) {
     const auto previewRevision = profileContextMenu_->source.expectedRevision;
     const auto sourcePoint = profileContextMenu_->position;
     const auto external = inRaid ? openedRaidSceneContainerId_ : openedBaseGroundContainerId_;
-    const bool stash = !inRaid && inventoryOverlayState_.showsExternalContainer() && !external;
+    const bool stash = !inRaid && (inventoryOverlayState_.showsExternalContainer() || gameFlow_.activeBaseFacility() == BaseFacilityKind::Storage) && !external;
     const auto hit = profileAssetHitAt(gameSession_.profileForInventoryPresentation(), sourcePoint, stash,
-                                     external, &profilePresentation_);
+                                     external, &profilePresentation_, activeProfileCanvas());
     const auto actions = availableProfileItemActions(id, inRaid);
     const bool stillAvailable = hit && hit->asset && hit->asset->instanceId == id &&
         std::any_of(actions.begin(), actions.end(),
@@ -16532,6 +16802,12 @@ void App::cycleProfileFireMode(AssetInstanceId id) {
 }
 
 void App::updateProfileItemContext(float seconds) {
+    if (fieldKitWasOpen_ && !fieldKitActive()) {
+        fieldKitWasOpen_ = false;
+        fieldKitSelection_.reset();
+        fieldKitDetailId_ = 0;
+        fieldKitDetailProgress_ = 0;
+    }
     const bool raid = gameFlow_.state() == GameFlowState::Raid;
     const bool active = inventoryOverlayState_.isOpen() ||
         (gameFlow_.state() == GameFlowState::Base &&
@@ -16553,7 +16829,7 @@ void App::updateProfileItemContext(float seconds) {
         !pointerWorldPosition_) { clearProfileItemHover(); return; }
     const auto &profile = gameSession_.profileForInventoryPresentation();
     const auto external = raid ? openedRaidSceneContainerId_ : openedBaseGroundContainerId_;
-    const bool stash = !raid && inventoryOverlayState_.showsExternalContainer() && !external;
+    const bool stash = !raid && (inventoryOverlayState_.showsExternalContainer() || gameFlow_.activeBaseFacility() == BaseFacilityKind::Storage) && !external;
     const bool contextChanged = !profileItemView_ ||
         !sameItemContextView(*profileItemView_, profilePresentation_) ||
         profileItemProfile_ != profile.profileId ||
@@ -16576,7 +16852,7 @@ void App::updateProfileItemContext(float seconds) {
         // Hit-test only on actual pointer/content/view changes. A stationary
         // hover does not rescan the warehouse or rebuild its information.
         const auto hit = profileAssetHitAt(profile, {point.x, point.y}, stash,
-                                          external, &profilePresentation_);
+                                          external, &profilePresentation_, activeProfileCanvas());
         const auto id = hit && hit->asset ? hit->asset->instanceId : 0;
         if (id != profileItemHover_.instanceId ||
             (profileItemHoverSource_ && !profileDragSourceMatches(profile, *profileItemHoverSource_))) {
