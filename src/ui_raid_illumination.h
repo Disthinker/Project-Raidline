@@ -10,6 +10,9 @@ using UiIlluminationTriangle = std::array<Vec2, 3>;
 [[nodiscard]] std::vector<UiIlluminationTriangle> clipUiIlluminatedObservation(
     const RaidVisibilityProjection &, Rect visible);
 
+inline constexpr Uint8 kUiObservationShadeAlpha = 18;
+float uiTerrainAmbient(RaidLightEnvironment environment) noexcept;
+void drawUiTerrainAmbient(SDL_Renderer *, Rect visible, float brightness);
 void drawUiThrownIllumination(SDL_Renderer *,
     const std::array<RaidVisibilityProjection, 2> &, Rect visible,
     float glareSeconds = 0.0F);

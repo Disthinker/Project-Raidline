@@ -1835,6 +1835,9 @@ bool App::initialize(std::string_view testProfile)
         }
     }
 
+#if defined(RAIDLINE_LIGHTING_DEBUG_CONSOLE)
+    lightingConsoleEnabled_ = testProfile == "lighting-console-v5";
+#endif
     std::filesystem::path persistenceDirectory;
     if (testProfile.empty())
     {
@@ -1883,7 +1886,14 @@ bool App::initialize(std::string_view testProfile)
                 }
             }
         }
-        if (failure.empty() &&
+        // The lighting scene creates its own in-memory equipment on entry.
+        // A fresh dedicated directory needs no borrowed player save.
+        std::error_code primaryError, backupError;
+        const bool freshLightingTrial = lightingConsoleEnabled_ && failure.empty() &&
+            !std::filesystem::exists(persistenceDirectory / "profile.json", primaryError) &&
+            !std::filesystem::exists(persistenceDirectory / "profile.backup.json", backupError) &&
+            !primaryError && !backupError;
+        if (failure.empty() && !freshLightingTrial &&
             !SaveRepository{persistenceDirectory}.load(publishedContentRegistry()).profile)
         {
             failure = fmt::format("主档：{}\n备份：{}",
@@ -2478,6 +2488,13 @@ void App::handlePauseMenuCommand(PauseMenuCommand command)
         pauseMenu_.showSettings();
         break;
     case PauseMenuCommand::MainMenu:
+        if (gameSession_.developerLightingPreset() && gameFlow_.leaveDeveloperRange()) {
+            closeInventory();
+            pauseMenu_.close();
+            developerRangePanelOpen_ = false;
+            uiMessage_.clear();
+            break;
+        }
         if(gameSession_.developerRangeActive())static_cast<void>(gameFlow_.leaveDeveloperRange());
         trackProfileUiSubmission(gameSession_.requestWorldDurabilityBarrier(),[this](const ProfileUiCompletion &completion) {
             if(!completion.succeeded){uiMessage_=completion.message;return;}
@@ -4146,6 +4163,10 @@ void App::requestQuitAfterInventory()
     if(pendingInventoryBarrierAction_) {
         pendingInventoryBarrierAction_=[this]{requestQuitAfterInventory();};return;
     }
+    if (gameSession_.developerLightingPreset()) {
+        if (gameFlow_.leaveDeveloperRange()) running_ = false;
+        return;
+    }
     if(gameFlow_.state()==GameFlowState::MainMenu){running_=false;return;}
     if(gameSession_.developerRangeActive())static_cast<void>(gameFlow_.leaveDeveloperRange());
     trackProfileUiSubmission(gameSession_.requestWorldDurabilityBarrier(),[this](const ProfileUiCompletion &completion) {
@@ -5050,6 +5071,8 @@ void App::processEvents()
                 closeFieldIntelligenceTrade();
                 closeFireSupportOrders();
                 windowHasInputFocus_ = false;
+                if (lightingConsoleEnabled_ && gameSession_.developerLightingPreset())
+                    developerRangePanelOpen_ = false;
                 homeFoundingPrompt_.reset();
                 static_cast<void>(
                     SDL_SetWindowRelativeMouseMode(window_, false));
@@ -5157,6 +5180,7 @@ void App::processEvents()
             requestQuitAfterInventory();
             continue;
         }
+        if (routeLightingConsoleEvent(event)) continue;
         if (routeFieldIntelligenceTradeInput(event)) continue;
         if((pendingInventoryBarrierAction_ || profileUiBusy()) &&
            (event.type==SDL_EVENT_KEY_DOWN || event.type==SDL_EVENT_MOUSE_BUTTON_DOWN ||
@@ -6179,7 +6203,8 @@ void App::updateGame(float deltaTime)
     }
     if (!gameSession_.developerRangeActive())
     {
-        developerRangePanelOpen_ = false;
+        if (!(lightingConsoleEnabled_ && gameFlow_.state() == GameFlowState::MainMenu))
+            developerRangePanelOpen_ = false;
         if (savedRangeDeveloperSettings_)
         {
             developerInfiniteAmmoEnabled_ = (*savedRangeDeveloperSettings_)[0];
@@ -8141,6 +8166,24 @@ void App::renderStashOverlay()
 void App::renderBackground(bool drawOutdoorDetails, bool terrainOnly,
                            std::optional<Rect> worldView)
 {
+    if (const auto preset = gameSession_.developerLightingPreset())
+    {
+        const Vec2 size = gameSession_.world().raidSpaceWorldSize();
+        const SDL_FRect floor{0, 0, size.x, size.y};
+        SDL_SetRenderDrawColor(renderer_, 107, 108, 102, 255);
+        SDL_RenderFillRect(renderer_, &floor);
+        if (drawOutdoorDetails)
+        {
+            using Material = FrontierSurfaceArt::SampleMaterial;
+            frontierSurfaceArt_.drawMaterialSample(renderer_, Material::Concrete, floor);
+            if (*preset != DeveloperLightingPreset::DarkRoom)
+            {
+                const SDL_FRect verge{0, 0, size.x, size.y * 0.25F};
+                frontierSurfaceArt_.drawMaterialSample(renderer_, Material::Grass, verge);
+            }
+        }
+        return;
+    }
     if (gameSession_.developerRangeActive())
     {
         SDL_SetRenderDrawColor(renderer_, 24, 31, 33, 255);
@@ -9233,6 +9276,18 @@ void App::renderShotFeedbackPresentations()
 
 void App::renderBallisticBlockers(bool terrainOnly, std::optional<Rect> worldView)
 {
+    if (gameSession_.developerLightingPreset())
+    {
+        for (const auto &blocker : gameSession_.world().ballisticBlockers())
+        {
+            const auto &rect = blocker.bounds;
+            const SDL_FRect face{rect.position.x, rect.position.y, rect.size.x, rect.size.y};
+            SDL_SetRenderDrawColor(renderer_, 114, 114, 105, 255);
+            SDL_RenderFillRect(renderer_, &face);
+            frontierSurfaceArt_.drawMaterialSample(renderer_, FrontierSurfaceArt::SampleMaterial::Paver, face);
+        }
+        return;
+    }
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
     if (gameSession_.world().isAlphaRaidWorld() &&
         gameSession_.world().inOutdoorRaidSpace() &&
@@ -10911,6 +10966,11 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
 
     }
 
+    const auto &observation = world.observation();
+    drawUiTerrainAmbient(renderer_, visible, uiTerrainAmbient(observation.environment));
+    if (world.weaponLightReach() > 0)
+        weaponFlashlight_.draw(renderer_, observation.observer, world.weaponAimWorldPosition(),
+            world.playerFacingDirection(), world.weaponLightReach(), world.weaponLightWalls());
     drawUiThrownIllumination(renderer_, world.thrownIlluminationBackgroundObservations(), visible);
     if (terrainOnly)
         return;
@@ -11034,14 +11094,8 @@ void App::renderBaseWorld()
         return;
     }
     SDL_Texture *sceneTarget=SDL_GetRenderTarget(renderer_);
-    const bool observationLayer=!baseConstructionPanelOpen_ && !basePlacementState_ &&
-        !baseFixedFacilityPlacementState_ && ensureIndoorObservationTargets() &&
-        SDL_SetRenderTarget(renderer_,indoorInformationLayer_.get());
-    if(observationLayer) {
-        SDL_SetRenderViewport(renderer_,nullptr);SDL_SetRenderScale(renderer_,1,1);
-        SDL_SetRenderDrawBlendMode(renderer_,SDL_BLENDMODE_NONE);
-        SDL_SetRenderDrawColor(renderer_,15,21,21,255);SDL_RenderClear(renderer_);
-    }
+    bool observationLayer = !baseConstructionPanelOpen_ && !basePlacementState_ &&
+        !baseFixedFacilityPlacementState_ && ensureIndoorObservationTargets();
     const Vec2 camera = baseWorldCameraOffset();
     const Vec2 shakePixels = raidWorldScreenShakePixels();
     const Vec2 worldSize = world.worldSize();
@@ -11056,16 +11110,34 @@ void App::renderBaseWorld()
         static_cast<int>(std::ceil(worldSize.y))};
     static_cast<void>(SDL_SetRenderViewport(renderer_, &worldViewport));
 
-    renderBaseWorldScene({camera, {screen.x / zoom, screen.y / zoom}}, false);
+    const Rect sceneBounds{camera, {screen.x / zoom, screen.y / zoom}};
+    if (observationLayer)
+    {
+        // Terrain stays readable outside the exact information clip.
+        renderBaseWorldScene(sceneBounds, true, false);
+        const SDL_FRect background{sceneBounds.position.x, sceneBounds.position.y,
+            sceneBounds.size.x, sceneBounds.size.y};
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(renderer_, 0, 0, 0, kUiObservationShadeAlpha);
+        SDL_RenderFillRect(renderer_, &background);
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+        observationLayer = SDL_SetRenderTarget(renderer_, indoorInformationLayer_.get());
+        if (observationLayer)
+        {
+            SDL_SetRenderViewport(renderer_, nullptr);
+            SDL_SetRenderScale(renderer_, zoom, zoom);
+            SDL_SetRenderDrawColor(renderer_, 15, 21, 21, 255);
+            SDL_RenderClear(renderer_);
+            SDL_SetRenderViewport(renderer_, &worldViewport);
+        }
+    }
+    renderBaseWorldScene(sceneBounds, false, !observationLayer);
 
     if(observationLayer) {
         SDL_SetRenderTarget(renderer_,sceneTarget);
         SDL_SetRenderViewport(renderer_,nullptr);SDL_SetRenderScale(renderer_,1,1);
-        SDL_SetTextureColorMod(indoorInformationLayer_.get(),62,62,62);
-        SDL_RenderTexture(renderer_,indoorInformationLayer_.get(),nullptr,nullptr);
-        SDL_SetTextureColorMod(indoorInformationLayer_.get(),255,255,255);
         const Rect visible{camera,{static_cast<float>(kWindowWidth),static_cast<float>(kWindowHeight)}};
-        const auto paintVisibility=[&](const RaidVisibilityProjection &view, bool background) {
+        const auto paintVisibility=[&](const RaidVisibilityProjection &view) {
             if(!view.valid)return;
             std::vector<SDL_Vertex> vertices;
             for(std::size_t i=0;i<view.boundary.size();++i) {
@@ -11074,17 +11146,15 @@ void App::renderBaseWorld()
                 for(std::size_t j=1;j+1<polygon.size();++j)
                     for(const auto point:{polygon[0],polygon[j],polygon[j+1]}) {
                         const SDL_FPoint screen{point.x-camera.x,point.y-camera.y};
-                        const float shade=background?.32F:1.0F;
-                        vertices.push_back({screen,{shade,shade,shade,1},
+                        vertices.push_back({screen,{1,1,1,1},
                             {screen.x/kWindowWidth,screen.y/kWindowHeight}});
                     }
             }
             if(!vertices.empty())SDL_RenderGeometry(renderer_,indoorInformationLayer_.get(),
                 vertices.data(),static_cast<int>(vertices.size()),nullptr,0);
         };
-        for(const auto &near:world.weaponLightBackgroundObservations())paintVisibility(near,true);
         const auto &observation = world.observation();
-        paintVisibility(observation,false);
+        paintVisibility(observation);
         std::vector<SDL_Vertex> litVertices;
         for (const auto &triangle : clipUiIlluminatedObservation(observation, visible)) {
             for (const auto point : triangle) {
@@ -14981,6 +15051,29 @@ bool App::ensureIndoorObservationTargets()
                                    SDL_SCALEMODE_NEAREST);
 }
 
+void App::renderRaidTerrainLighting(Rect visible)
+{
+    const auto &world = gameSession_.world();
+    const auto &observation = world.raidObservation();
+    auto environment = observation.environment;
+    if (world.inOutdoorRaidSpace() && !world.lightConeObservationEnabled())
+        environment = gameSession_.worldClockProjection().timeOfDay == WorldTimeOfDay::Day
+            ? RaidLightEnvironment::DayOutdoor : RaidLightEnvironment::NightOutdoor;
+    const bool trial = lightingConsoleEnabled_ && gameSession_.developerLightingPreset().has_value();
+    drawUiTerrainAmbient(renderer_, visible, trial ? lightingConsoleAmbient_ : uiTerrainAmbient(environment));
+    if (world.weaponLightReach() > 0 && world.isAlphaRaidWorld())
+    {
+        const auto &player = world.player();
+        const auto p = player.position();
+        const Vec2 center{p.x + player.size() * .5F, p.y + player.size() * .5F};
+        weaponFlashlight_.draw(renderer_, center, world.weaponAimWorldPosition(), player.facingDirection(),
+                              world.weaponLightReach(), world.weaponLightWalls());
+    }
+    drawUiThrownIllumination(renderer_, world.thrownIlluminationBackgroundObservations(), visible,
+                             world.thrownIlluminationGlareSeconds());
+    if (trial) renderLightingConsoleDiagnostics();
+}
+
 bool App::renderIndoorInformationLayer(const SDL_Rect &worldViewport)
 {
     if (!ensureIndoorObservationTargets())
@@ -15104,13 +15197,11 @@ bool App::renderIndoorInformationLayer(const SDL_Rect &worldViewport)
     deferWorldLabels_ = true;
     deferredWorldLabels_.clear();
     renderBackground();
-    const auto &world = gameSession_.world();
-    drawUiThrownIllumination(renderer_, world.thrownIlluminationBackgroundObservations(), screenWorld,
-        world.thrownIlluminationGlareSeconds());
     renderExtractionPoint();
     renderNightRendezvousWorld();
     renderRaidSpacePortal();
     renderBallisticBlockers();
+    renderRaidTerrainLighting(screenWorld);
     renderRaidFireZones();
     renderRaidAlarmDevices();
     renderAlphaRaidLoot();
@@ -15138,29 +15229,10 @@ bool App::renderIndoorInformationLayer(const SDL_Rect &worldViewport)
     screenClip.x += originalViewport.x;
     screenClip.y += originalViewport.y;
     SDL_SetRenderClipRect(renderer_, clipSet ? &screenClip : nullptr);
-    SDL_SetTextureAlphaMod(indoorShadowMask_.get(), 64);
+    SDL_SetTextureAlphaMod(indoorShadowMask_.get(), kUiObservationShadeAlpha);
     if (!SDL_RenderTexture(renderer_, indoorShadowMask_.get(), nullptr,
                            nullptr))
         return false;
-    // This light is drawn onto background pixels before copying any entities.
-    // Its separate occluded fan must never grant observation or interaction.
-    if (gameSession_.world().weaponLightBackgroundRadius()>0)
-    {
-        std::vector<SDL_Vertex> nearVertices;
-        for (const auto &near : gameSession_.world().weaponLightBackgroundObservations())
-            for (std::size_t i=0; near.valid && i<near.boundary.size(); ++i)
-            {
-                const auto polygon=clipRaidVisibilityTriangle(near.observer,near.boundary[i],near.boundary[(i+1)%near.boundary.size()],screenWorld);
-                for (std::size_t j=1; j+1<polygon.size(); ++j) for (const auto p : {polygon[0],polygon[j],polygon[j+1]})
-                {
-                    const float fade=std::clamp(1.0F-std::hypot(p.x-near.observer.x,p.y-near.observer.y)/gameSession_.world().weaponLightBackgroundRadius(),0.0F,1.0F);
-                    nearVertices.push_back({{p.x+worldViewport.x,p.y+worldViewport.y},{0.09F,0.08F,0.04F,fade},{0,0}});
-                }
-            }
-        SDL_SetRenderDrawBlendMode(renderer_,SDL_BLENDMODE_ADD);
-        if (!nearVertices.empty()) SDL_RenderGeometry(renderer_,nullptr,nearVertices.data(),static_cast<int>(nearVertices.size()),nullptr,0);
-        SDL_SetRenderDrawBlendMode(renderer_,originalBlend);
-    }
     if (!indices.empty() &&
         !SDL_RenderGeometry(renderer_, indoorInformationLayer_.get(),
                             vertices.data(), static_cast<int>(vertices.size()),
@@ -15191,14 +15263,12 @@ void App::renderUnscopedRaidWorld()
     }
     const bool smoke = activeRaidSmoke();
     renderBackground(true, smoke);
-    const auto &world = gameSession_.world();
     const Rect visible{{-static_cast<float>(worldViewport.x), -static_cast<float>(worldViewport.y)},
         {static_cast<float>(kWindowWidth), static_cast<float>(kWindowHeight)}};
-    drawUiThrownIllumination(renderer_, world.thrownIlluminationBackgroundObservations(), visible,
-        world.thrownIlluminationGlareSeconds());
     if (!smoke) renderExtractionPoint();
     renderRaidSpacePortal();
     renderBallisticBlockers(smoke);
+    renderRaidTerrainLighting(visible);
     if (!gameSession_.world().isAlphaRaidWorld())
     {
         renderStorageCabinet();

@@ -40,6 +40,7 @@
 #include "authored_weapon_layer.h"
 #include "authored_weapon_pose.h"
 #include "ui_text_renderer.h"
+#include "ui_weapon_flashlight.h"
 #include "ui_item_context_presentation.h"
 #include "ui_quick_wheel_presentation.h"
 #include "ui_quick_wheel_backdrop.h"
@@ -221,6 +222,7 @@ private:
     Texture largeRaidScene_;
     Texture indoorInformationLayer_;
     Texture indoorShadowMask_;
+    UiWeaponFlashlight weaponFlashlight_;
     Texture raidSmokeTerrain_;
 
     InputSystem input_;
@@ -629,6 +631,14 @@ private:
     std::vector<AssetInstanceId> medicalWheelOptions_;
     std::size_t medicalWheelSelectedIndex_{};
     std::optional<std::array<bool, 3>> savedRangeDeveloperSettings_;
+    bool lightingConsoleEnabled_{};
+    bool lightingConsoleObservation_{};
+    bool lightingConsoleBlockers_{};
+    float lightingConsoleAmbient_{0.25F};
+    bool routeLightingConsoleEvent(const SDL_Event &event);
+    void renderLightingConsole();
+    void renderLightingConsoleDiagnostics();
+    void handleLightingConsoleClick(MousePosition position);
     bool developerRangePanelOpen_{};
     std::array<std::size_t, 7> developerRangeSelection_{};
     void renderDeveloperRangePanel();
@@ -1029,6 +1039,7 @@ private:
         const char *label);
     void renderBackground(bool drawOutdoorDetails = true, bool terrainOnly = false,
                           std::optional<Rect> worldView = std::nullopt);
+    void renderRaidTerrainLighting(Rect visible);
     SDL_FRect worldLabelBounds(float x, float y, std::string_view label);
     void renderWorldLabel(float x, float y, std::string_view label);
     void renderExtractionPoint();

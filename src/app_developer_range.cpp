@@ -2,6 +2,8 @@
 #include "developer_range_panel.h"
 #include "developer_test_range.h"
 #include <fmt/format.h>
+#include <algorithm>
+#include <cmath>
 
 namespace {
 constexpr std::array<std::size_t, 3> counts{1, 3, 5};
@@ -59,7 +61,13 @@ void App::handleDeveloperRangeClick(MousePosition position)
 
 void App::renderDeveloperRangePanel()
 {
-    if (!developerRangePanelOpen_ || !gameSession_.developerRangeActive()) return;
+    if (!developerRangePanelOpen_) return;
+    if (lightingConsoleEnabled_ && (gameFlow_.state() == GameFlowState::MainMenu ||
+                                   gameSession_.developerLightingPreset())) {
+        renderLightingConsole();
+        return;
+    }
+    if (!gameSession_.developerRangeActive()) return;
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
 
     const SDL_FRect panel{100, 35, 1080, 655};
@@ -96,4 +104,165 @@ void App::renderDeveloperRangePanel()
     uiFinalText(renderer_,uiTextRenderer_,{130,560,990,40},uiMessage_,13,2);
     uiFinalText(renderer_,uiTextRenderer_,{130,598,990,20},"EQUIPMENT, DAMAGE AND REWARDS NEVER WRITE TO YOUR BASE SAVE",12,1);
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+}
+
+
+bool App::routeLightingConsoleEvent(const SDL_Event &event)
+{
+    if (!lightingConsoleEnabled_ || pauseMenu_.isOpen()) return false;
+    const bool menu = gameFlow_.state() == GameFlowState::MainMenu && !settingsOpen_;
+    if (!menu && !gameSession_.developerLightingPreset()) return false;
+
+    const bool key = event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat;
+    const bool click = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT;
+    if ((key && event.key.scancode == SDL_SCANCODE_F8) ||
+        (click && menu && !developerRangePanelOpen_ &&
+         developerPanelContains(lightingConsoleMenuButton, {event.button.x, event.button.y}))) {
+        developerRangePanelOpen_ = !developerRangePanelOpen_;
+        if (developerRangePanelOpen_) {
+            closeInventory();
+            tacticalMapOpen_ = medicalWheelOpen_ = developerWeaponPanelOpen_ = false;
+            cancelThrowableUi();
+            cancelMagazineWheel();
+            gameSession_.cancelWeaponLightInput();
+            pendingMainMenuCommand_.reset();
+            uiMessage_.clear();
+        }
+    } else if (developerRangePanelOpen_) {
+        if (key && event.key.scancode == SDL_SCANCODE_ESCAPE)
+            developerRangePanelOpen_ = false;
+        else if (click)
+            handleLightingConsoleClick({event.button.x, event.button.y});
+        else if (event.type != SDL_EVENT_KEY_DOWN && event.type != SDL_EVENT_KEY_UP &&
+                 event.type != SDL_EVENT_MOUSE_WHEEL && event.type != SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                 event.type != SDL_EVENT_MOUSE_BUTTON_UP && event.type != SDL_EVENT_MOUSE_MOTION)
+            return false;
+    } else return false;
+
+    developerWeaponPanelBlocksGameplayThisFrame_ = true;
+    input_.suppressPrimaryPointerUntilRelease();
+    return true;
+}
+
+void App::handleLightingConsoleClick(MousePosition position)
+{
+    using A = LightingConsoleAction;
+    const auto action = lightingConsoleActionAt({position.x, position.y});
+    if (!action || !lightingConsoleEnabled_) return;
+    auto preset = gameSession_.developerLightingPreset();
+    if (!preset && *action != A::Day && *action != A::Night &&
+        *action != A::DarkRoom && *action != A::Close) return;
+    switch (*action) {
+    case A::Close:
+        developerRangePanelOpen_ = false;
+        return;
+    case A::Dim:
+        lightingConsoleAmbient_ = std::max(0.02F, lightingConsoleAmbient_ - 0.1F);
+        return;
+    case A::Brighten:
+        lightingConsoleAmbient_ = std::min(1.0F, lightingConsoleAmbient_ + 0.1F);
+        return;
+    case A::Door:
+        uiMessage_ = gameSession_.toggleDeveloperLightingDoor() ? "" : "门口被占用，请移开后再试";
+        return;
+    case A::Observation:
+        lightingConsoleObservation_ = !lightingConsoleObservation_;
+        return;
+    case A::Blockers:
+        lightingConsoleBlockers_ = !lightingConsoleBlockers_;
+        return;
+    case A::Exit:
+        if (gameFlow_.leaveDeveloperRange()) {
+            developerRangePanelOpen_ = false;
+            uiMessage_.clear();
+        }
+        return;
+    case A::Day: preset = DeveloperLightingPreset::Day; break;
+    case A::Night: preset = DeveloperLightingPreset::Night; break;
+    case A::DarkRoom: preset = DeveloperLightingPreset::DarkRoom; break;
+    case A::Reset: break;
+    }
+    if (!gameFlow_.enterLightingRange(*preset)) {
+        uiMessage_ = "场景未能载入，请检查是否使用独立光照试玩档";
+        return;
+    }
+    lightingConsoleAmbient_ = *preset == DeveloperLightingPreset::Day ? 0.94F :
+        *preset == DeveloperLightingPreset::Night ? 0.25F : 0.07F;
+    lightingConsoleObservation_ = lightingConsoleBlockers_ = false;
+    pendingRelativeAimMotion_ = {};
+    worldAimPointerAnchor_ = raidWorldToScreen(gameSession_.world().weaponAimWorldPosition(),
+                                               raidWorldCameraOffset());
+    developerRangePanelOpen_ = false;
+    uiMessage_.clear();
+}
+
+void App::renderLightingConsole()
+{
+    using A = LightingConsoleAction;
+    const auto preset = gameSession_.developerLightingPreset();
+    const auto button = [&](A action, std::string_view label, bool enabled, bool selected = false) {
+        const auto b = lightingConsoleButton(action);
+        renderFoundationButton(22500 + static_cast<int>(action), {b.x,b.y,b.width,b.height},
+                               label, enabled, false, selected, {}, 16);
+    };
+    const SDL_Color muted{163, 181, 183, 255};
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer_, 7, 11, 14, 136);
+    const SDL_FRect screen{0, 0, 1280, 720};
+    SDL_RenderFillRect(renderer_, &screen);
+    constexpr auto b = lightingConsoleBounds;
+    uiFinalPanel(renderer_, {b.x,b.y,b.width,b.height});
+    uiFinalText(renderer_, uiTextRenderer_, {376,114,528,40}, "光照调试台", 24);
+    uiFinalText(renderer_, uiTextRenderer_, {376,166,528,26}, "选择场景", 14, 1, muted);
+    button(A::Day, "昼间室外", true, preset == DeveloperLightingPreset::Day);
+    button(A::Night, "夜间室外", true, preset == DeveloperLightingPreset::Night);
+    button(A::DarkRoom, "暗室", true, preset == DeveloperLightingPreset::DarkRoom);
+
+    const bool active = preset.has_value();
+    const std::string brightness = active ? fmt::format("环境亮度   {}%", std::lround(lightingConsoleAmbient_*100)) : "环境亮度";
+    uiFinalText(renderer_, uiTextRenderer_, {376,300,272,30}, brightness, 17);
+    button(A::Dim, "调暗", active && lightingConsoleAmbient_ > 0.02F);
+    button(A::Brighten, "调亮", active && lightingConsoleAmbient_ < 1.0F);
+
+    uiFinalText(renderer_, uiTextRenderer_, {376,348,528,26}, "诊断与遮挡", 14, 1, muted);
+    button(A::Observation, lightingConsoleObservation_ && active ? "观察线：开" : "观察线：关", active, active && lightingConsoleObservation_);
+    button(A::Blockers, lightingConsoleBlockers_ && active ? "遮挡框：开" : "遮挡框：关", active, active && lightingConsoleBlockers_);
+    button(A::Door, active && !gameSession_.developerLightingDoorOpen() ? "打开门扇" : "关闭门扇", active);
+    const std::string_view hint = !uiMessage_.empty() ? std::string_view{uiMessage_} :
+        active ? "U 开关手电   ·   右键瞄准   ·   F8 返回调试台" :
+                 "选择场景即可携带手电、低倍镜和照明弹进入。";
+    uiFinalText(renderer_, uiTextRenderer_, {376,453,528,60}, hint, 15, 2, muted);
+    button(A::Exit, "返回主菜单", active);
+    button(A::Reset, "重置当前场景", active);
+    button(A::Close, active ? "继续观察" : "关闭", true);
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+}
+
+void App::renderLightingConsoleDiagnostics()
+{
+    if ((!lightingConsoleObservation_ && !lightingConsoleBlockers_) ||
+        !lightingConsoleEnabled_ || !gameSession_.developerLightingPreset()) return;
+    Uint8 r{},g{},b{},a{};
+    SDL_GetRenderDrawColor(renderer_,&r,&g,&b,&a);
+    const auto &world = gameSession_.world();
+    if (lightingConsoleBlockers_) {
+        SDL_SetRenderDrawColor(renderer_, 255, 171, 81, 255);
+        for (const auto &blocker : world.ballisticBlockers()) {
+            const auto &rect = blocker.bounds;
+            const SDL_FRect bounds{rect.position.x,rect.position.y,rect.size.x,rect.size.y};
+            SDL_RenderRect(renderer_, &bounds);
+        }
+    }
+    if (lightingConsoleObservation_) {
+        SDL_SetRenderDrawColor(renderer_, 86, 223, 219, 255);
+        const auto &view = world.raidObservation();
+        if (view.valid && !view.boundary.empty()) {
+            auto previous = view.boundary.back();
+            for (const auto &point : view.boundary) {
+                SDL_RenderLine(renderer_, previous.x, previous.y, point.x, point.y);
+                previous = point;
+            }
+        }
+    }
+    SDL_SetRenderDrawColor(renderer_,r,g,b,a);
 }

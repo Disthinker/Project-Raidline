@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "developer_runtime_panel.h"
+#include "developer_range_panel.h"
 
 TEST(DeveloperRuntimePanelTest, MouseButtonsExposeRuntimeToggles)
 {
@@ -62,4 +63,19 @@ TEST(DeveloperRuntimePanelTest, OutsideAndMissingRowsDoNothing)
     const DeveloperPanelRect missing = developerParameterRow(24U);
     EXPECT_FALSE(developerPanelActionAt(
         {missing.x + 5.0F, missing.y + 5.0F}, 4U).has_value());
+}
+
+TEST(DeveloperRuntimePanelTest, LightingCommandsHaveSeparateTargetsInsideModal)
+{
+    EXPECT_FALSE(lightingConsoleActionAt({640, 260}));
+    for (int i = 0; i <= static_cast<int>(LightingConsoleAction::Close); ++i) {
+        const auto action = static_cast<LightingConsoleAction>(i);
+        const auto button = lightingConsoleButton(action);
+        const DeveloperPanelPoint topLeft{button.x, button.y};
+        const DeveloperPanelPoint bottomRight{button.x + button.width - 1, button.y + button.height - 1};
+        EXPECT_TRUE(developerPanelContains(lightingConsoleBounds, topLeft));
+        EXPECT_TRUE(developerPanelContains(lightingConsoleBounds, bottomRight));
+        EXPECT_EQ(lightingConsoleActionAt(topLeft), action);
+        EXPECT_EQ(lightingConsoleActionAt(bottomRight), action);
+    }
 }

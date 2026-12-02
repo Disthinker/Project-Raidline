@@ -27,3 +27,38 @@ inline std::optional<RangePanelAction> rangePanelActionAt(DeveloperPanelPoint po
     }
     return std::nullopt;
 }
+
+enum class LightingConsoleAction {
+    Day, Night, DarkRoom, Reset, Dim, Brighten, Observation, Blockers, Door, Exit, Close
+};
+
+inline constexpr DeveloperPanelRect lightingConsoleMenuButton{352, 584, 576, 44};
+inline constexpr DeveloperPanelRect lightingConsoleBounds{344, 92, 592, 536};
+
+inline constexpr DeveloperPanelRect lightingConsoleButton(LightingConsoleAction action)
+{
+    using A = LightingConsoleAction;
+    switch (action) {
+    case A::Day:         return {376, 205, 168, 44};
+    case A::Night:       return {556, 205, 168, 44};
+    case A::DarkRoom:    return {736, 205, 168, 44};
+    case A::Dim:         return {664, 292, 112, 42};
+    case A::Brighten:    return {788, 292, 116, 42};
+    case A::Observation: return {376, 383, 168, 44};
+    case A::Blockers:    return {556, 383, 168, 44};
+    case A::Door:        return {736, 383, 168, 44};
+    case A::Exit:        return {376, 554, 168, 44};
+    case A::Reset:       return {556, 554, 168, 44};
+    case A::Close:       return {736, 554, 168, 44};
+    }
+    return {};
+}
+
+inline std::optional<LightingConsoleAction> lightingConsoleActionAt(DeveloperPanelPoint point)
+{
+    for (int i = 0; i <= static_cast<int>(LightingConsoleAction::Close); ++i) {
+        const auto action = static_cast<LightingConsoleAction>(i);
+        if (developerPanelContains(lightingConsoleButton(action), point)) return action;
+    }
+    return std::nullopt;
+}

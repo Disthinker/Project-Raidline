@@ -38,6 +38,7 @@ struct NoiseDecoyUiTestAccess
     }
     static void details(App &a, AssetInstanceId id) { a.profileDetailsAsset_=id; a.renderProfileWeaponDetails(); }
     static void drawWorld(App &a) { EXPECT_TRUE(a.renderIndoorInformationLayer({0,0,1280,720})) << SDL_GetError(); }
+    static void drawLitScene(App &a) { a.renderUnscopedRaidWorld(); }
     static void visibilityWorld(App &a, bool withWall = false) {
         RaidWorldConfig config; config.noiseDecoyEnabled=true; config.grenadeEnabled=true;
         config.lightConeObservationEnabled=true; config.worldSize={1280,720};config.playerSpawn={375,165};
@@ -308,7 +309,9 @@ TEST_F(GrenadeUiTest, IlluminationWorldShowsTheLitOpeningAcrossWindowSizes)
         ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer, 1280, 720, SDL_LOGICAL_PRESENTATION_LETTERBOX));
         Access::attach(*app, renderer);
         clear();
-        Access::drawWorld(*app);
+        // Compare the lit opening with the actual terrain behind the wall.
+        // Drawing just the information layer leaves the clear color under that wall.
+        Access::drawLitScene(*app);
         ASSERT_TRUE(SDL_RenderPresent(renderer));
         const auto readRed = [&](int x, int y) {
             Uint8 red{}, green{}, blue{}, alpha{};
@@ -350,4 +353,128 @@ TEST_F(GrenadeUiTest, HiddenGrenadeFuseDoesNotRevealPixelsOutsideTheExistingCone
         if(r>170 && g>120 && b<160)++visible;
     }
     EXPECT_GT(visible,10);
+}
+
+namespace
+{
+class WeaponLightPixels : public testing::Test
+{
+  protected:
+    SDL_Window *window{};
+    SDL_Surface *surface{};
+    SDL_Renderer *renderer{};
+    UiWeaponFlashlight light;
+    const Vec2 player{280, 270};
+
+    void SetUp() override
+    {
+        if (const char *driver = std::getenv("RAIDLINE_LIGHT_V5_RENDERER"); driver && *driver)
+        {
+            ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO)) << SDL_GetError();
+            window = SDL_CreateWindow("Light pixel regression", 1280, 720, SDL_WINDOW_HIDDEN);
+            ASSERT_NE(window, nullptr);
+            renderer = SDL_CreateRenderer(window, driver);
+        }
+        else
+        {
+            surface = SDL_CreateSurface(1280, 720, SDL_PIXELFORMAT_RGBA32);
+            ASSERT_NE(surface, nullptr);
+            renderer = SDL_CreateSoftwareRenderer(surface);
+        }
+        ASSERT_NE(renderer, nullptr) << SDL_GetError();
+    }
+
+    void TearDown() override
+    {
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroySurface(surface);
+        SDL_DestroyWindow(window);
+        if (window)
+            SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    }
+
+    void paint(Vec2 aim, std::span<const Rect> walls = {}, int albedo = 68)
+    {
+        SDL_SetRenderDrawColor(renderer, Uint8(albedo), Uint8(albedo), Uint8(albedo), 255);
+        ASSERT_TRUE(SDL_RenderClear(renderer));
+        light.draw(renderer, player, aim, {1, 0}, 900, walls);
+        if (window)
+        {
+            SDL_DestroySurface(surface);
+            surface = SDL_RenderReadPixels(renderer, nullptr);
+            ASSERT_NE(surface, nullptr);
+        }
+        else
+            ASSERT_TRUE(SDL_RenderPresent(renderer));
+    }
+
+    int green(int x, int y) const
+    {
+        Uint8 r{}, g{}, b{}, a{};
+        SDL_ReadSurfacePixel(surface, x, y, &r, &g, &b, &a);
+        return g;
+    }
+
+    Vec2 brightCenter(Vec2 aim)
+    {
+        paint(aim);
+        // Same peak-relative centroid used in the accepted offline preview.
+        const int left = int(aim.x) - 90, top = int(aim.y) - 90;
+        int maximum = 0;
+        for (int y = top; y < top + 180; ++y)
+            for (int x = left; x < left + 180; ++x)
+                maximum = std::max(maximum, green(x, y) - 68);
+        double mass = 0, xsum = 0, ysum = 0;
+        for (int y = top; y < top + 180; ++y)
+            for (int x = left; x < left + 180; ++x)
+            {
+                const int gain = green(x, y) - 68;
+                if (gain < maximum * .91)
+                    continue;
+                mass += gain;
+                xsum += gain * x;
+                ysum += gain * y;
+            }
+        EXPECT_GT(maximum, 50);
+        EXPECT_GT(mass, 0);
+        return mass > 0 ? Vec2{float(xsum / mass), float(ysum / mass)} : Vec2{};
+    }
+};
+} // namespace
+
+TEST_F(WeaponLightPixels, GroundCoreTracksHorizontalVerticalAndDiagonalCursorTravel)
+{
+    const Vec2 initial{470, 340};
+    const auto first = brightCenter(initial);
+    for (const Vec2 movement : {Vec2{100, 0}, Vec2{0, 100}, Vec2{70.71F, 70.71F}})
+    {
+        const auto next = brightCenter({initial.x + movement.x, initial.y + movement.y});
+        EXPECT_NEAR(next.x - first.x, movement.x, 7);
+        EXPECT_NEAR(next.y - first.y, movement.y, 7);
+    }
+    paint({610, 270});
+    const int mid = green(610, 270);
+    paint({1010, 270});
+    EXPECT_LT(green(1010, 270), mid - 30);
+    EXPECT_EQ(green(1225, 270), 68);
+}
+
+TEST_F(WeaponLightPixels, DoorAndWallReceiveTheSameBeamAndRetainMaterialContrast)
+{
+    const Vec2 aim{640, 270};
+    const std::array<Rect, 3> geometry{
+        {{{550, 100}, {22, 132}}, {{550, 311}, {22, 140}}, {{550, 232}, {22, 79}}}};
+    const auto open = std::span{geometry}.first(2);
+    paint(aim, open);
+    EXPECT_GT(green(640, 270), 110);
+    paint(aim, geometry);
+    EXPECT_GT(green(553, 270), 115);
+    EXPECT_EQ(green(600, 270), 68);
+    EXPECT_EQ(green(640, 270), 68);
+    // The door can close and reopen at identical aim, including a reused mesh.
+    paint(aim, open);
+    const int grey = green(640, 270);
+    paint(aim, open, 115);
+    EXPECT_GT(green(640, 270), grey + 10);
+    EXPECT_LT(green(640, 270), 250);
 }

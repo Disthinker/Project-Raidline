@@ -2,6 +2,8 @@
 
 #include "authored_weapon_pose.h"
 
+enum class DeveloperLightingPreset;
+
 #include "weapon_component_domain.h"
 #include "noise_decoy_domain.h"
 #include "tactical_device_domain.h"
@@ -207,7 +209,10 @@ class GameSession
 public:
     GameSession();
     // Only a fresh, repository-free session may become the disposable range.
-    [[nodiscard]] bool startDeveloperRange();
+    [[nodiscard]] bool startDeveloperRange(std::optional<DeveloperLightingPreset> lighting = std::nullopt);
+    [[nodiscard]] std::optional<DeveloperLightingPreset> developerLightingPreset() const noexcept { return developerLightingPreset_; }
+    [[nodiscard]] bool developerLightingDoorOpen() const noexcept;
+    [[nodiscard]] bool toggleDeveloperLightingDoor();
     [[nodiscard]] bool developerRangeActive() const noexcept { return developerRange_; }
     [[nodiscard]] bool developerRangeAtConsole() const noexcept;
     [[nodiscard]] bool grantDeveloperRangeLoadout(const ItemDefinitionId &weapon,
@@ -681,6 +686,7 @@ private:
     friend struct NoiseDecoyUiTestAccess;
     friend struct BaseDailyCheckpointTestAccess;
     bool developerRange_{};
+    std::optional<DeveloperLightingPreset> developerLightingPreset_;
     ProfileState profile_;
     std::shared_ptr<ProfileInventoryPersistenceState> inventoryPersistence_;
     std::shared_ptr<ProfileUiPersistenceState> profileUiPersistence_;

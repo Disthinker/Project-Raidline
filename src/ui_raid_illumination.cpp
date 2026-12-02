@@ -155,3 +155,31 @@ void drawUiThrownIllumination(SDL_Renderer *renderer,
     SDL_RenderGeometry(renderer, nullptr, vertices.data(), static_cast<int>(vertices.size()), nullptr, 0);
     SDL_SetRenderDrawBlendMode(renderer, original);
 }
+
+float uiTerrainAmbient(RaidLightEnvironment environment) noexcept
+{
+    switch (environment) {
+    case RaidLightEnvironment::DayOutdoor: return 1.f;
+    case RaidLightEnvironment::NightOutdoor: return .25f;
+    case RaidLightEnvironment::WeakIndoor: return .07f;
+    }
+    return 1.f;
+}
+
+void drawUiTerrainAmbient(SDL_Renderer *renderer, Rect visible, float brightness)
+{
+    // The v5 reference maps linear ambient to a readable terrain baseline.
+    const float ambient = .28f + .71f * std::sqrt(std::clamp(brightness, 0.f, 1.f));
+    const auto shade = static_cast<Uint8>(std::lround(255.f*(1.f-ambient)));
+    if (shade == 0) return;
+    SDL_BlendMode blend{};
+    SDL_Color pen{};
+    SDL_GetRenderDrawBlendMode(renderer, &blend);
+    SDL_GetRenderDrawColor(renderer, &pen.r, &pen.g, &pen.b, &pen.a);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, shade);
+    const SDL_FRect rect{visible.position.x,visible.position.y,visible.size.x,visible.size.y};
+    SDL_RenderFillRect(renderer, &rect);
+    SDL_SetRenderDrawColor(renderer, pen.r, pen.g, pen.b, pen.a);
+    SDL_SetRenderDrawBlendMode(renderer, blend);
+}

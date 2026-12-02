@@ -52,6 +52,7 @@ struct RaidIndoorVisibilityUiTestAccess
         a.renderExtractionPoint();
         a.renderRaidSpacePortal();
         a.renderBallisticBlockers();
+        a.renderRaidTerrainLighting({{0, 0}, {1280, 720}});
         a.renderAlphaRaidLoot();
         a.renderEnemyAttackTelegraphs();
         a.renderEnemies();

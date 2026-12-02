@@ -1,9 +1,52 @@
 #include "app.h"
+#include "developer_range_panel.h"
+#include "developer_test_range.h"
+#include "test_temp_directory.h"
 #include "ui_app_persistence_wait.h"
+#include <cstdlib>
 #include <gtest/gtest.h>
 #include <memory>
 
 struct DeveloperRangeUiTestAccess {
+    static void verifyPackagedStartup() {
+        App app;
+        ASSERT_TRUE(app.initialize("lighting-console-v5"));
+        EXPECT_TRUE(app.lightingConsoleEnabled_);
+        EXPECT_EQ(app.gameFlow_.state(), GameFlowState::MainMenu);
+        app.shutdown();
+    }
+    static void lightingTrial(App &app, const std::filesystem::path &path) {
+        app.gameFlow_.configurePersistence(path);
+        app.lightingConsoleEnabled_ = true;
+        app.windowHasInputFocus_ = true;
+    }
+    static float ambient(const App &app) { return app.lightingConsoleAmbient_; }
+    static bool diagnostics(const App &app) { return app.lightingConsoleObservation_ && app.lightingConsoleBlockers_; }
+    static void tapLamp(App &app) {
+        SDL_Event e{};
+        e.key.scancode = SDL_SCANCODE_U;
+        for (const auto type : {SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP}) {
+            e.type = type;
+            e.key.down = type == SDL_EVENT_KEY_DOWN;
+            ASSERT_TRUE(SDL_PushEvent(&e));
+            app.processEvents();
+            app.update(1.0F / 60.0F);
+            app.input_.endFrame();
+        }
+    }
+    static bool attachLightingRenderer(App &app, SDL_Renderer *renderer) {
+        app.renderer_ = renderer;
+        if (!app.uiTextRenderer_.initialize(renderer)) return false;
+        app.uiTextRenderer_.setLanguage(UiLanguage::SimplifiedChinese);
+        return app.loadTextures() && app.ensureIndoorObservationTargets();
+    }
+    static void snapshot(App &app, SDL_Surface *surface, const char *name) {
+        if (!surface) return;
+        app.render();
+        const auto path = std::filesystem::path{std::getenv("RAIDLINE_LIGHTING_QA_DIR")} /
+            (std::string{name} + "-" + std::to_string(surface->w) + ".bmp");
+        EXPECT_TRUE(SDL_SaveBMP(surface, path.string().c_str()));
+    }
     static GameFlow &flow(App &app) { return app.gameFlow_; }
     static void enter(App &app) {
         app.windowHasInputFocus_ = true;
@@ -93,6 +136,97 @@ TEST_F(DeveloperRangeUiTest, ActualPanelTextContrastsWithBackgroundAndButtons)
         EXPECT_GT(brightPixels({130, 560, 850, 20}), 30U); // feedback
     }
 }
+
+#ifndef NDEBUG
+TEST(LightingConsoleUiTest, ColdMenuF8SwitchesScenesResetsDoorAndLeavesProfileEmpty)
+{
+    // Opt-in packaging probe runs with dummy video from an isolated copy of the candidate.
+    if (std::getenv("RAIDLINE_VERIFY_LIGHTING_STARTUP")) {
+        ASSERT_NO_FATAL_FAILURE(Access::verifyPackagedStartup());
+    }
+    ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
+    struct SdlLifetime { ~SdlLifetime() { SDL_Quit(); } } sdl;
+    raidline::test::TemporaryDirectory temp;
+    temp.claim("raidline-lighting-ui-", "cold-menu");
+    const auto profile = temp.path() / "test-profiles" / "lighting-console-v5";
+    std::filesystem::create_directories(profile);
+
+    const bool capture = std::getenv("RAIDLINE_LIGHTING_QA_DIR") != nullptr;
+    for (int width : {1280, 1920}) {
+        if (!capture && width != 1280) break;
+        std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface{nullptr, SDL_DestroySurface};
+        std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer{nullptr, SDL_DestroyRenderer};
+        auto app = std::make_unique<App>();
+        if (capture) {
+            surface.reset(SDL_CreateSurface(width, width * 9 / 16, SDL_PIXELFORMAT_RGBA32));
+            ASSERT_TRUE(surface);
+            renderer.reset(SDL_CreateSoftwareRenderer(surface.get()));
+            ASSERT_TRUE(renderer);
+            ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer.get(), 1280, 720, SDL_LOGICAL_PRESENTATION_LETTERBOX));
+            ASSERT_TRUE(Access::attachLightingRenderer(*app, renderer.get()));
+        }
+        auto f8 = [&] { key(SDL_SCANCODE_F8); Access::events(*app); };
+        auto click = [&](LightingConsoleAction action) {
+            const auto r = lightingConsoleButton(action);
+            SDL_Event event{};
+            event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            event.button.button = SDL_BUTTON_LEFT;
+            event.button.down = true;
+            event.button.x = r.x + r.width / 2;
+            event.button.y = r.y + r.height / 2;
+            ASSERT_TRUE(SDL_PushEvent(&event));
+            event.type = SDL_EVENT_MOUSE_BUTTON_UP;
+            event.button.down = false;
+            ASSERT_TRUE(SDL_PushEvent(&event));
+            Access::events(*app);
+        };
+        f8();
+        ASSERT_FALSE(Access::open(*app));
+        Access::lightingTrial(*app, profile);
+        f8();
+        ASSERT_TRUE(Access::open(*app));
+        Access::snapshot(*app, surface.get(), "presets");
+        auto &flow = Access::flow(*app);
+        for (auto preset : {DeveloperLightingPreset::Day, DeveloperLightingPreset::Night, DeveloperLightingPreset::DarkRoom}) {
+            using Action = LightingConsoleAction;
+            const bool day = preset == DeveloperLightingPreset::Day, night = preset == DeveloperLightingPreset::Night;
+            click(day ? Action::Day : night ? Action::Night : Action::DarkRoom);
+            ASSERT_EQ(flow.state(), GameFlowState::Raid);
+            ASSERT_EQ(flow.gameSession().developerLightingPreset(), preset);
+            ASSERT_FALSE(Access::open(*app));
+            Access::snapshot(*app, surface.get(), day ? "day" : night ? "night" : "room");
+            Access::tapLamp(*app);
+            EXPECT_TRUE(flow.gameSession().activeWeaponLight().output);
+            Access::snapshot(*app, surface.get(), day ? "day-lit" : night ? "night-lit" : "room-lit");
+            f8();
+            ASSERT_TRUE(Access::open(*app));
+        }
+        using Action = LightingConsoleAction;
+        const float initialAmbient = Access::ambient(*app);
+        click(Action::Brighten);
+        EXPECT_GT(Access::ambient(*app), initialAmbient);
+        click(Action::Observation);
+        click(Action::Blockers);
+        EXPECT_TRUE(Access::diagnostics(*app));
+        EXPECT_TRUE(flow.gameSession().developerLightingDoorOpen());
+        click(Action::Door);
+        EXPECT_FALSE(flow.gameSession().developerLightingDoorOpen());
+        click(Action::Close);
+        ASSERT_FALSE(Access::open(*app));
+        Access::snapshot(*app, surface.get(), "room-closed-diagnostics");
+        f8();
+        click(Action::Reset);
+        EXPECT_TRUE(flow.gameSession().developerLightingDoorOpen());
+        EXPECT_FLOAT_EQ(Access::ambient(*app), initialAmbient);
+        if (!Access::open(*app)) f8();
+        click(Action::Exit);
+        EXPECT_EQ(flow.state(), GameFlowState::MainMenu);
+        EXPECT_FALSE(flow.gameSession().developerLightingPreset());
+        EXPECT_TRUE(std::filesystem::is_empty(profile));
+        if (renderer) Access::detach(*app);
+    }
+}
+#endif
 
 TEST_F(DeveloperRangeUiTest, EntryEscapeAndF8UseTheSamePointerCapturePolicy)
 {
