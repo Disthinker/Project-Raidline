@@ -290,6 +290,7 @@ public:
     [[nodiscard]] const std::vector<TrainingCorpseDeathFact> &trainingCorpseDeaths() const noexcept { return trainingCorpseDeaths_; }
     void acknowledgeTrainingCorpseDeaths() noexcept { trainingCorpseDeaths_.clear(); }
     GameplayWorld();
+    [[nodiscard]] bool toggleDeveloperLightingDoor();
     [[nodiscard]] bool resetDeveloperRangeEnemies(const EnemyCombatDefinition &definition,
         std::size_t pad, std::size_t count);
 
@@ -394,6 +395,10 @@ public:
     { return currentObservationEnvironment() != RaidLightEnvironment::DayOutdoor; }
     void setNightVision(RaidSightParameters outdoor, RaidSightParameters indoor) noexcept;
     void setWeaponLight(std::uint64_t device, std::uint64_t battery, float angle, float distance, float backgroundRadius) noexcept;
+    [[nodiscard]] float weaponLightReach() const noexcept { return weaponLightDistance_; }
+    [[nodiscard]] std::span<const Rect> weaponLightWalls() const noexcept {
+        return activeBlockerIndex().allBlockerBounds();
+    }
     [[nodiscard]] float weaponLightBackgroundRadius() const noexcept { return weaponLightBackgroundRadius_; }
     [[nodiscard]] const std::array<RaidVisibilityProjection,2> &weaponLightBackgroundObservations() const
     { static_cast<void>(raidObservation()); return weaponLightBackgroundCache_; }

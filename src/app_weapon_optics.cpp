@@ -140,21 +140,11 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
 
     if (!drawScene(true, false) || !selectFullTarget(renderer_, composite))
         return false;
-    SDL_SetTextureColorMod(information, 62, 62, 62);
+    constexpr Uint8 shade = 255 - kUiObservationShadeAlpha;
+    SDL_SetTextureColorMod(information, shade, shade, shade);
     if (!SDL_RenderTexture(renderer_, information, nullptr, nullptr))
         return false;
     SDL_SetTextureColorMod(information, 255, 255, 255);
-
-    const auto paintBackgroundLight = [&](const auto &observations)
-    {
-        for (const auto &near : observations)
-            if (!drawUiWeaponOpticObservation(renderer_, information, view, near, 0.36F))
-                return false;
-        return true;
-    };
-    if (!(inBase ? paintBackgroundLight(base.weaponLightBackgroundObservations())
-                 : paintBackgroundLight(raid.weaponLightBackgroundObservations())))
-        return false;
 
     if (!selectFullTarget(renderer_, information) ||
         !drawScene(false, opaquePeriphery) ||
@@ -179,10 +169,8 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
 void App::renderRaidOpticScene(Rect visible, bool terrainOnly, bool drawAvatar)
 {
     renderBackground(true, terrainOnly, visible);
-    const auto &world = gameSession_.world();
-    drawUiThrownIllumination(renderer_, world.thrownIlluminationBackgroundObservations(), visible,
-        world.thrownIlluminationGlareSeconds());
     renderBallisticBlockers(terrainOnly, visible);
+    renderRaidTerrainLighting(visible);
     if (terrainOnly)
         return;
     renderRaidFireZones();

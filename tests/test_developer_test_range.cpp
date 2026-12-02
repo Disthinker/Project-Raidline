@@ -1,6 +1,7 @@
 #include "developer_test_range.h"
 #include "developer_range_panel.h"
 #include "game_flow.h"
+#include "test_temp_directory.h"
 #include "alpha_content_ids.h"
 #include <gtest/gtest.h>
 #include <filesystem>
@@ -169,3 +170,93 @@ TEST(DeveloperRangeTest, DeathReturnsToBaseWithoutAResultAndProductionRaidReject
     EXPECT_FALSE(flow.enterDeveloperRange());
     EXPECT_EQ(profileStateFingerprint(flow.gameSession().profile()), raid);
 }
+
+#ifndef NDEBUG
+TEST(DeveloperLightingRangeTest, PresetsRestoreRealLoadoutClockGeometryAndEffectsWithoutSaving)
+{
+    raidline::test::TemporaryDirectory temp;
+    temp.claim("raidline-lighting-", "presets");
+    const auto &scratch = temp.path();
+    const auto path = scratch / "test-profiles" / "lighting-console-v5";
+    std::filesystem::create_directories(path);
+    SaveRepository repository{path};
+    const auto original = makeNewPublishedProfile("lighting-sentinel", content());
+    ASSERT_TRUE(repository.save(original, content().contentVersion()).succeeded);
+    ASSERT_TRUE(repository.save(original, content().contentVersion()).succeeded);
+    const auto primary = read(repository.primaryPath()), backup = read(repository.backupPath());
+
+    GameFlow flow;
+    EXPECT_FALSE(flow.enterLightingRange(DeveloperLightingPreset::Day));
+    flow.configurePersistence(scratch / "normal-profile");
+    EXPECT_FALSE(flow.enterLightingRange(DeveloperLightingPreset::Day));
+    flow.configurePersistence(scratch / "test-profiles" / "other-trial");
+    EXPECT_FALSE(flow.enterLightingRange(DeveloperLightingPreset::Day));
+    flow.configurePersistence(path);
+    for (auto preset : {DeveloperLightingPreset::Day, DeveloperLightingPreset::Night,
+                        DeveloperLightingPreset::DarkRoom, DeveloperLightingPreset::DarkRoom}) {
+        SCOPED_TRACE(static_cast<int>(preset));
+        ASSERT_TRUE(flow.enterLightingRange(preset));
+        auto &session = flow.gameSession();
+        const auto &world = session.world();
+        EXPECT_EQ(flow.state(), GameFlowState::Raid);
+        EXPECT_EQ(session.developerLightingPreset(), preset);
+        EXPECT_TRUE(validateProfileState(session.profile(), content()).valid);
+        EXPECT_FALSE(session.profile().pendingRaid);
+        EXPECT_FALSE(session.hasSavedProfile());
+        EXPECT_FLOAT_EQ(world.player().position().x, kDeveloperLightingSpawn.x);
+        EXPECT_FLOAT_EQ(world.player().position().y, kDeveloperLightingSpawn.y);
+        EXPECT_EQ(world.inOutdoorRaidSpace(), preset != DeveloperLightingPreset::DarkRoom);
+        EXPECT_EQ(world.configuredWeaponOptic(), WeaponOpticMode::Low);
+        EXPECT_FALSE(world.thrownIllumination().active());
+        const auto light = session.activeWeaponLight();
+        EXPECT_FALSE(light.switchOn);
+        ASSERT_GT(light.capacityMs, 0U);
+        EXPECT_EQ(light.remainingMs, light.capacityMs);
+        GameplayInput aim;
+        aim.aimWorldPosition = {1070, 640};
+        aim.lightJustPressed = aim.lightPressed = true;
+        flow.update(aim, 0.04F);
+        aim.lightJustPressed = aim.lightPressed = false;
+        aim.lightJustReleased = true;
+        flow.update(aim, 0.02F);
+        EXPECT_TRUE(session.activeWeaponLight().output);
+        EXPECT_LT(session.activeWeaponLight().remainingMs, light.capacityMs);
+        const auto key = world.raidObservationKey();
+        const auto environment = preset == DeveloperLightingPreset::Day ? RaidLightEnvironment::DayOutdoor :
+            preset == DeveloperLightingPreset::Night ? RaidLightEnvironment::NightOutdoor : RaidLightEnvironment::WeakIndoor;
+        EXPECT_EQ(key.environment, environment);
+        ASSERT_NE(key.lightAssetId, 0U);
+        EXPECT_GT(key.direction.x, 0.98F);
+        const Vec2 behindDoor{990, 640};
+        ASSERT_TRUE(session.developerLightingDoorOpen());
+        ASSERT_TRUE(world.raidObservation().pointVisible(behindDoor));
+        ASSERT_TRUE(session.toggleDeveloperLightingDoor());
+        EXPECT_FALSE(session.developerLightingDoorOpen());
+        EXPECT_GT(world.raidObservationKey().geometryRevision, key.geometryRevision);
+        EXPECT_FALSE(world.raidObservation().pointVisible(behindDoor));
+        ASSERT_TRUE(session.toggleDeveloperLightingDoor());
+        EXPECT_TRUE(world.raidObservation().pointVisible(behindDoor));
+        AssetInstanceId flare{};
+        for (const auto &[id, asset] : session.profile().assets.records()) {
+            if (asset.definitionId == kThrownIlluminationItemId) {
+                EXPECT_EQ(asset.quantity, 2U);
+                flare = id;
+            }
+        }
+        ASSERT_NE(flare, 0U);
+        ASSERT_TRUE(session.beginThrowableSelection());
+        const auto thrown = session.throwThrowable(flare, behindDoor, {session.profile().revision, "debug-throw"});
+        ASSERT_TRUE(thrown.succeeded) << thrown.message;
+        EXPECT_TRUE(world.thrownIllumination().flight());
+        EXPECT_EQ(session.profile().assets.find(flare)->quantity, 1U);
+        EXPECT_EQ(read(repository.primaryPath()), primary);
+        EXPECT_EQ(read(repository.backupPath()), backup);
+    }
+    ASSERT_TRUE(flow.returnToMainMenu());
+    EXPECT_EQ(flow.state(), GameFlowState::MainMenu);
+    EXPECT_FALSE(flow.gameSession().developerLightingPreset());
+    ASSERT_TRUE(flow.continueGame());
+    EXPECT_EQ(flow.gameSession().profile().profileId, original.profileId);
+    EXPECT_FALSE(flow.enterLightingRange(DeveloperLightingPreset::Night));
+}
+#endif

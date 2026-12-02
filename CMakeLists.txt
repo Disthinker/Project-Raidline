@@ -545,6 +545,7 @@ add_library(raidline_sdl_client STATIC
     src/ui_weapon_optic_view.cpp
     src/ui_weapon_optic_view.h
     src/ui_raid_illumination.cpp
+    src/ui_weapon_flashlight.cpp
     src/ui_raid_illumination.h
     src/app_developer_range.cpp
     src/first_raid_ui.cpp
@@ -638,6 +639,7 @@ add_library(raidline_sdl_client STATIC
     src/ui_text_renderer.h
 )
 raidline_configure_library(raidline_sdl_client)
+target_compile_definitions(raidline_sdl_client PRIVATE $<$<CONFIG:Debug>:RAIDLINE_LIGHTING_DEBUG_CONSOLE>)
 target_link_libraries(
     raidline_sdl_client
     PUBLIC

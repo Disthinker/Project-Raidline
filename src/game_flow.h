@@ -29,6 +29,7 @@ public:
     [[nodiscard]]
     bool startGame() noexcept;
     [[nodiscard]] bool enterDeveloperRange();
+    [[nodiscard]] bool enterLightingRange(DeveloperLightingPreset preset);
     [[nodiscard]] bool leaveDeveloperRange() noexcept;
 
     void configurePersistence(std::filesystem::path directory);
@@ -187,6 +188,7 @@ private:
 
     GameSession gameSession_;
     std::unique_ptr<GameSession> suspendedRangeSession_;
+    bool lightingRangeProfile_{};
     BaseWorld baseWorld_;
     GameFlowState state_{GameFlowState::MainMenu};
     bool firstDeploymentPending_{true};

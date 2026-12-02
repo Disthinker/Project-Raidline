@@ -1,0 +1,22 @@
+#pragma once
+
+#include "rect.h"
+#include <SDL3/SDL.h>
+#include <span>
+#include <vector>
+
+// Pure presentation. The same world-space mesh is projected by the normal
+// camera, observation compositor and optic. Geometry never grants observation.
+class UiWeaponFlashlight
+{
+  public:
+    void draw(SDL_Renderer *, Vec2 playerCenter, Vec2 aim, Vec2 facing, float reach,
+              std::span<const Rect> blockers);
+
+  private:
+    Vec2 center_{}, aim_{}, facing_{};
+    float reach_{};
+    std::vector<Rect> walls_, nearby_;
+    std::vector<SDL_Vertex> vertices_;
+    std::vector<int> indices_;
+};

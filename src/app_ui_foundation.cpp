@@ -1,4 +1,5 @@
 #include "app.h"
+#include "developer_range_panel.h"
 #include "ui_raid_hud_presentation.h"
 #include <algorithm>
 #include <cmath>
@@ -416,9 +417,13 @@ void App::renderFoundationMenu(bool paused) {
           300 + static_cast<int>(i), mainMenuButton(i), labels[i], enabled,
           i == 3 || (i == 1 && newGameOverwriteArmed_), false, hint);
     }
-    color(renderer_, muted);
-    uiTextRenderer_.renderBox(renderer_, {352, 592, 576, 48}, uiHoveredHint_,
-                              {14});
+    if (lightingConsoleEnabled_) {
+      constexpr auto b = lightingConsoleMenuButton;
+      renderFoundationButton(304, {b.x, b.y, b.width, b.height}, "F8   光照调试台", true);
+    } else {
+      color(renderer_, muted);
+      uiTextRenderer_.renderBox(renderer_, {352, 592, 576, 48}, uiHoveredHint_, {14});
+    }
   }
   SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
 }

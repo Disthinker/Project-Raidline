@@ -22,6 +22,15 @@ int material(RaidTerrainKind kind) {
   }
 }
 } // namespace
+void FrontierSurfaceArt::drawMaterialSample(SDL_Renderer *renderer, SampleMaterial material,
+                                           const SDL_FRect &area) const {
+  if (!loaded_) return;
+  int index = bases_[2][0];
+  if (material == SampleMaterial::Grass) index = bases_[0][0];
+  if (material == SampleMaterial::Paver) index = pavers_[0];
+  SDL_RenderTextureTiled(renderer, images_[index].get(), nullptr, 1.0f, &area);
+}
+
 unsigned FrontierSurfaceArt::pick(int x, int y, unsigned channel) const {
   std::uint64_t v = seed_ ^
                     (std::uint64_t(unsigned(x)) * 0x9e3779b185ebca87ULL) ^

@@ -116,6 +116,8 @@ public:
     void setDaylight(bool day) noexcept;
     void setWeaponLight(std::uint64_t device, std::uint64_t battery,
         float angle, float distance, float backgroundRadius) noexcept;
+    [[nodiscard]] float weaponLightReach() const noexcept { return lightDistance_; }
+    [[nodiscard]] std::span<const Rect> weaponLightWalls() const { return playerEffectsGeometry().allBlockerBounds(); }
     [[nodiscard]] float weaponLightBackgroundRadius() const noexcept { return lightBackgroundRadius_; }
     [[nodiscard]] const std::array<RaidVisibilityProjection, 2> &weaponLightBackgroundObservations() const;
     [[nodiscard]] const std::array<RaidVisibilityProjection, 2> &

@@ -5292,6 +5292,31 @@ bool GameplayWorld::canSpawnHighRiskEnemy(
 }
 
 
+bool GameplayWorld::toggleDeveloperLightingDoor()
+{
+    if (!developerRange_ || !raidSession_.isActive()) return false;
+    auto &walls = activeInteriorIndex_ ? interiors_[*activeInteriorIndex_].ballisticBlockers : ballisticBlockers_;
+    auto replacement = walls;
+    const auto door = std::find_if(replacement.begin(), replacement.end(),
+        [](const BallisticBlocker &wall) { return wall.id == kDeveloperLightingDoorId; });
+    if (door != replacement.end()) replacement.erase(door);
+    else {
+        if (isCollision(playerBounds(player_), kDeveloperLightingDoor)) return false;
+        replacement.push_back({kDeveloperLightingDoorId, kDeveloperLightingDoor});
+    }
+    auto index = RaidSpaceBlockerIndex::build(activeWorldSize(), replacement);
+    if (!index) return false;
+    walls.swap(replacement);
+    auto &activeIndex = activeInteriorIndex_ ? interiors_[*activeInteriorIndex_].blockerIndex : outdoorBlockerIndex_;
+    activeIndex.swap(index);
+    auto &revision = activeInteriorIndex_ ? interiors_[*activeInteriorIndex_].geometryRevision : outdoorGeometryRevision_;
+    activeGeometryRevision_ = ++revision;
+    navigationFieldCache_.clear();
+    indoorObservationCacheReady_ = false;
+    enemyObservationIndexReady_ = false;
+    return true;
+}
+
 bool GameplayWorld::resetDeveloperRangeEnemies(const EnemyCombatDefinition &definition,
     std::size_t pad, std::size_t count)
 {

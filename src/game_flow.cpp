@@ -143,6 +143,9 @@ bool GameFlow::startGame() noexcept
 
 void GameFlow::configurePersistence(std::filesystem::path directory)
 {
+    const auto normalized = directory.lexically_normal();
+    lightingRangeProfile_ = normalized.filename() == "lighting-console-v5" &&
+        normalized.parent_path().filename() == "test-profiles";
     gameSession_.configurePersistence(std::move(directory));
 }
 
@@ -810,7 +813,10 @@ bool GameFlow::establishHome(std::string_view plotId)
 
 bool GameFlow::returnToMainMenu() noexcept
 {
-    if (suspendedRangeSession_) static_cast<void>(leaveDeveloperRange());
+    if (suspendedRangeSession_) {
+        static_cast<void>(leaveDeveloperRange());
+        if (state_ == GameFlowState::MainMenu) return true;
+    }
     if (state_ != GameFlowState::Base && state_ != GameFlowState::Raid)
     {
         return false;

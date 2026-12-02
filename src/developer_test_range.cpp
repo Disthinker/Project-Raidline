@@ -1,6 +1,7 @@
 #include "developer_test_range.h"
 #include "game_flow.h"
 #include "alpha_content_ids.h"
+#include <algorithm>
 #include <cmath>
 #include <type_traits>
 
@@ -32,6 +33,61 @@ bool addSupply(ProfileState &profile, const ItemDefinition &item)
     }
     return false;
 }
+
+// Use the same compatible light, powered cell and low optic as the calibrated field kit.
+bool equipLightingKit(ProfileState &profile)
+{
+    const auto &content = publishedContentRegistry();
+    auto &assets = profile.assets;
+    const auto equip = [&](const ItemDefinitionId &id, EquipmentSlotKind slot) {
+        return assets.create(content.item(id), EquippedAssetLocation{slot});
+    };
+    const auto rig = equip(alpha_content::chestRig, EquipmentSlotKind::ChestRig);
+    static_cast<void>(equip(alpha_content::backpack, EquipmentSlotKind::Backpack));
+    const auto &rifle = content.item(ItemDefinitionId{"item.weapon.rifle_5_45_service"});
+    const auto weapon = equip(rifle.definitionId, EquipmentSlotKind::PrimaryWeapon);
+    const auto &magazine = content.item(rifle.compatibleMagazineDefinitionIds.front());
+    const auto magazineId = assets.create(magazine, InstalledMagazineLocation{weapon});
+    const MagazineRoundRecord round{ItemDefinitionId{"item.ammunition.5_45x39_standard"}, std::nullopt};
+    assets.findMutable(magazineId)->magazineRounds.assign(magazine.magazineCapacity, round);
+    assets.findMutable(weapon)->chamberedRound = round;
+
+    const auto install = [&](std::string_view id) {
+        return assets.create(content.item(ItemDefinitionId{std::string{id}}), InstalledWeaponComponentLocation{weapon});
+    };
+    static_cast<void>(install("item.component.rail_handguard"));
+    static_cast<void>(install("item.component.optic_1_5x_5_45"));
+    const auto lamp = install("item.component.weapon_flashlight_basic");
+    static_cast<void>(assets.create(content.item(ItemDefinitionId{"item.battery.universal"}), InstalledDeviceBatteryLocation{lamp}));
+
+    const auto &flare = content.item(kThrownIlluminationItemId);
+    const auto pocket = ProfileContainerId::compartment(rig, 0);
+    const auto fit = findFirstProfileFit(profile, content, pocket, flare, ItemOrientation::Degrees0);
+    if (!fit) return false;
+    static_cast<void>(assets.create(flare, StoredAssetLocation{pocket, *fit}, 2));
+    return validateProfileState(profile, content).valid;
+}
+
+void configureLightingGeometry(RaidWorldConfig &config, DeveloperLightingPreset preset)
+{
+    config.playerSpawn = kDeveloperLightingSpawn;
+    std::vector<BallisticBlocker> walls{
+        {101, {{865, 400}, {24, 180}}},
+        {102, {{865, 700}, {24, 180}}}
+    };
+    if (preset != DeveloperLightingPreset::DarkRoom) {
+        config.ballisticBlockers = std::move(walls);
+        return;
+    }
+    // A real indoor space exercises the same observation and lighting paths as a raid.
+    walls.insert(walls.end(), {
+        {111, {{370, 275}, {1110, 24}}}, {112, {{370, 985}, {1110, 24}}},
+        {113, {{370, 299}, {24, 686}}}, {114, {{1456, 299}, {24, 686}}}
+    });
+    config.interiors.push_back({RaidSpaceDefinitionId{"space.debug.lighting_room"}, "暗室", true,
+        config.worldSize, {config.playerSpawn, {90, 90}}, config.playerSpawn, config.playerSpawn,
+        {{0, 0}, {1, 1}}, {}, std::move(walls), RaidLightEnvironment::WeakIndoor});
+}
 }
 
 std::vector<ItemDefinitionId> developerRangeWeapons()
@@ -43,7 +99,7 @@ std::vector<ItemDefinitionId> developerRangeArmor()
 std::vector<ItemDefinitionId> developerRangeSupplies()
 { return choices([](const auto &i) { return i.meleeUse || i.medicalUse || i.armorProtection || i.weaponComponent || i.weaponMaintenance || i.armorMaintenance || i.magazineUse || i.grenadeUse || i.noiseDecoyUse || i.weaponLight || i.battery; }); }
 
-bool GameSession::startDeveloperRange()
+bool GameSession::startDeveloperRange(std::optional<DeveloperLightingPreset> lighting)
 {
     if (profileUiCommitPending() || saveRepository_ || developerRange_ || profile_.pendingRaid) return false;
     RaidWorldConfig config;
@@ -55,17 +111,43 @@ bool GameSession::startDeveloperRange()
     config.deferPlayerDamageResolution = true;
     // Side cover leaves the firing lanes and all target pads unobstructed.
     config.ballisticBlockers = {{1, {{440, 750}, {160, 35}}}, {2, {{1300, 780}, {180, 35}}}};
+    if (lighting) configureLightingGeometry(config, *lighting);
     auto candidateWorld = std::make_unique<GameplayWorld>(std::move(config));
     auto candidate = makeNewAlphaProfile("developer-combat-range", publishedContentRegistry());
     candidate.assets = AssetRegistry{};
     candidate.tutorial = TutorialProgress::Complete;
     candidate.homeFounding.hintsDismissed = true;
+    if (lighting) {
+        if (!equipLightingKit(candidate)) return false;
+        candidate.worldClock.elapsedWorldMinutes = (*lighting == DeveloperLightingPreset::Day ? 12 : 22) * kWorldMinutesPerHour;
+        candidateWorld->setRaidDaylight(*lighting == DeveloperLightingPreset::Day);
+        GameplayInput initial;
+        initial.aimWorldPosition = {985, 640};
+        initial.interactJustPressed = *lighting == DeveloperLightingPreset::DarkRoom;
+        candidateWorld->update(initial, 0.001F);
+        if (initial.interactJustPressed && candidateWorld->inOutdoorRaidSpace()) return false;
+    }
     profile_ = std::move(candidate);
     world_ = std::move(candidateWorld);
     developerRange_ = true;
     alphaRaidActive_ = true;
     state_ = GameSessionState::InRaid;
+    developerLightingPreset_ = lighting;
+    if (lighting) synchronizeActiveAlphaWeapon();
     return true;
+}
+
+bool GameSession::developerLightingDoorOpen() const noexcept
+{
+    if (!developerLightingPreset_) return false;
+    const auto &walls = world_->ballisticBlockers();
+    return std::none_of(walls.begin(), walls.end(),
+        [](const BallisticBlocker &wall) { return wall.id == kDeveloperLightingDoorId; });
+}
+
+bool GameSession::toggleDeveloperLightingDoor()
+{
+    return developerLightingPreset_ && world_->toggleDeveloperLightingDoor();
 }
 
 bool GameSession::developerRangeAtConsole() const noexcept
@@ -156,13 +238,32 @@ bool GameFlow::enterDeveloperRange()
     return true;
 }
 
+bool GameFlow::enterLightingRange(DeveloperLightingPreset preset)
+{
+#ifdef NDEBUG
+    return false;
+#else
+    if (!lightingRangeProfile_) return false;
+    if (state_ != GameFlowState::MainMenu &&
+        !(state_ == GameFlowState::Raid && suspendedRangeSession_ && gameSession_.developerLightingPreset())) return false;
+    auto scene = std::make_unique<GameSession>();
+    if (!scene->startDeveloperRange(preset)) return false;
+    if (!suspendedRangeSession_)
+        suspendedRangeSession_ = std::make_unique<GameSession>(std::move(gameSession_));
+    gameSession_ = std::move(*scene);
+    state_ = GameFlowState::Raid;
+    return true;
+#endif
+}
+
 bool GameFlow::leaveDeveloperRange() noexcept
 {
     if (!suspendedRangeSession_) return false;
+    const bool lighting = gameSession_.developerLightingPreset().has_value();
     gameSession_ = std::move(*suspendedRangeSession_);
     suspendedRangeSession_.reset();
-    gameSession_.bindBasePlayerWorld(&baseWorld_);
-    state_ = GameFlowState::Base;
+    gameSession_.bindBasePlayerWorld(lighting ? nullptr : &baseWorld_);
+    state_ = lighting ? GameFlowState::MainMenu : GameFlowState::Base;
     return true;
 }
 

@@ -163,6 +163,7 @@ void App::renderRaidSmokeCover(Rect visible)
         restoreScene();
         renderBackground(true, true, visible);
         renderBallisticBlockers(true, visible);
+        renderRaidTerrainLighting(visible);
         SDL_SetRenderTarget(renderer_, target);
         restoreScene();
         SDL_SetTextureBlendMode(terrain, SDL_BLENDMODE_NONE);

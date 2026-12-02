@@ -11,6 +11,8 @@
 // pixels; terrain classification remains on the map's original simulation grid.
 class FrontierSurfaceArt {
 public:
+  enum class SampleMaterial { Concrete, Grass, Paver };
+  void drawMaterialSample(SDL_Renderer *, SampleMaterial, const SDL_FRect &) const;
   bool load(SDL_Renderer *, const std::string &assetRoot);
   void draw(SDL_Renderer *, const RaidGeneratedMapLayout &, ContentRect ground,
             ContentRect visible, int columns, int rows, std::uint64_t seed);

@@ -1,6 +1,12 @@
 #pragma once
 #include "content_registry.h"
+#include "rect.h"
 #include <array>
+
+enum class DeveloperLightingPreset { Day, Night, DarkRoom };
+inline constexpr Vec2 kDeveloperLightingSpawn{649, 624};
+inline constexpr Rect kDeveloperLightingDoor{{865, 580}, {24, 120}};
+inline constexpr std::uint64_t kDeveloperLightingDoorId{103};
 
 inline constexpr Vec2 kDeveloperRangeSize{2048, 1280};
 inline constexpr Vec2 kDeveloperRangeConsole{220, 980};
