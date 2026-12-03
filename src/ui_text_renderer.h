@@ -7,12 +7,13 @@
 #include <SDL3/SDL.h>
 
 #include "texture.h"
+class UiPixelFont;
 #include "ui_foundation.h"
 #include "ui_localization.h"
 
 class UiTextRenderer {
 public:
-  UiTextRenderer() = default;
+  UiTextRenderer();
   ~UiTextRenderer();
 
   UiTextRenderer(const UiTextRenderer &) = delete;
@@ -20,6 +21,8 @@ public:
 
   [[nodiscard]] bool initialize(SDL_Renderer *renderer);
   void shutdown() noexcept;
+  bool loadPixelFont(const std::filesystem::path &path);
+  void setPixelStyle(bool enabled) { pixelStyle_ = enabled && pixelFont_ != nullptr; }
   void setLanguage(UiLanguage language) noexcept;
   [[nodiscard]] UiLanguage language() const noexcept;
 
@@ -46,6 +49,8 @@ private:
     std::uint64_t lastUsedSequence{};
   };
 
+  std::unique_ptr<UiPixelFont> pixelFont_;
+  bool pixelStyle_{};
   void *platformFont_{};
   UiLanguage language_{UiLanguage::SimplifiedChinese};
   std::unordered_map<std::string, CachedText> cache_;

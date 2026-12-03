@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include "content_registry.h"
 #include "profile_container_presentation.h"
@@ -115,6 +116,39 @@ TEST(ProfileContainerPresentationTest, NineWideBackpackAndAllLargeChestPocketsFi
         }
         EXPECT_LE(layout.bottom,640);
     }
+}
+TEST(ProfileContainerPresentationTest, FieldDeskUsesDistinctCellSizesAndScrollsCompletePockets)
+{
+    const ProfileCarriedMetrics desk{{351,198,426,436},351,229,36,32,31,67};
+    auto source=nlohmann::json::parse(publishedContentJson());
+    for (auto &item : source.at("items")) {
+        if (item.at("id") == "item.container.chest_rig_assault") {
+            item.at("container_compartments").push_back({{"width",2},{"height",2},{"pocket","general"}});
+            break;
+        }
+    }
+    const auto content=ContentRegistry::fromJson(source.dump());
+    ProfileState profile;
+    const auto rig=profile.assets.create(content.item(ItemDefinitionId{"item.container.chest_rig_assault"}),
+                                         EquippedAssetLocation{EquipmentSlotKind::ChestRig});
+    const auto bag=profile.assets.create(content.item(ItemDefinitionId{"item.container.backpack_expedition"}),
+                                         EquippedAssetLocation{EquipmentSlotKind::Backpack});
+    const auto grids=layoutProfileCarriedGrids(profile,content,0,desk);
+    ASSERT_EQ(grids.size(),3u);
+    EXPECT_EQ(grids[0].container,ProfileContainerId::compartment(rig,0));
+    EXPECT_EQ(grids[0].bounds,(InventoryScreenRect{351,229,180,144}));
+    EXPECT_EQ(grids[1].container,ProfileContainerId::compartment(rig,1));
+    EXPECT_EQ(grids[1].bounds,(InventoryScreenRect{351,404,72,72}));
+    EXPECT_EQ(grids[2].container,ProfileContainerId::compartment(bag,0));
+    EXPECT_EQ(grids[2].bounds,(InventoryScreenRect{351,543,288,192}));
+    EXPECT_FLOAT_EQ(grids[2].cellSize,32);
+    EXPECT_EQ(maximumProfileCarriedScroll(profile,content,desk),101);
+    const auto bottom=layoutProfileCarriedGrids(profile,content,10000,desk).back();
+    EXPECT_FLOAT_EQ(bottom.bounds.y+bottom.bounds.height,desk.clip.y+desk.clip.height);
+    // The last backpack cell is accessible through the same logical transform.
+    ProfileInventoryViewport view{{9,6},{9,6},{},bottom.bounds.x,bottom.bounds.y,bottom.cellSize};
+    EXPECT_EQ(view.cellAt({638,633}), (GridPosition{8,5}));
+    EXPECT_FALSE(view.cellAt({639,634}));
 }
 TEST(ProfileContainerPresentationTest, ImageFitPreservesSourceAspectAndRotatesInsideSlot)
 {

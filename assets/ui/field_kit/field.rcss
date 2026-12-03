@@ -1,0 +1,66 @@
+body {
+    margin: 0;
+    width: 1280px;
+    height: 720px;
+    font-family: Field;
+    font-size: 18px;
+    color: #e9e4dc;
+    background-color: #15191d;
+}
+div, img { display: block; position: absolute; pointer-events: none; }
+#cloth, #shade { left: 0; top: 0; width: 1280px; height: 720px; }
+#shade { background-color: #11141a08; }
+#topbar { left: 0; top: 0; width: 1280px; height: 83px; background-color: #101216d9; border-bottom: 2px #6d5350; }
+#title { left: 32px; top: 12px; font-size: 36px; }
+#location { left: 278px; top: 43px; font-size: 12px; color: #b5b0aa; }
+#stats { left: 985px; top: 27px; width: 258px; height: 39px; }
+
+#header-paint { left: 0; top: 81px; width: 204px; height: 3px; background-color: #9c4e48; }
+#gear-board { left: 24px; top: 248px; width: 286px; height: 397px; background-color: #171b20ef; }
+#gear-tab { left: 24px; top: 248px; width: 4px; height: 37px; background-color: #ad5a50; }
+#gear-heading { left: 39px; top: 256px; font-size: 24px; }
+#detail { left: 35px; top: 104px; width: 272px; height: 134px; }
+#equip { left: 40px; top: 296px; width: 252px; height: 264px; }
+.slot { position: absolute; width: 122px; height: 46px; }
+#slot-helmet { left: 0; top: 0; }
+#slot-armor { left: 130px; top: 0; }
+#slot-rig { left: 0; top: 52px; }
+#slot-bag { left: 130px; top: 52px; }
+#slot-primary { left: 0; top: 108px; width: 252px; height: 44px; }
+#slot-secondary { left: 0; top: 158px; width: 252px; height: 44px; }
+#slot-sidearm { left: 0; top: 208px; height: 48px; }
+#slot-melee { left: 130px; top: 208px; height: 48px; }
+#ground-drop { left: 40px; top: 588px; width: 252px; height: 40px; }
+
+#sheet-shadow { left: 334px; top: 108px; width: 468px; height: 539px; background-color: #090b0d55; }
+#sheet { left: 330px; top: 104px; width: 468px; height: 539px; background-color: #32363acf; }
+#transfer-mark { left: 650px; top: 107px; width: 141px; height: 144px; }
+#binding { left: 330px; top: 104px; width: 8px; height: 539px; background-color: #644442; }
+#paper-tab { left: 350px; top: 126px; width: 20px; height: 4px; background-color: #c1786e; }
+#carry-heading { left: 350px; top: 140px; font-size: 24px; color: #e2dfd6; }
+#paper-rule { left: 350px; top: 183px; width: 427px; height: 2px; background-color: #625852; }
+#carried-clip { left: 351px; top: 198px; width: 426px; height: 436px; }
+#rig-label { left: 351px; top: 198px; width: 426px; height: 29px; }
+#rig-grid { left: 351px; top: 229px; width: 180px; height: 144px; }
+#rig-summary { left: 551px; top: 238px; width: 221px; height: 130px; }
+#bag-label { left: 351px; top: 404px; width: 426px; height: 30px; }
+#bag-grid { left: 351px; top: 440px; width: 288px; height: 192px; }
+#bag-summary { left: 649px; top: 444px; width: 124px; height: 173px; }
+
+#tray { left: 819px; top: 104px; width: 430px; height: 539px; background-color: #22282cde; }
+#tray-flange { left: 819px; top: 104px; width: 430px; height: 5px; background-color: #716461; }
+#tray-tape { left: 1090px; top: 112px; width: 112px; height: 13px; opacity: 0.58; }
+#stash-title { left: 844px; top: 120px; width: 235px; height: 42px; }
+#stash-count { left: 1098px; top: 126px; width: 125px; height: 32px; }
+#tab-returns { left: 844px; top: 162px; width: 170px; height: 23px; }
+#tab-legacy { left: 1022px; top: 162px; width: 194px; height: 23px; }
+#stash-grid { left: 855px; top: 189px; width: 360px; height: 360px; }
+#pager { left: 855px; top: 577px; width: 360px; height: 25px; }
+#page-prev { left: 0; top: 0; width: 30px; height: 25px; }
+#page-next { right: 0; top: 0; width: 30px; height: 25px; }
+#page-status { left: 40px; top: 0; width: 280px; height: 25px; }
+#locate { left: 844px; top: 610px; width: 168px; height: 24px; }
+#return-view { left: 1018px; top: 610px; width: 198px; height: 24px; }
+
+#footbar { left: 0; top: 665px; width: 1280px; height: 55px; background-color: #11151af2; }
+#footer { left: 32px; top: 681px; width: 1216px; height: 26px; }

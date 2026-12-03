@@ -19,34 +19,41 @@ InventoryScreenRect profileEquipmentBounds(EquipmentSlotKind slot) noexcept {
     return {};
 }
 namespace {
-std::vector<ProfileCarriedGrid> carriedGrids(const ProfileState &profile,const ContentRegistry &content) {
+std::vector<ProfileCarriedGrid> carriedGrids(const ProfileState &profile,const ContentRegistry &content,
+                                             const ProfileCarriedMetrics &metrics) {
     std::vector<ProfileCarriedGrid> result;
-    float y=kProfileCarriedClip.y+24;
+    float y=metrics.startY;
     for (auto slot:{EquipmentSlotKind::ChestRig,EquipmentSlotKind::Backpack}) {
         const auto id=equippedAsset(profile,slot);if(!id)continue;
         const auto *owner=profile.assets.find(*id);if(!owner)continue;
         const auto &d=content.item(owner->definitionId);
         for (std::uint32_t index=0;index<d.containerCompartments.size();++index) {
             const auto &p=d.containerCompartments[index];
+            if (!result.empty()) y += index == 0 ? metrics.groupGap : metrics.pocketGap;
+            const float cell = slot == EquipmentSlotKind::ChestRig ? metrics.rigCell : metrics.bagCell;
             result.push_back({ProfileContainerId::compartment(*id,index),
-                {kProfileCarriedClip.x,y,p.width*kProfileItemCell,p.height*kProfileItemCell},
-                slot==EquipmentSlotKind::ChestRig?"CHEST RIG":"BACKPACK"});
-            y+=p.height*kProfileItemCell+28;
+                {metrics.startX,y,p.width*cell,p.height*cell},
+                slot==EquipmentSlotKind::ChestRig?"CHEST RIG":"BACKPACK", cell});
+            y+=p.height*cell;
         }
     }
     return result;
 }
-}
-int maximumProfileCarriedScroll(const ProfileState &profile,const ContentRegistry &content) {
-    const auto grids=carriedGrids(profile,content);
-    if(grids.empty())return 0;
+int carriedScrollLimit(const std::vector<ProfileCarriedGrid> &grids,
+                       const InventoryScreenRect &clip) {
+    if (grids.empty()) return 0;
     const auto &last=grids.back().bounds;
-    return static_cast<int>(std::max(0.0F,last.y+last.height-kProfileCarriedClip.y-kProfileCarriedClip.height));
+    return static_cast<int>(std::ceil(std::max(0.0F,last.y+last.height-clip.y-clip.height)));
+}
+}
+int maximumProfileCarriedScroll(const ProfileState &profile,const ContentRegistry &content,
+                               ProfileCarriedMetrics metrics) {
+    return carriedScrollLimit(carriedGrids(profile,content,metrics),metrics.clip);
 }
 std::vector<ProfileCarriedGrid> layoutProfileCarriedGrids(
-    const ProfileState &profile,const ContentRegistry &content,int scroll) {
-    auto grids=carriedGrids(profile,content);
-    const int offset=std::clamp(scroll,0,maximumProfileCarriedScroll(profile,content));
+    const ProfileState &profile,const ContentRegistry &content,int scroll,ProfileCarriedMetrics metrics) {
+    auto grids=carriedGrids(profile,content,metrics);
+    const int offset=std::clamp(scroll,0,carriedScrollLimit(grids,metrics.clip));
     for(auto &g:grids)g.bounds.y-=offset;
     return grids;
 }

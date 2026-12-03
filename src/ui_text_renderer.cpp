@@ -1,4 +1,5 @@
 #include "ui_text_renderer.h"
+#include "ui_pixel_font.h"
 
 #include <algorithm>
 #include <cmath>
@@ -142,6 +143,8 @@ PlatformRenderedText createWindowsTextTexture(SDL_Renderer *renderer,
 #endif
 } // namespace
 
+UiTextRenderer::UiTextRenderer() = default;
+
 UiTextRenderer::~UiTextRenderer() { shutdown(); }
 
 bool UiTextRenderer::initialize(SDL_Renderer *renderer) {
@@ -160,7 +163,18 @@ bool UiTextRenderer::initialize(SDL_Renderer *renderer) {
 #endif
 }
 
+bool UiTextRenderer::loadPixelFont(const std::filesystem::path &path) {
+  auto face = std::make_unique<UiPixelFont>();
+  if (!face->load(path)) return false;
+  pixelFont_ = std::move(face);
+  cache_.clear();
+  widths_.clear();
+  return true;
+}
+
 void UiTextRenderer::shutdown() noexcept {
+  pixelStyle_ = false;
+  pixelFont_.reset();
   cache_.clear();
   widths_.clear();
   cacheUseSequence_ = 0U;
@@ -227,29 +241,33 @@ float UiTextRenderer::measure(std::string_view text, int size) {
     return 0;
   size = std::clamp(size, 1, 64);
   const int pixels = static_cast<int>(std::lround(size * rasterScale_));
-  const std::string key = std::to_string(pixels) + ":" + std::string(text);
+  const std::string key = (pixelStyle_ ? "p" + std::to_string(size) : std::to_string(pixels)) + ":" + std::string(text);
   if (auto found = widths_.find(key); found != widths_.end())
     return found->second;
   float width{};
+  if (pixelStyle_) {
+    width = pixelFont_->width(text) * (std::max(size,12) / 12.0F);
+  } else {
 #if defined(_WIN32)
-  HDC device = CreateCompatibleDC(nullptr);
-  auto font = fontFor(pixels);
-  if (device && font) {
-    auto previous = SelectObject(device, static_cast<HFONT>(font));
-    auto wide = utf8ToWide(text);
-    SIZE measured{};
-    if (GetTextExtentPoint32W(device, wide.data(),
-                              static_cast<int>(wide.size()), &measured))
-      width = (measured.cx + 2) / rasterScale_;
-    SelectObject(device, previous);
-  }
-  if (device)
-    DeleteDC(device);
+    HDC device = CreateCompatibleDC(nullptr);
+    auto font = fontFor(pixels);
+    if (device && font) {
+      auto previous = SelectObject(device, static_cast<HFONT>(font));
+      auto wide = utf8ToWide(text);
+      SIZE measured{};
+      if (GetTextExtentPoint32W(device, wide.data(),
+                                static_cast<int>(wide.size()), &measured))
+        width = (measured.cx + 2) / rasterScale_;
+      SelectObject(device, previous);
+    }
+    if (device)
+      DeleteDC(device);
 #else
-  for (unsigned char c : text)
-    if ((c & 0xc0) != 0x80)
-      width += c < 0x80 ? size * 0.6F : static_cast<float>(size);
+    for (unsigned char c : text)
+      if ((c & 0xc0) != 0x80)
+        width += c < 0x80 ? size * 0.6F : static_cast<float>(size);
 #endif
+  }
   if (widths_.size() >= 2048)
     widths_.clear();
   widths_.emplace(key, width);
@@ -266,17 +284,18 @@ void UiTextRenderer::renderLine(SDL_Renderer *renderer, float x, float y,
   if (!renderer || localized.empty())
     return;
 #if !defined(_WIN32)
-  const std::string text(localized);
-  SDL_RenderDebugText(renderer, x, y, text.c_str());
-#else
+  if (!pixelStyle_) {
+    const std::string text(localized);
+    SDL_RenderDebugText(renderer, x, y, text.c_str());
+    return;
+  }
+#endif
   const int pixels =
       std::max(1, static_cast<int>(std::lround(std::clamp(size, 1, 64) * rasterScale_)));
-  auto font = fontFor(pixels);
-  if (!font)
-    return;
+
   Uint8 red{}, green{}, blue{}, alpha{};
   SDL_GetRenderDrawColor(renderer, &red, &green, &blue, &alpha);
-  const std::string key = std::to_string(pixels) + ":" +
+  const std::string key = (pixelStyle_ ? "p" + std::to_string(size) : std::to_string(pixels)) + ":" +
                           cacheKey(localized, red, green, blue, alpha);
   ++cacheUseSequence_;
   auto found = cache_.find(key);
@@ -288,23 +307,33 @@ void UiTextRenderer::renderLine(SDL_Renderer *renderer, float x, float y,
           });
       cache_.erase(oldest);
     }
-    auto rendered = createWindowsTextTexture(renderer, font, localized, red,
-                                             green, blue, alpha);
-    if (!rendered.texture.valid())
-      return;
-    SDL_SetTextureScaleMode(rendered.texture.get(), SDL_SCALEMODE_LINEAR);
-    found = cache_
-                .emplace(key, CachedText{std::move(rendered.texture),
-                                         rendered.width / rasterScale_,
-                                         rendered.height / rasterScale_,
-                                         cacheUseSequence_})
-                .first;
+    CachedText label;
+    if (pixelStyle_) {
+      label.texture = pixelFont_->rasterize(renderer,localized,{red,green,blue,alpha});
+      if (!label.texture.valid()) return;
+      SDL_GetTextureSize(label.texture.get(),&label.width,&label.height);
+      const float scale = std::max(size,12) / 12.0F;
+      label.width *= scale;
+      label.height *= scale;
+    } else {
+#if defined(_WIN32)
+      auto font = fontFor(pixels);
+      if (!font) return;
+      auto rendered = createWindowsTextTexture(renderer,font,localized,red,green,blue,alpha);
+      if (!rendered.texture.valid()) return;
+      SDL_SetTextureScaleMode(rendered.texture.get(),SDL_SCALEMODE_LINEAR);
+      label.texture = std::move(rendered.texture);
+      label.width = rendered.width / rasterScale_;
+      label.height = rendered.height / rasterScale_;
+#endif
+    }
+    label.lastUsedSequence = cacheUseSequence_;
+    found = cache_.emplace(key,std::move(label)).first;
   } else
     found->second.lastUsedSequence = cacheUseSequence_;
-  const SDL_FRect destination{x, y, found->second.width, found->second.height};
+  const SDL_FRect destination{pixelStyle_ ? std::round(x) : x, pixelStyle_ ? std::round(y) : y, found->second.width, found->second.height};
   SDL_RenderTexture(renderer, found->second.texture.get(), nullptr,
                     &destination);
-#endif
 }
 void UiTextRenderer::renderBox(SDL_Renderer *renderer, const SDL_FRect &bounds,
                                std::string_view text, UiTextStyle style) {

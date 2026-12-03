@@ -40,6 +40,7 @@
 #include "authored_weapon_layer.h"
 #include "authored_weapon_pose.h"
 #include "ui_text_renderer.h"
+#include "ui_field_canvas.h"
 #include "ui_weapon_flashlight.h"
 #include "ui_raid_visibility_v6.h"
 #include "ui_item_context_presentation.h"
@@ -182,6 +183,7 @@ public:
 private:
     // Headless event-router regression tests; never runs the game loop.
     friend struct InventoryPresentationUiTestAccess;
+    friend class FieldKitCapture;
     friend struct UiItemContextTestAccess;
     friend struct UiQuickWheelTestAccess;
     friend struct UiMagazineWheelTestAccess;
@@ -445,6 +447,61 @@ private:
         profileInventoryInteraction_;
 
     ProfileInventoryPresentation profilePresentation_;
+    struct FieldKitCell {
+        AssetInstanceId id{};
+        SDL_FRect bounds{};
+    };
+    struct FieldKitGrid {
+        ProfileContainerId container;
+        ProfileInventoryViewport viewport;
+        SDL_FRect clip{};
+        std::string heading;
+        int occupied{};
+        std::vector<FieldKitCell> items;
+        bool carried{};
+    };
+    struct FieldKitSlot {
+        EquipmentSlotKind slot;
+        SDL_FRect bounds{}, magazine{};
+        std::string label;
+    };
+    struct FieldKitProjection {
+        const ProfileState *source{};
+        std::string profileId;
+        ProfileRevision revision{};
+        ProfileInventoryPresentation view;
+        std::vector<FieldKitGrid> grids;
+        std::vector<FieldKitSlot> slots;
+        std::map<EquipmentSlotKind, AssetInstanceId> equipped;
+        std::map<AssetInstanceId, AssetInstanceId> magazines;
+        int maxScroll{};
+        std::uint64_t weightGrams{};
+        bool hasReturns{}, hasLegacy{};
+        struct DropHint {
+            ProfileDropRequest request;
+            bool allowed{};
+            const char *label{}; // Ordinary move, stack, swap and blocked labels are literals.
+        };
+        std::optional<DropHint> ordinaryDrop;
+    };
+    std::unique_ptr<UiFieldCanvas> fieldKit_;
+    FieldKitProjection fieldKitProjection_;
+    std::optional<AssetInstanceId> fieldKitSelection_;
+    AssetInstanceId fieldKitDetailId_{};
+    AssetInstanceId fieldKitReceiptId_{};
+    bool fieldKitReceiptSucceeded_{};
+    Uint64 fieldKitReceiptTick_{};
+    std::uint64_t fieldKitLastTick_{};
+    float fieldKitDetailProgress_{}, fieldKitOpenProgress_{};
+    bool fieldKitWasOpen_{}, fieldKitLegacy_{}, fieldKitReducedMotion_{};
+    bool fieldKitPageOpen() const;
+    bool fieldKitActive() const;
+    bool renderFieldKit();
+    void rebuildFieldKitProjection(const ProfileState &);
+    void renderFieldKitContents(const ProfileState &);
+    void renderFieldKitDetail(const ProfileState &, float dt);
+    void renderFieldKitItem(const AssetRecord &, SDL_FRect, bool showName, bool showQuantity);
+    void renderFieldKitToolbar(const ProfileInventoryViewport &, bool hasReturns, bool hasLegacy);
     std::string profilePresentationProfileId_;
     MousePosition profilePresentationPointer_{};
     int profileHoverTab_{-1};
@@ -452,6 +509,7 @@ private:
     bool handleProfilePresentationEvent(const InventoryUiEvent &, bool,
         std::optional<AssetInstanceId>);
     void updateProfilePresentationHover(float);
+    const UiFieldCanvas *activeProfileCanvas() const;
     void renderProfileInventoryToolbar(bool, bool, std::optional<AssetInstanceId>);
     void locateProfileInventoryAsset(AssetInstanceId, bool,
         std::optional<AssetInstanceId>);
@@ -525,7 +583,7 @@ private:
     std::size_t selectedBasePriorityIndex_{};
     std::set<AssetInstanceId> selectedBasePriorityAssetIds_;
     std::string uiMessage_;
-    struct PendingInventoryUiFeedback { std::string message; SoundEventId sound; };
+    struct PendingInventoryUiFeedback { std::string message; SoundEventId sound; AssetInstanceId item{}; };
     std::map<std::uint64_t, PendingInventoryUiFeedback> pendingInventoryUiFeedback_;
     std::function<void()> pendingInventoryBarrierAction_;
     bool submitInventoryUi(const InventoryCommand &, std::string transactionId,
