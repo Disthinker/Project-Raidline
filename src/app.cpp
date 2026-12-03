@@ -15913,12 +15913,6 @@ const char *lightStateLabel(const WeaponLightProjection &light)
     return light.output ? "WEAPON LIGHT ON" : "LIGHT OUTPUT PAUSED";
 }
 
-struct ItemDetailsDevice {
-    AssetInstanceId device{}, battery{};
-    std::uint32_t remaining{}, capacity{};
-    std::string_view state;
-};
-
 ItemDetailsDevice detailDevice(const GameSession &session, const ProfileState &profile,
                                const ContentRegistry &content, const AssetRecord &asset, bool inRaid)
 {
@@ -15980,6 +15974,10 @@ void App::handleProfileDetailsPointer(const InventoryPointerEvent &event, bool i
         deviceBatteryDrag_.reset();
         return;
     }
+    if (event.type == InventoryPointerEventType::Motion && !itemDetailsInteraction_.held && !deviceBatteryDrag_) {
+        deviceBatteryDragPosition_ = event.position;
+        return;
+    }
     const auto &profile = gameSession_.profileForInventoryPresentation();
     const auto *asset = profile.assets.find(*profileDetailsAsset_);
     if (!asset) {
@@ -15991,14 +15989,23 @@ void App::handleProfileDetailsPointer(const InventoryPointerEvent &event, bool i
     const auto &content = publishedContentRegistry();
     const auto &definition = content.item(asset->definitionId);
     const bool helmet = supportsUiNightVisionMount(content, definition);
-    const auto device = detailDevice(gameSession_, profile, content, *asset, inRaid);
+    const bool diagram = definition.weaponUse && weaponDiagramAvailable();
+    const auto devices = diagram ? findWeaponPowerDevices(profile, content, asset->instanceId) : std::vector<WeaponLightBinding>{};
+    ItemDetailsDevice device;
+    if (diagram) {
+        for (const auto &binding : devices)
+            if (binding.deviceAssetId == itemDetailsInteraction_.expandedDevice)
+                device = {binding.deviceAssetId, binding.batteryAssetId};
+    } else {
+        device = detailDevice(gameSession_, profile, content, *asset, inRaid);
+    }
     const bool canFit = helmet && gameFlow_.state() == GameFlowState::Base &&
         gameFlow_.baseWorld().canAccessStash();
     const auto fitting = canFit
         ? detailHelmetFitting(profile, content, *asset, device.device) : std::nullopt;
     const bool accessible = inRaid ? assetIsCarried(profile, asset->instanceId)
                                    : assetIsBaseAccessible(profile, asset->instanceId);
-    const bool hasBatteryTray = definition.weaponUse ||
+    const bool hasBatteryTray = (definition.weaponUse && (!diagram || device.device)) ||
         ((helmet || definition.nightVision) && device.device && accessible);
     const auto batteries = hasBatteryTray ? detailBatteries(profile, inRaid) : std::vector<AssetInstanceId>{};
     if (deviceBatteryPage_ * kUiDetailsBatteryPageSize >= batteries.size()) deviceBatteryPage_ = 0;
@@ -16008,19 +16015,31 @@ void App::handleProfileDetailsPointer(const InventoryPointerEvent &event, bool i
         fitting ? std::optional{fitting->deviceAssetId} : std::nullopt});
     if (changed) deviceBatteryDrag_.reset();
     deviceBatteryDragPosition_ = event.position;
-    const auto hit = hitUiItemDetailsControl({event.position.x, event.position.y}, hasBatteryTray,
-        deviceBatteryPage_, batteries.size(), device.battery != 0, fitting.has_value());
+    const auto controls = diagram ? weaponDiagramControls() : classicItemDetailsControls();
+    auto hit = hitUiItemDetailsControl({event.position.x, event.position.y}, hasBatteryTray && (!diagram || device.device),
+        deviceBatteryPage_, batteries.size(), device.battery != 0, fitting.has_value(), controls);
+    AssetInstanceId icon{};
+    for (const auto &binding : devices) {
+        const auto target=weaponBatteryTarget(binding.deviceAssetId);
+        if (target.w>0 && uiContains(target, {event.position.x,event.position.y})) {
+            icon = binding.deviceAssetId;
+            hit = UiItemDetailsControl::DeviceIcon;
+            break;
+        }
+    }
     if (event.type == InventoryPointerEventType::Motion) {
+        if (itemDetailsInteraction_.pressedDevice != icon) itemDetailsInteraction_.pressedDevice = 0;
         itemDetailsInteraction_.move(hit);
         return;
     }
     if (event.type == InventoryPointerEventType::LeftButtonDown) {
         if (!itemDetailsInteraction_.down(hit)) return;
+        itemDetailsInteraction_.pressedDevice = icon;
         deviceBatteryDrag_.reset();
         if (hit || !hasBatteryTray || !device.device) return;
         for (std::size_t slot = 0; slot < kUiDetailsBatteryPageSize; ++slot) {
             const auto index = deviceBatteryPage_ * kUiDetailsBatteryPageSize + slot;
-            if (index >= batteries.size() || !uiContains(uiItemDetailsBattery(slot), {event.position.x, event.position.y})) continue;
+            if (index >= batteries.size() || !uiContains(controls.cell(slot), {event.position.x, event.position.y})) continue;
             const auto *source = profile.assets.find(batteries[index]);
             if (!source) return;
             deviceBatteryDrag_ = ProfileDragSource{source->instanceId, profile.revision, source->location, 1, source->orientation};
@@ -16037,7 +16056,11 @@ void App::handleProfileDetailsPointer(const InventoryPointerEvent &event, bool i
         if (hadDrag) uiMessage_ = "BATTERY SOURCE CHANGED";
         return;
     }
-    if (operation == UiItemDetailsControl::Back) {
+    if (operation == UiItemDetailsControl::DeviceIcon && icon && icon == itemDetailsInteraction_.pressedDevice) {
+        itemDetailsInteraction_.expandedDevice = itemDetailsInteraction_.expandedDevice == icon ? 0 : icon;
+        deviceBatteryPage_ = 0;
+        uiMessage_.clear();
+    } else if (operation == UiItemDetailsControl::Back) {
         inventoryWeaponComponentsOpen_ = false;
         profileDetailsAsset_.reset();
         itemDetailsInteraction_ = {};
@@ -16045,21 +16068,21 @@ void App::handleProfileDetailsPointer(const InventoryPointerEvent &event, bool i
     } else if (operation == UiItemDetailsControl::Previous || operation == UiItemDetailsControl::Next) {
         if (operation == UiItemDetailsControl::Previous) --deviceBatteryPage_;
         else ++deviceBatteryPage_;
-        itemDetailsInteraction_ = {};
+        itemDetailsInteraction_.pressed.reset();
     } else if (operation == UiItemDetailsControl::ChangeHelmetDevice && fitting) {
         changeInventoryHelmetDevice(*fitting);
-        itemDetailsInteraction_ = {};
+        itemDetailsInteraction_.pressed.reset();
     } else if (operation == UiItemDetailsControl::RemoveBattery) {
         changeInventoryBattery({device.device, 0});
-        itemDetailsInteraction_ = {};
+        itemDetailsInteraction_.pressed.reset();
     } else if (source && hasBatteryTray && device.device &&
-               uiContains(uiItemDetailsBatterySlot(), {event.position.x, event.position.y})) {
+               uiContains(controls.drop, {event.position.x, event.position.y})) {
         if (!profileDragSourceMatches(profile, *source)) {
             uiMessage_ = "BATTERY SOURCE CHANGED";
         } else {
             changeInventoryBattery({device.device, source->instanceId});
         }
-        itemDetailsInteraction_ = {};
+        itemDetailsInteraction_.pressed.reset();
     }
     input_.suppressPrimaryPointerUntilRelease();
 }
@@ -16083,11 +16106,53 @@ void App::changeInventoryHelmetDevice(HelmetDeviceCommand command)
         });
 }
 
+bool App::drawCurrentWeaponDiagram(const ProfileState &profile, const AssetRecord &asset)
+{
+    const auto &content = publishedContentRegistry();
+    const auto language = uiTextRenderer_.language();
+    const bool raid = gameSession_.alphaRaidActive();
+    auto &cache = weaponDetailsCache_;
+    if (!cache.model || !itemDetailsInteraction_.identity || cache.profile != &profile ||
+        cache.profileId != profile.profileId || cache.revision != profile.revision ||
+        cache.model->instanceId != asset.instanceId || cache.language != language || cache.inRaid != raid) {
+        cache.profile = &profile;
+        cache.profileId = profile.profileId;
+        cache.revision = profile.revision;
+        cache.language = language;
+        cache.inRaid = raid;
+        cache.model = projectUiItemDetails(profile, content, asset.instanceId, language);
+        cache.slots = weaponDiagramSlots(profile,asset);
+        cache.devices = findWeaponPowerDevices(profile, content, asset.instanceId);
+        cache.batteries = detailBatteries(profile, raid);
+        cache.ammo = projectUiAmmoInspectionLines(profile, content, asset, language);
+    }
+    if (!cache.model || !fieldKit_->draw(language == UiLanguage::SimplifiedChinese, true)) return false;
+    ItemDetailsDevice device;
+    for (const auto &binding : cache.devices) {
+        if (binding.deviceAssetId != itemDetailsInteraction_.expandedDevice) continue;
+        const auto light = queryWeaponLight(profile, content, binding, false);
+        device = {binding.deviceAssetId, light.capacityMs ? binding.batteryAssetId : 0, light.remainingMs, light.capacityMs,
+                  binding.laser ? "Laser Indicator" : "Weapon Flashlight"};
+    }
+    if (deviceBatteryPage_ * kUiDetailsBatteryPageSize >= cache.batteries.size()) deviceBatteryPage_ = 0;
+    if (itemDetailsInteraction_.synchronize({asset.instanceId, device.device, profile.revision, deviceBatteryPage_,
+                                              language, raid, std::nullopt})) deviceBatteryDrag_.reset();
+    renderWeaponDiagram(profile, asset, *cache.model, device, cache.batteries);
+    return true;
+}
+
 void App::renderProfileWeaponDetails()
 {
     if (!profileDetailsAsset_) return;
     const auto &profile = gameSession_.profileForInventoryPresentation();
     const auto &content = publishedContentRegistry();
+    if (weaponDiagramAvailable()) {
+        const auto *selected = profile.assets.find(*profileDetailsAsset_);
+        if (selected && content.item(selected->definitionId).weaponUse) {
+            if (drawCurrentWeaponDiagram(profile, *selected)) return;
+            weaponDiagramFailed_ = true;
+        }
+    }
     const auto model = projectUiItemDetails(profile, content, *profileDetailsAsset_, uiTextRenderer_.language());
     if (!model) {
         profileDetailsAsset_.reset();
@@ -17033,7 +17098,10 @@ void App::handleProfileDetailsNavigation(const InventoryNavigationEvent &event)
     if (!profileDetailsAsset_) return;
     const auto model = projectUiItemDetails(gameSession_.profileForInventoryPresentation(), publishedContentRegistry(),
         *profileDetailsAsset_, uiTextRenderer_.language());
-    if (!model || !uiContains(uiItemDetailsFeedback(model->kind), {event.position.x, event.position.y})) return;
+    if (!model) return;
+    const auto area = model->kind == UiItemDetailsKind::Weapon && weaponDiagramAvailable()
+        ? fieldKit_->bounds("w-feedback") : uiItemDetailsFeedback(model->kind);
+    if (!uiContains(area, {event.position.x, event.position.y})) return;
     itemDetailsInteraction_.feedbackScroll = std::clamp(itemDetailsInteraction_.feedbackScroll + event.pageDelta * 3,
         0, itemDetailsInteraction_.feedbackMaximum);
 }

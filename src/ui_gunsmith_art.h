@@ -36,6 +36,7 @@ public:
         std::uint64_t weaponId, std::optional<bool> facingLeft = {}, bool held = false);
     [[nodiscard]] const Anchors* mounts(std::string_view gun, const std::vector<UiGunsmithMountedPart>& installed) const;
     [[nodiscard]] const std::vector<std::string>* slots(std::string_view gun, const std::vector<UiGunsmithMountedPart>& installed) const;
+    const std::vector<UiGunsmithMountedPart>& mountedParts(const ProfileState&, const ContentRegistry&, std::uint64_t id);
     [[nodiscard]] bool loaded() const noexcept { return attempted_; }
     [[nodiscard]] bool ready() const noexcept { return !guns_.empty(); }
     std::optional<Anchors> draw(SDL_Renderer*, const std::string& gun,

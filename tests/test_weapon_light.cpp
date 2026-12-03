@@ -353,3 +353,40 @@ TEST(WeaponLightTest, PoweredFourConsumerQueriesReuseCurrentSnapshotWithin3ms) {
         RecordProperty("powered_four_consumers_"+std::to_string(count)+"_p95_ms",std::to_string(samples[142]));
     }
 }
+
+TEST(WeaponLightTest, TwoLightsAndLaserOwnSeparateCellsAcrossPurchaseUseAndSave) {
+    auto profile = ready();
+    const auto weapon = find(profile, rifle);
+    const ItemDefinitionId auxiliary{"item.component.auxiliary_flashlight"}, laser{"item.component.laser_indicator"};
+    profile.currency = 1000;
+    for (const auto &id : {auxiliary, laser}) {
+        ASSERT_TRUE(executeEconomy(profile, c(), PurchaseCommand{id,1}, {profile.revision,"buy-" + std::string(id.value())}).succeeded);
+        ASSERT_TRUE(install(profile, id, "mount-" + std::string(id.value())).succeeded);
+        auto battery = add(profile,cell);
+        ASSERT_TRUE(executeDeviceBatteryChange(profile,c(),{find(profile,id),battery},{},{profile.revision,"power-" + std::string(id.value())}).succeeded);
+    }
+    const auto devices = findWeaponPowerDevices(profile,c(),weapon);
+    ASSERT_EQ(devices.size(),3U);
+    EXPECT_FALSE(devices[0].laser); EXPECT_FALSE(devices[1].laser); EXPECT_TRUE(devices[2].laser);
+    ASSERT_NE(devices[0].batteryAssetId,devices[1].batteryAssetId);
+    ASSERT_NE(devices[1].batteryAssetId,devices[2].batteryAssetId);
+    ASSERT_TRUE(switchWeaponPowerDevices(profile,c(),weapon,{profile.revision,"all-on"}).succeeded);
+    for (const auto &binding : devices) EXPECT_TRUE(queryWeaponLight(profile,c(),binding,true).output);
+    auto before = queryWeaponLight(profile,c(),devices[1],true).remainingMs;
+    profile.assets.findMutable(devices[2].batteryAssetId)->remainingCharges = 1;
+    for (const auto &binding : devices) advanceWeaponLight(profile,c(),binding,true,.250f);
+    EXPECT_FALSE(profile.assets.find(devices[2].batteryAssetId));
+    EXPECT_EQ(queryWeaponLight(profile,c(),devices[1],true).remainingMs,before-250);
+    const auto loaded = deserializeProfileEnvelope(serializeProfileEnvelope(profile,c().contentVersion()),c());
+    ASSERT_TRUE(loaded.profile) << loaded.message;
+    const auto saved = findWeaponPowerDevices(*loaded.profile,c(),weapon);
+    ASSERT_EQ(saved.size(),3U);
+    EXPECT_EQ(saved[0].batteryAssetId,devices[0].batteryAssetId);
+    EXPECT_EQ(saved[1].batteryAssetId,devices[1].batteryAssetId);
+    EXPECT_EQ(saved[2].batteryAssetId,0U);
+    ASSERT_TRUE(executeWeaponComponentChange(profile,c(),{weapon,WeaponComponentSlot::AuxiliaryLight,0},{profile.revision,"remove-secondary"}).succeeded);
+    EXPECT_EQ(findWeaponPowerDevices(profile,c(),weapon).size(),2U);
+    const auto *owner=std::get_if<InstalledDeviceBatteryLocation>(&profile.assets.find(devices[1].batteryAssetId)->location);
+    ASSERT_NE(owner,nullptr);
+    EXPECT_EQ(owner->deviceAssetId,devices[1].deviceAssetId);
+}

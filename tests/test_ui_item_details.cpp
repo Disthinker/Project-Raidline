@@ -18,6 +18,7 @@ struct UiItemDetailsTestAccess {
     static auto &page(App &a) { return a.deviceBatteryPage_; }
     static auto &text(App &a) { return a.uiTextRenderer_; }
     static auto &message(App &a) { return a.uiMessage_; }
+    static SDL_FRect deviceIcon(App &a) { return a.weaponBatteryTarget(a.weaponDetailsCache_.devices.at(0).deviceAssetId); }
     static bool dragging(App &a) { return a.deviceBatteryDrag_.has_value(); }
     static bool opened(App &a) { return a.profileDetailsAsset_.has_value(); }
     static void open(App &a, AssetInstanceId id) {
@@ -46,7 +47,14 @@ struct UiItemDetailsTestAccess {
             a.inventoryItemTextures_[i] = loadInventoryTexture(renderer, root / d.inventoryTexturePath);
         }
     }
+    static void loadWeaponDiagram(App &a) {
+        const auto root = std::filesystem::path{__FILE__}.parent_path().parent_path() / "assets";
+        a.fieldKit_ = UiFieldCanvas::create(a.renderer_, root);
+        ASSERT_TRUE(a.weaponDiagramAvailable());
+    }
+    static UiItemDetailsControls controls(App &a) { return a.weaponDiagramControls(); }
     static void detach(App &a) {
+        a.fieldKit_.reset();
         for (auto &texture : a.inventoryItemTextures_) texture.reset();
         a.uiTextRenderer_.shutdown(); a.renderer_ = nullptr;
     }
@@ -199,6 +207,38 @@ TEST_F(UiItemDetailsTest, AllThreeDetailsRenderActualTextAndAttributeValuesInBot
         }
     }
     EXPECT_EQ(before, profileStateFingerprint(profile()));
+}
+
+TEST_F(UiItemDetailsTest, WeaponDiagramUsesItsPaintedCellsAndDropTarget) {
+    A::loadWeaponDiagram(*app);
+    A::draw(*app);
+    ASSERT_TRUE(A::interaction(*app).diagramOpenedAt);
+    const auto controls = A::controls(*app);
+    click(controls.next);
+    EXPECT_EQ(A::page(*app), 0U);
+    down(controls.cell(0));
+    EXPECT_FALSE(A::dragging(*app));
+    up(controls.drop);
+    click({1130,214,120,47}); // Former sidebar position must be inert.
+    EXPECT_EQ(A::interaction(*app).expandedDevice,0U);
+    ASSERT_GT(A::deviceIcon(*app).w,0.f);
+    click(A::deviceIcon(*app));
+    click(uiItemDetailsNext());
+    EXPECT_EQ(A::page(*app), 0U);
+    click(controls.next);
+    ASSERT_EQ(A::page(*app), 1U);
+    click(controls.previous);
+    const auto installed = findWeaponLight(profile(), content, weapon).batteryAssetId;
+    down(controls.cell(0));
+    ASSERT_TRUE(A::dragging(*app));
+    up(controls.drop);
+    const auto replacement = findWeaponLight(profile(), content, weapon).batteryAssetId;
+    ASSERT_NE(replacement, 0U);
+    EXPECT_NE(replacement, installed);
+    click(controls.remove);
+    EXPECT_EQ(findWeaponLight(profile(), content, weapon).batteryAssetId, 0U);
+    click(controls.back);
+    EXPECT_FALSE(A::opened(*app));
 }
 
 TEST_F(UiItemDetailsTest, BatteryPagingCommitsOnlyMatchingReleaseAndCancelsMoveOutAndRepeat) {
@@ -370,4 +410,16 @@ TEST_F(UiItemDetailsTest, WeaponWithAllSixComponentsKeepsOpticNameInsideDetails)
     // The last of six 21-unit rows stays in the installed-components panel.
     EXPECT_GT(bright({648, 298, 150, 20}, 1.0F), 15);
     EXPECT_EQ(profileStateFingerprint(profile()), before);
+}
+
+TEST_F(UiItemDetailsTest, MountBatteryFillTracksChargeAndDistinguishesNearEmptyAndNearFull) {
+    EXPECT_EQ(uiBatteryFillWidth(0,0),0);
+    EXPECT_EQ(uiBatteryFillWidth(0,1000),0);
+    EXPECT_EQ(uiBatteryFillWidth(1,1000),1);
+    EXPECT_EQ(uiBatteryFillWidth(300,1000),8);
+    EXPECT_EQ(uiBatteryFillWidth(500,1000),14);
+    EXPECT_EQ(uiBatteryFillWidth(700,1000),20);
+    EXPECT_EQ(uiBatteryFillWidth(999,1000),27);
+    EXPECT_EQ(uiBatteryFillWidth(1000,1000),28);
+    EXPECT_EQ(uiBatteryFillWidth(101,100),28);
 }

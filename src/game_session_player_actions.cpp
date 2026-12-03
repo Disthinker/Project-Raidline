@@ -715,7 +715,7 @@ bool GameSession::updatePlayerLightGesture(const GameplayInput &input, float del
         lightLongPressConsumed_ = true;
         if (!nightVisionAvailable() || !equippedNightVision().deviceAssetId)
             persistenceMessage_ = "ONLY WEAPON LIGHT | TAP U";
-        else if (!activeWeaponLight().binding.deviceAssetId)
+        else if (activeWeaponPowerDevices().empty())
             persistenceMessage_ = "ONLY NIGHT VISION | TAP U";
         else if (!input.lightJustReleased)
             tacticalDeviceWheelOpen_ = true;
@@ -733,7 +733,7 @@ void GameSession::advancePlayerLights(bool toggle, const GameplayInput &input, f
         const bool hasNightVision = nightVisionAvailable() && equippedNightVision().deviceAssetId;
         const bool useNightVision = hasNightVision &&
             (selectedTacticalDevice_ == TacticalDeviceKind::NightVision ||
-             !activeWeaponLight().binding.deviceAssetId);
+             activeWeaponPowerDevices().empty());
         const auto receipt = useNightVision ? toggleNightVision() : toggleWeaponLight();
         if (!receipt.succeeded) persistenceMessage_ = receipt.message;
     }

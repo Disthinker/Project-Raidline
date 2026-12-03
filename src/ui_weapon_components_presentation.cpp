@@ -193,3 +193,25 @@ std::optional<UiComponentHit> hitUiWeaponComponents(Vec2 p, const UiWeaponCompon
     if (command && uiContains(uiComponentControl(Control::Confirm), p)) return UiComponentHit{Control::Confirm, 0, 0, command};
     return std::nullopt;
 }
+
+std::string_view uiWeaponSlotLabel(WeaponComponentSlot slot, UiLanguage language) {
+    switch (slot) {
+    case WeaponComponentSlot::AuxiliaryLight: return language == UiLanguage::English ? "AUX LIGHT" : "副灯位";
+    case WeaponComponentSlot::Laser: return language == UiLanguage::English ? "LASER" : "激光位";
+    case WeaponComponentSlot::Barrel: return "BARREL";
+    case WeaponComponentSlot::Handguard: return language == UiLanguage::English ? "FOREND" : "HANDGUARD";
+    case WeaponComponentSlot::Grip: return language == UiLanguage::English ? "FOREGRIP" : "前握把";
+    case WeaponComponentSlot::Light: return language == UiLanguage::English ? "LIGHT" : "WEAPON LIGHT";
+    case WeaponComponentSlot::Muzzle: return "MUZZLE";
+    case WeaponComponentSlot::Optic: return "OPTIC";
+    case WeaponComponentSlot::Stock: return language == UiLanguage::English ? "STOCK" : "枪托";
+    default: {
+        const auto key = weaponComponentSlotKey(slot);
+        if (key == "magazine") return language == UiLanguage::English ? "MAGAZINE" : "弹匣";
+        if (key == "rear_grip") return language == UiLanguage::English ? "REAR GRIP" : "后握把";
+        if (key == "special") return language == UiLanguage::English ? "SPECIAL" : "特殊组件";
+        if (key == "tactical") return language == UiLanguage::English ? "TACTICAL" : "战术配件";
+        return key;
+    }
+    }
+}

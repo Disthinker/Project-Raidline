@@ -655,6 +655,8 @@ constexpr auto kSimplifiedChineseTranslations = std::to_array<Translation>(
      {"LIGHT HAS NO BATTERY", "手电没有电池"},
      {"LIGHT OUTPUT PAUSED", "手电暂停输出"},
      {"Weapon Flashlight", "武器手电"},
+     {"Auxiliary Flashlight", "副手电"},
+     {"Laser Indicator", "激光指示器"},
      {"Universal Battery", "通用电池"},
      {"WEAPON LIGHT OFF", "手电已关闭"},
      {"USED BATTERY | F", "余电池｜F拾取"},

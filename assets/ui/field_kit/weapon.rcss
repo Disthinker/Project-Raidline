@@ -1,0 +1,31 @@
+body { margin: 0; width: 1280px; height: 720px; font-family: Field; color: #e9e4dc; background-color: #15191d; }
+div, img { display: block; position: absolute; pointer-events: none; }
+#cloth, #shade { left: 0; top: 0; width: 1280px; height: 720px; }
+#shade { background-color: #0e111572; }
+#header { left: 0; top: 0; width: 1280px; height: 77px; background-color: #0f1216ed; border-bottom: 2px #66504c; }
+#stripe { left: 0; top: 77px; width: 200px; height: 3px; background-color: #96524a; }
+#weapon-heading { left: 32px; top: 10px; font-size: 36px; }
+#stamp { left: 1073px; top: 200px; width: 114px; height: 114px; }
+#foot { left: 0; top: 666px; width: 1280px; height: 54px; background-color: #0e1115eb; }
+#w-back { left: 1000px; top: 18px; width: 248px; height: 42px; }
+#w-picture { left: 361px; top: 224px; width: 540px; height: 190px; }
+#w-picture-powered { left: 361px; top: 156px; width: 540px; height: 159px; }
+#w-title { left: 50px; top: 102px; width: 284px; height: 64px; }
+#w-count { left: 53px; top: 168px; width: 283px; height: 32px; }
+#w-top { left: 342px; top: 122px; width: 894px; height: 66px; }
+#w-bottom { left: 36px; top: 454px; width: 1208px; height: 66px; }
+#w-left { left: 48px; top: 208px; width: 258px; height: 212px; }
+#w-right { left: 974px; top: 208px; width: 258px; height: 212px; }
+#w-top-open { left: 342px; top: 92px; width: 894px; height: 54px; }
+#w-bottom-open { left: 36px; top: 317px; width: 1208px; height: 48px; }
+#w-left-open { left: 48px; top: 203px; width: 258px; height: 109px; }
+#w-right-open { left: 974px; top: 149px; width: 258px; height: 164px; }
+#w-power { left: 28px; top: 373px; width: 1223px; height: 194px; }
+#w-metrics { left: 28px; top: 584px; width: 1223px; height: 70px; }
+#w-drop { left: 928px; top: 386px; width: 90px; height: 44px; }
+#w-remove { left: 1024px; top: 386px; width: 210px; height: 44px; }
+#w-cell { left: 48px; top: 440px; width: 90px; height: 65px; }
+#w-prev { left: 857px; top: 514px; width: 87px; height: 38px; }
+#w-next { left: 1048px; top: 514px; width: 87px; height: 38px; }
+#w-page { left: 947px; top: 514px; width: 99px; height: 38px; }
+#w-feedback { left: 180px; top: 670px; width: 1050px; height: 47px; }

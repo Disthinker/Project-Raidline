@@ -1,0 +1,30 @@
+<rml>
+<head><title>Weapon details</title><link type="text/rcss" href="weapon.rcss"/></head>
+<body>
+<img id="cloth" src="field-cloth.png"/><div id="shade"></div><div id="header"></div><div id="stripe"></div>
+<div id="weapon-heading" data-zh="枪械详情" data-en="WEAPON DETAILS">枪械详情</div>
+<img id="stamp" src="transfer-mark.png"/><div id="foot"></div>
+<div id="w-back"></div>
+<div id="w-picture"></div>
+<div id="w-picture-powered"></div>
+<div id="w-title"></div>
+<div id="w-count"></div>
+<div id="w-top"></div>
+<div id="w-bottom"></div>
+<div id="w-left"></div>
+<div id="w-right"></div>
+<div id="w-top-open"></div>
+<div id="w-bottom-open"></div>
+<div id="w-left-open"></div>
+<div id="w-right-open"></div>
+<div id="w-power"></div>
+<div id="w-metrics"></div>
+<div id="w-drop"></div>
+<div id="w-remove"></div>
+<div id="w-cell"></div>
+<div id="w-prev"></div>
+<div id="w-next"></div>
+<div id="w-page"></div>
+<div id="w-feedback"></div>
+</body>
+</rml>

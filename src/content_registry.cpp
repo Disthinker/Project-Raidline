@@ -1946,11 +1946,13 @@ ContentRegistry ContentRegistry::fromJson(
                      definition.marketRecyclePrice != 0U || component.recoilControl || component.stability ||
                      component.handlingSpeed || component.ergonomics || component.accuracy || component.effectiveRange != 0.0F))))
                     fail("invalid weapon optic capability");
+                const bool poweredSlot = component.slot == WeaponComponentSlot::Light ||
+                    component.slot == WeaponComponentSlot::AuxiliaryLight || component.slot == WeaponComponentSlot::Laser;
                 if (definition.category != ItemCategory::WeaponComponent || definition.maxStackSize != 1 ||
                     (component.providesUnderbarrel && component.slot != WeaponComponentSlot::Handguard) ||
                     (component.providesLightMount && component.slot != WeaponComponentSlot::Handguard &&
                      component.slot != WeaponComponentSlot::Special) ||
-                    (component.requiresLightMount && component.slot != WeaponComponentSlot::Light) ||
+                    (component.requiresLightMount && !poweredSlot) ||
                     (component.requiresUnderbarrel && component.slot != WeaponComponentSlot::Grip) ||
                     (component.recoilControl < -50 || component.recoilControl > 50) || (component.stability < -50 || component.stability > 50) ||
                     (component.handlingSpeed < -50 || component.handlingSpeed > 50) || (component.ergonomics < -50 || component.ergonomics > 50) ||
@@ -1976,7 +1978,8 @@ ContentRegistry ContentRegistry::fromJson(
                 light.lowBatteryPercent = v.at("low_battery_percent").get<std::uint32_t>();
                 light.lowOutputIntervalMs = v.at("low_output_interval_ms").get<std::uint32_t>();
                 light.flickerDurationMs = v.at("flicker_duration_ms").get<std::uint32_t>();
-                if (!definition.weaponComponent || definition.weaponComponent->slot != WeaponComponentSlot::Light ||
+                const auto slot = definition.weaponComponent ? definition.weaponComponent->slot : WeaponComponentSlot::Count;
+                if ((slot != WeaponComponentSlot::Light && slot != WeaponComponentSlot::AuxiliaryLight && slot != WeaponComponentSlot::Laser) ||
                     !definition.weaponComponent->requiresLightMount || !std::isfinite(light.angleDegrees) || light.angleDegrees <= 0 || light.angleDegrees > 180 ||
                     !std::isfinite(light.maximumDistance) || light.maximumDistance <= 0 || light.maximumDistance > 1500 ||
                     !std::isfinite(light.backgroundRadius) || light.backgroundRadius < 0 || light.backgroundRadius > 200 ||
@@ -1984,7 +1987,8 @@ ContentRegistry ContentRegistry::fromJson(
                     light.lowOutputIntervalMs > 60000 || light.flickerDurationMs > 150) fail("invalid weapon light capability");
                 definition.weaponLight = light;
             }
-            else if (definition.weaponComponent && definition.weaponComponent->slot == WeaponComponentSlot::Light)
+            else if (definition.weaponComponent && (definition.weaponComponent->slot == WeaponComponentSlot::Light ||
+                definition.weaponComponent->slot == WeaponComponentSlot::AuxiliaryLight || definition.weaponComponent->slot == WeaponComponentSlot::Laser))
                 fail("light slot requires light capability");
 
             if (itemValue.contains("night_vision"))

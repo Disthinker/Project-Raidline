@@ -17,6 +17,7 @@ struct DeviceBatteryAccess
 struct WeaponLightBinding
 {
     AssetInstanceId weaponAssetId{}, deviceAssetId{}, batteryAssetId{};
+    bool laser{};
 };
 struct WeaponLightProjection
 {
@@ -41,6 +42,8 @@ struct NightVisionProjection
     bool switchOn{}, interrupted{}, output{}, flickering{};
 };
 [[nodiscard]] ProfileValidationResult validateTacticalDevices(const ProfileState &, const ContentRegistry &);
+[[nodiscard]] std::vector<WeaponLightBinding> findWeaponPowerDevices(const ProfileState &, const ContentRegistry &, AssetInstanceId);
+[[nodiscard]] InventoryReceipt switchWeaponPowerDevices(ProfileState &, const ContentRegistry &, AssetInstanceId, const CommandContext &);
 [[nodiscard]] WeaponLightBinding findWeaponLight(const ProfileState &, const ContentRegistry &, AssetInstanceId weapon);
 [[nodiscard]] WeaponLightProjection queryWeaponLight(const ProfileState &, const ContentRegistry &, WeaponLightBinding, bool allowOutput);
 [[nodiscard]] InventoryPlan queryDeviceBatteryChange(const ProfileState &, const ContentRegistry &, DeviceBatteryCommand, const DeviceBatteryAccess &);

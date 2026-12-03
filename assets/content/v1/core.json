@@ -673,6 +673,108 @@
       }
     },
     {
+      "id": "item.component.auxiliary_flashlight",
+      "display_name": "Auxiliary Flashlight",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": false,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "items/inventory/unpublished_component.png",
+      "world_texture": "items/world/unpublished_component.png",
+      "market_recycle_price": 37,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.rifle_5_45_service",
+            "slot": "aux_light"
+          },
+          {
+            "weapon": "item.weapon.m14",
+            "slot": "aux_light",
+            "requires_all": [
+              "item.component.m14_tactical_frame"
+            ]
+          }
+        ],
+        "requires_light_mount": true
+      },
+      "market_buy_price": 150,
+      "weapon_light": {
+        "angle_degrees": 120,
+        "maximum_distance": 900,
+        "background_radius": 120,
+        "low_battery_percent": 20,
+        "low_output_interval_ms": 25000,
+        "flicker_duration_ms": 150
+      }
+    },
+    {
+      "id": "item.component.laser_indicator",
+      "display_name": "Laser Indicator",
+      "category": "weapon_component",
+      "inventory": {
+        "width": 1,
+        "height": 1,
+        "can_rotate": true
+      },
+      "max_stack_size": 1,
+      "unit_weight_grams": 150,
+      "visual_assets_published": false,
+      "world": {
+        "render_size": {
+          "x": 40,
+          "y": 24
+        },
+        "pickup_size": {
+          "x": 48,
+          "y": 32
+        }
+      },
+      "inventory_texture": "items/inventory/unpublished_component.png",
+      "world_texture": "items/world/unpublished_component.png",
+      "market_recycle_price": 37,
+      "weapon_component": {
+        "mounts": [
+          {
+            "weapon": "item.weapon.rifle_5_45_service",
+            "slot": "laser"
+          },
+          {
+            "weapon": "item.weapon.m14",
+            "slot": "laser",
+            "requires_all": [
+              "item.component.m14_tactical_frame"
+            ]
+          }
+        ],
+        "requires_light_mount": true
+      },
+      "market_buy_price": 150,
+      "weapon_light": {
+        "angle_degrees": 120,
+        "maximum_distance": 900,
+        "background_radius": 120,
+        "low_battery_percent": 20,
+        "low_output_interval_ms": 25000,
+        "flicker_duration_ms": 150
+      }
+    },
+    {
       "id": "item.battery.universal",
       "display_name": "Universal Battery",
       "category": "battery",

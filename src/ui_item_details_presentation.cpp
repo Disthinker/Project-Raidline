@@ -214,21 +214,31 @@ SDL_FRect uiItemDetailsFeedback(UiItemDetailsKind kind) noexcept {
     return {70, 662, 1120, 34};
 }
 
+UiItemDetailsControls classicItemDetailsControls() noexcept {
+    return {uiItemDetailsBack(), uiItemDetailsPrevious(), uiItemDetailsNext(), uiItemDetailsRemoveBattery(),
+            uiItemDetailsBatterySlot(), uiItemDetailsBattery(0), uiItemDetailsBattery(1).x - uiItemDetailsBattery(0).x};
+}
+
 std::optional<UiItemDetailsControl> hitUiItemDetailsControl(
     Vec2 point, bool hasBatteryTray, std::size_t page, std::size_t batteries,
-    bool canRemove, bool canChangeHelmetDevice) noexcept {
-    if (uiContains(uiItemDetailsBack(), point)) return UiItemDetailsControl::Back;
+    bool canRemove, bool canChangeHelmetDevice, const UiItemDetailsControls &controls) noexcept {
+    if (uiContains(controls.back, point)) return UiItemDetailsControl::Back;
     if (canChangeHelmetDevice && uiContains(uiItemDetailsHelmetDeviceButton(), point))
         return UiItemDetailsControl::ChangeHelmetDevice;
     if (!hasBatteryTray) return std::nullopt;
-    if (page && uiContains(uiItemDetailsPrevious(), point)) return UiItemDetailsControl::Previous;
-    if ((page + 1) * kUiDetailsBatteryPageSize < batteries && uiContains(uiItemDetailsNext(), point)) return UiItemDetailsControl::Next;
-    if (canRemove && uiContains(uiItemDetailsRemoveBattery(), point)) return UiItemDetailsControl::RemoveBattery;
+    if (page && uiContains(controls.previous, point)) return UiItemDetailsControl::Previous;
+    if ((page + 1) * kUiDetailsBatteryPageSize < batteries && uiContains(controls.next, point)) return UiItemDetailsControl::Next;
+    if (canRemove && uiContains(controls.remove, point)) return UiItemDetailsControl::RemoveBattery;
     return std::nullopt;
 }
 
 bool UiItemDetailsInteraction::synchronize(const UiItemDetailsIdentity &current) noexcept {
     if (identity == current) return false;
+    if (!identity || identity->item != current.item) {
+        diagramOpenedAt.reset();
+        expandedDevice = 0;
+    }
+    pressedDevice = 0;
     identity = current;
     pressed.reset();
     held = false;
@@ -253,7 +263,7 @@ std::optional<UiItemDetailsControl> UiItemDetailsInteraction::up(
 
 void renderUiItemDetailsFeedback(SDL_Renderer *renderer, UiTextRenderer &text,
     UiItemDetailsInteraction &state, UiItemDetailsKind kind, std::string_view message,
-    const std::vector<std::string> &detailLines) {
+    const std::vector<std::string> &detailLines, std::optional<SDL_FRect> area) {
     const auto localized = localizeUiText(text.language(), message);
     auto key = localized;
     for (const auto &line : detailLines) {
@@ -264,7 +274,7 @@ void renderUiItemDetailsFeedback(SDL_Renderer *renderer, UiTextRenderer &text,
         state.feedbackKey = std::move(key);
         state.feedbackScroll = 0;
     }
-    const auto bounds = uiItemDetailsFeedback(kind);
+    const auto bounds = area.value_or(uiItemDetailsFeedback(kind));
     const auto visible = std::max(1, static_cast<int>(bounds.h / 17));
     const auto wrap = [&](std::string_view line) {
         return wrapUiText(line, bounds.w - 116, 0,

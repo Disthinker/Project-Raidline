@@ -910,7 +910,7 @@ void GameSession::configurePersistence(
         throw std::runtime_error{"Cannot change repository with an unsaved Base checkpoint"};
     baseDefenseWriter_.reset();
     baseDefenseWorld_ = nullptr;
-    weaponLightBindingRevision_=0; weaponLightBinding_={};
+    weaponLightBindingRevision_=0; powerWeaponId_=0; powerDevices_.clear();
     nightVisionBindingRevision_.reset();
     selectedTacticalDevice_ = TacticalDeviceKind::WeaponLight;
     cancelWeaponLightInput();
@@ -1113,7 +1113,7 @@ bool GameSession::continueProfile()
         }
         persistenceMessage_ = saved.message;
     }
-    weaponLightBindingRevision_=0; weaponLightBinding_={};
+    weaponLightBindingRevision_=0; powerWeaponId_=0; powerDevices_.clear();
     nightVisionBindingRevision_.reset();
     selectedTacticalDevice_ = TacticalDeviceKind::WeaponLight;
     cancelWeaponLightInput();
@@ -1754,17 +1754,29 @@ bool GameSession::startAlphaWeaponSwitch(EquipmentSlotKind targetSlot)
     }
 }
 
-WeaponLightProjection GameSession::activeWeaponLight() const
+const std::vector<WeaponLightBinding> &GameSession::activeWeaponPowerDevices() const
 {
     const auto weapon = activeAlphaWeapon().value_or(0);
-    if (weaponLightBindingRevision_ != profile_.revision || weaponLightBinding_.weaponAssetId != weapon)
-    {
-        weaponLightBinding_ = findWeaponLight(profile_, publishedContentRegistry(), weapon);
+    if (weaponLightBindingRevision_ != profile_.revision || powerWeaponId_ != weapon) {
+        powerDevices_ = findWeaponPowerDevices(profile_, publishedContentRegistry(), weapon);
+        powerWeaponId_ = weapon;
         weaponLightBindingRevision_ = profile_.revision;
     }
+    return powerDevices_;
+}
+
+WeaponLightProjection GameSession::activeWeaponLight() const
+{
     const bool switching = raidActionState_.active() && std::holds_alternative<WeaponSwitchRaidAction>(*raidActionState_.active());
     const bool allowed = playerGameplayContext().available && !playerGameplayContext().dead && !switching;
-    return queryWeaponLight(profile_, publishedContentRegistry(), weaponLightBinding_, allowed);
+    WeaponLightProjection result;
+    for (const auto &binding : activeWeaponPowerDevices()) {
+        if (binding.laser) continue;
+        const auto light = queryWeaponLight(profile_, publishedContentRegistry(), binding, allowed);
+        if (light.output) return light;
+        if (!result.binding.deviceAssetId) result = light;
+    }
+    return result;
 }
 
 bool GameSession::nightVisionAvailable() const noexcept
@@ -1817,11 +1829,11 @@ void GameSession::synchronizeNightVision(float seconds)
 void GameSession::synchronizeWeaponLight(float seconds)
 {
     if (!playerGameplayContext().available) return;
-    auto projection = activeWeaponLight();
     const bool switching = raidActionState_.active() && std::holds_alternative<WeaponSwitchRaidAction>(*raidActionState_.active());
     const bool allowed = playerGameplayContext().available && !playerGameplayContext().dead && !switching;
-    advanceWeaponLight(profile_, publishedContentRegistry(), projection.binding, allowed, seconds);
-    projection = activeWeaponLight();
+    for (const auto &binding : activeWeaponPowerDevices())
+        advanceWeaponLight(profile_, publishedContentRegistry(), binding, allowed, seconds);
+    const auto projection = activeWeaponLight();
     const auto setLight = [&](auto &consumer) { consumer.setWeaponLight(projection.output ? projection.binding.deviceAssetId : 0,
                            projection.output ? projection.binding.batteryAssetId : 0,
                            projection.output ? projection.light.angleDegrees : 0,
@@ -1832,16 +1844,16 @@ void GameSession::synchronizeWeaponLight(float seconds)
 
 InventoryReceipt GameSession::toggleWeaponLight()
 {
-    const auto light = activeWeaponLight();
-    if (!playerGameplayContext().available || !light.binding.deviceAssetId)
+    const auto &devices = activeWeaponPowerDevices();
+    if (!playerGameplayContext().available || devices.empty())
         return {false, false, DomainErrorCode::IllegalDestination, "NO ACTIVE WEAPON LIGHT", profile_.revision};
     auto candidate = profile_;
-    auto receipt = executeDeviceSwitch(candidate, publishedContentRegistry(), light.binding.deviceAssetId,
+    auto receipt = switchWeaponPowerDevices(candidate, publishedContentRegistry(), powerWeaponId_,
                                       {candidate.revision, nextRaidTransaction("weapon-light")});
     if (receipt.succeeded && !commitProfileCandidate(std::move(candidate), false))
         return {false, false, DomainErrorCode::InvalidProfile, persistenceMessage_, profile_.revision};
     synchronizeWeaponLight();
-    if (receipt.succeeded) persistenceMessage_ = activeWeaponLight().switchOn ? "WEAPON LIGHT INTENT ON" : "WEAPON LIGHT OFF";
+    if (receipt.succeeded) persistenceMessage_ = profile_.assets.find(activeWeaponPowerDevices().front().deviceAssetId)->deviceState->switchOn ? "WEAPON LIGHT INTENT ON" : "WEAPON LIGHT OFF";
     return receipt;
 }
 
@@ -1921,8 +1933,11 @@ bool GameSession::observeAlphaWeaponClearMotion(Vec2 delta)
     const AssetRecord *record = weapon.has_value()
         ? profile_.assets.find(*weapon)
         : nullptr;
-    const auto light = activeWeaponLight();
-    const bool lampFault = playerGameplayContext().available && light.switchOn && light.interrupted && light.remainingMs;
+    const auto &devices = activeWeaponPowerDevices();
+    const bool lampFault = playerGameplayContext().available && std::any_of(devices.begin(),devices.end(),[&](const auto &d) {
+        const auto light = queryWeaponLight(profile_, publishedContentRegistry(), d, true);
+        return light.switchOn && light.interrupted && light.remainingMs;
+    });
     const bool weaponFault = record && record->weaponMalfunction != WeaponMalfunctionType::None;
     if (!weaponFault && !lampFault) { weaponClearGesture_.reset(); return false; }
     const float elapsedSeconds = alphaRaidActive_
@@ -1932,7 +1947,9 @@ bool GameSession::observeAlphaWeaponClearMotion(Vec2 delta)
         return false;
     }
     ProfileState candidate = profile_;
-    const bool lampRestored = lampFault && restoreWeaponLight(candidate, publishedContentRegistry(), light.binding);
+    bool lampRestored = false;
+    if (lampFault) for (const auto &binding : devices)
+        lampRestored |= restoreWeaponLight(candidate, publishedContentRegistry(), binding);
     bool gunRestored = false;
     if (weaponFault)
         gunRestored = executeWeaponAmmo(candidate, publishedContentRegistry(), ClearWeaponMalfunctionCommand{*weapon},

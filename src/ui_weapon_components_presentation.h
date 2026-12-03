@@ -57,3 +57,5 @@ void layoutUiComponentSlots(UiWeaponComponentsProjection &);
     Vec2, const UiWeaponComponentsProjection &, std::size_t weaponPage,
     std::size_t choicePage, std::optional<WeaponComponentCommand>, bool pickerOpen,
     bool canSelectWeapon = false, bool weaponSelectorOpen = false);
+
+[[nodiscard]] std::string_view uiWeaponSlotLabel(WeaponComponentSlot, UiLanguage);

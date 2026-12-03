@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 
 #include "tactical_device_domain.h"
 #include "ui_foundation.h"
@@ -38,10 +39,37 @@ inline constexpr std::size_t kUiDetailsBatteryPageSize{10};
 [[nodiscard]] SDL_FRect uiItemDetailsNext() noexcept;
 [[nodiscard]] SDL_FRect uiItemDetailsFeedback(UiItemDetailsKind) noexcept;
 
-enum class UiItemDetailsControl { Back, Previous, Next, RemoveBattery, ChangeHelmetDevice };
+// A partial charge always leaves at least one filled and one unfilled pixel.
+[[nodiscard]] constexpr int uiBatteryFillWidth(std::uint32_t remaining, std::uint32_t capacity) noexcept {
+    constexpr int width=28;
+    if (!remaining || !capacity) return 0;
+    if (remaining>=capacity) return width;
+    const int pixels=static_cast<int>((std::uint64_t{remaining}*width+capacity/2)/capacity);
+    return std::clamp(pixels,1,width-1);
+}
+
+struct ItemDetailsDevice {
+    AssetInstanceId device{}, battery{};
+    std::uint32_t remaining{}, capacity{};
+    std::string_view state;
+};
+
+struct UiItemDetailsControls {
+    SDL_FRect back, previous, next, remove, drop, firstCell;
+    float cellStride{};
+    SDL_FRect cell(std::size_t index) const noexcept {
+        auto r = firstCell;
+        r.x += static_cast<float>(index) * cellStride;
+        return r;
+    }
+};
+[[nodiscard]] UiItemDetailsControls classicItemDetailsControls() noexcept;
+
+enum class UiItemDetailsControl { Back, Previous, Next, RemoveBattery, ChangeHelmetDevice, DeviceIcon };
 [[nodiscard]] std::optional<UiItemDetailsControl> hitUiItemDetailsControl(
     Vec2, bool hasBatteryTray, std::size_t page, std::size_t batteries,
-    bool canRemove, bool canChangeHelmetDevice = false) noexcept;
+    bool canRemove, bool canChangeHelmetDevice = false,
+    const UiItemDetailsControls &controls = classicItemDetailsControls()) noexcept;
 
 // A press is bound to the exact displayed object and page. Moving out cancels
 // the press permanently; a later release cannot revive it or act on a new view.
@@ -58,6 +86,8 @@ struct UiItemDetailsInteraction {
     std::optional<UiItemDetailsIdentity> identity;
     std::optional<UiItemDetailsControl> pressed;
     bool held{};
+    AssetInstanceId expandedDevice{}, pressedDevice{};
+    std::optional<Uint64> diagramOpenedAt;
     int feedbackScroll{}, feedbackMaximum{};
     std::string feedbackKey;
     [[nodiscard]] bool synchronize(const UiItemDetailsIdentity &) noexcept;
@@ -68,4 +98,5 @@ struct UiItemDetailsInteraction {
 };
 void renderUiItemDetailsFeedback(SDL_Renderer *, UiTextRenderer &,
     UiItemDetailsInteraction &, UiItemDetailsKind, std::string_view,
-    const std::vector<std::string> &detailLines = {});
+    const std::vector<std::string> &detailLines = {},
+    std::optional<SDL_FRect> area = {});

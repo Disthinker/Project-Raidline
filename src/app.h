@@ -945,6 +945,27 @@ private:
     bool inventoryWeaponComponentsOpen_{};
     std::optional<AssetInstanceId> profileDetailsAsset_;
     void renderProfileWeaponDetails();
+    bool weaponDiagramAvailable() const;
+    UiItemDetailsControls weaponDiagramControls() const;
+    std::vector<std::string> weaponDiagramSlots(const ProfileState &,const AssetRecord &);
+    SDL_FRect weaponBatteryTarget(AssetInstanceId deviceId) const;
+    void renderWeaponDiagram(const ProfileState &, const AssetRecord &, const UiItemDetailsProjection &,
+                             const ItemDetailsDevice &, const std::vector<AssetInstanceId> &);
+    bool weaponDiagramFailed_{};
+    struct WeaponDetailsCache {
+        const ProfileState *profile{};
+        std::string profileId;
+        ProfileRevision revision{};
+        bool inRaid{};
+        UiLanguage language{};
+        std::optional<UiItemDetailsProjection> model;
+        std::vector<std::string> slots;
+        std::vector<WeaponLightBinding> devices;
+        std::vector<std::pair<AssetInstanceId,SDL_FRect>> batteryTargets;
+        std::vector<AssetInstanceId> batteries;
+        std::vector<std::string> ammo;
+    } weaponDetailsCache_;
+    bool drawCurrentWeaponDiagram(const ProfileState &, const AssetRecord &);
     void renderProfileMeleeDetails(const AssetRecord &,const ItemDefinition &);
     void renderMeleeSwing(const WorldMeleeRuntime &);
     void renderMeleeStatus();
