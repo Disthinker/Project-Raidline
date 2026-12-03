@@ -1,4 +1,8 @@
 #include "ui_field_canvas.h"
+#include "ui_pixel_font.h"
+#include "item_definition.h"
+#include <algorithm>
+#include <cmath>
 
 #include <RmlUi/Core.h>
 #include <RmlUi_Renderer_SDL.h>
@@ -58,7 +62,7 @@ struct Runtime {
     bool initialized{};
     bool chineseFont{};
 
-    bool initialize()
+    bool initialize(const std::filesystem::path& assetsRoot)
     {
         Rml::SetFileInterface(&files);
         initialized = Rml::Initialise();
@@ -66,26 +70,8 @@ struct Runtime {
             Rml::SetFileInterface(nullptr);
             return false;
         }
-#ifdef _WIN32
-        const char* windowsDir = std::getenv("WINDIR");
-        const auto fonts = std::filesystem::path(windowsDir ? windowsDir : "C:/Windows") / "Fonts";
-        chineseFont = loadFace(fonts / "msyh.ttc", Rml::Style::FontWeight::Normal);
-        if (chineseFont) {
-            loadFace(fonts / "msyhbd.ttc", Rml::Style::FontWeight::Bold);
-            return true;
-        }
-        chineseFont = loadFace(fonts / "simsun.ttc", Rml::Style::FontWeight::Normal);
-        return chineseFont || loadFace(fonts / "segoeui.ttf", Rml::Style::FontWeight::Normal);
-#else
-        const std::filesystem::path noto("/usr/share/fonts/opentype/noto");
-        chineseFont = loadFace(noto / "NotoSansCJK-Regular.ttc", Rml::Style::FontWeight::Normal, 2);
-        if (chineseFont) {
-            loadFace(noto / "NotoSansCJK-Bold.ttc", Rml::Style::FontWeight::Bold, 2);
-            return true;
-        }
-        chineseFont = loadFace("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", Rml::Style::FontWeight::Normal);
-        return chineseFont || loadFace("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", Rml::Style::FontWeight::Normal);
-#endif
+        chineseFont = loadFace(assetsRoot / UiPixelFont::asset, Rml::Style::FontWeight::Normal);
+        return chineseFont;
     }
     ~Runtime()
     {
@@ -95,12 +81,12 @@ struct Runtime {
 
 // RmlUi is process-wide. Each canvas still owns its renderer adapter, document, and context.
 // SDL and the page are created and used on the game's main thread.
-std::shared_ptr<Runtime> acquireRuntime()
+std::shared_ptr<Runtime> acquireRuntime(const std::filesystem::path& assetsRoot)
 {
     static std::weak_ptr<Runtime> existing;
     if (auto runtime = existing.lock()) return runtime;
     auto runtime = std::make_shared<Runtime>();
-    if (!runtime->initialize()) return {};
+    if (!runtime->initialize(assetsRoot)) return {};
     existing = runtime;
     return runtime;
 }
@@ -142,6 +128,7 @@ struct UiFieldCanvas::State {
     std::shared_ptr<Runtime> runtime;
     SDL_Renderer* renderer;
     FieldRenderer backend;
+    Texture slotGuides;
     Rml::Context* context{};
     std::array<Rml::Element*, 4> labels{};
     std::map<std::string, SDL_FRect, std::less<>> rectangles;
@@ -159,10 +146,13 @@ std::unique_ptr<UiFieldCanvas> UiFieldCanvas::create(SDL_Renderer* renderer, con
     for (auto name : {"field.rml", "field.rcss", "field-cloth.png"})
         if (!std::filesystem::is_regular_file(directory / name, error)) return {};
 
-    auto runtime = acquireRuntime();
+    auto runtime = acquireRuntime(assetsRoot);
     if (!runtime) return {};
     auto state = std::make_unique<State>(renderer, std::move(runtime));
     const auto name = "field-" + std::to_string(reinterpret_cast<std::uintptr_t>(state.get()));
+    state->slotGuides = loadInventoryTexture(renderer,directory / "slot-guides.png");
+    if (!state->slotGuides.valid()) return {};
+    SDL_SetTextureScaleMode(state->slotGuides.get(),SDL_SCALEMODE_NEAREST);
     state->context = Rml::CreateContext(name, {1280, 720}, &state->backend);
     if (!state->context) return {};
     auto* document = state->context->LoadDocument(utf8Path(directory / "field.rml"));
@@ -190,6 +180,28 @@ SDL_FRect UiFieldCanvas::bounds(std::string_view id) const
 {
     const auto it = state_->rectangles.find(id);
     return it != state_->rectangles.end() ? it->second : SDL_FRect{};
+}
+
+void UiFieldCanvas::drawSlotGuide(EquipmentSlotKind slot, SDL_FRect area, SDL_Color tint) const
+{
+    int column{};
+    switch (slot) {
+    case EquipmentSlotKind::Helmet: column=0; break;
+    case EquipmentSlotKind::BodyArmor: column=1; break;
+    case EquipmentSlotKind::ChestRig: column=2; break;
+    case EquipmentSlotKind::Backpack: column=3; break;
+    case EquipmentSlotKind::PrimaryWeapon:
+    case EquipmentSlotKind::SecondaryWeapon: column=4; break;
+    case EquipmentSlotKind::Sidearm: column=5; break;
+    case EquipmentSlotKind::QuickMelee: column=6; break;
+    }
+    const SDL_FRect src{40.f*column,0,40,18};
+    const float scale=std::max(1.f,std::floor(std::min(area.w/src.w,area.h/src.h)));
+    const float w=src.w*scale, h=src.h*scale;
+    const SDL_FRect dst{std::round(area.x+(area.w-w)/2),std::round(area.y+(area.h-h)/2),w,h};
+    auto* atlas=state_->slotGuides.get();
+    SDL_SetTextureColorMod(atlas,tint.r,tint.g,tint.b);
+    SDL_RenderTexture(state_->renderer,atlas,&src,&dst);
 }
 
 bool UiFieldCanvas::draw(bool chinese)

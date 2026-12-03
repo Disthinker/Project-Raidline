@@ -636,12 +636,14 @@ add_library(raidline_sdl_client STATIC
     src/ui_quick_wheel_backdrop.cpp
     src/ui_quick_wheel_presentation.cpp
     src/ui_quick_wheel_presentation.h
+    src/ui_pixel_font.cpp
     src/ui_text_renderer.cpp
     src/ui_text_renderer.h
     src/ui_field_canvas.cpp
     src/ui_field_canvas.h
     src/app_field_kit.cpp
 )
+find_package(Freetype REQUIRED)
 raidline_configure_library(raidline_sdl_client)
 target_compile_definitions(raidline_sdl_client PRIVATE $<$<CONFIG:Debug>:RAIDLINE_LIGHTING_DEBUG_CONSOLE>)
 target_link_libraries(
@@ -651,6 +653,7 @@ target_link_libraries(
     SDL3::SDL3
     PRIVATE
     raidline_rml_renderer
+    Freetype::Freetype
     fmt::fmt
     nlohmann_json::nlohmann_json
     SDL3_image::SDL3_image)

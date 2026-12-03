@@ -76,20 +76,20 @@ void App::renderFieldKitItem(const AssetRecord &asset, SDL_FRect bounds, bool sh
         SDL_RenderTextureRotated(renderer_,image->get(),&source,&dst,
             90.0*static_cast<int>(asset.orientation),nullptr,SDL_FLIP_NONE);
         SDL_SetTextureScaleMode(image->get(),prior);
+    } else if (const auto* equipped=std::get_if<EquippedAssetLocation>(&asset.location)) {
+        fieldKit_->drawSlotGuide(equipped->slot,art,{209,203,183,255});
     } else if (def.smokeUse || def.fireZoneUse || def.alarmUse) {
         renderAreaThrowableIcon(def,art,255);
     }
     if (compactLabel) {
         const auto name=compactUiItemName(def,uiTextRenderer_.language());
         const SDL_FRect strip{bounds.x,bounds.y+bounds.h-16,bounds.w,16};
-        fill(renderer_,strip,{33,39,43,255});
         label(renderer_,uiTextRenderer_,strip,name,11,brightText,UiTextAlign::Center);
     }
     if (showQuantity && asset.quantity>1) {
         const auto value=fmt::format("{}",asset.quantity);
         const float width=std::min(bounds.w,uiTextRenderer_.measure(value,12)+6);
         SDL_FRect qty{bounds.x+bounds.w-width,bounds.y,width,18};
-        fill(renderer_,qty,{31,32,34,255});
         label(renderer_,uiTextRenderer_,qty,value,12,brightText,UiTextAlign::Center);
     }
     if (showQuantity && asset.currentMaximumDurability>0 && bounds.w>45) {
@@ -120,29 +120,45 @@ void App::renderFieldKitContents(const ProfileState &profile) {
             brackets(renderer_,b,fieldKitReceiptSucceeded_ ? SDL_Color{157,207,181,255} : SDL_Color{255,151,134,255});
     };
 
+    const SDL_FPoint cursor{pointerWorldPosition_ ? pointerWorldPosition_->x : -1,
+                            pointerWorldPosition_ ? pointerWorldPosition_->y : -1};
+    const bool allowSlotHover=windowHasInputFocus_ && uiPointerInside_ && !inventoryWeaponComponentsOpen_ &&
+        !profileContextMenu_ && !profileDetailsAsset_ && !pauseMenu_.isOpen();
     for (const auto &slot : page.slots) {
         const auto b=slot.bounds;
-        fill(renderer_,{b.x,b.y+b.h-2,b.w,1},rule);
-        text({b.x,b.y+5,b.w*.37F,b.h-5},slot.slot==EquipmentSlotKind::QuickMelee
-             ? (zh ? "V 近战" : "V MELEE") : slot.label,13,mutedText);
         const auto it=page.equipped.find(slot.slot);
-        const auto *asset=it!=page.equipped.end() ? profile.assets.find(it->second) : nullptr;
-        if (!asset) {
-            fill(renderer_,{b.x+b.w-13,b.y+15,11,2},rule);
-            continue;
+        const auto* asset=it==page.equipped.end() ? nullptr : profile.assets.find(it->second);
+        const bool hasMag=asset && page.magazines.contains(asset->instanceId);
+        const bool hovered=allowSlotHover && SDL_PointInRectFloat(&cursor,&b);
+        fill(renderer_,b,hovered ? selection : rule);
+        fill(renderer_,{b.x+1,b.y+1,b.w-2,b.h-2},{32,38,42,255});
+        const auto art=SDL_FRect{b.x+5,b.y+2,b.w-(hasMag ? 33.f : 10.f),b.h-4};
+        if (asset) {
+            renderFieldKitItem(*asset,art,false,false);
+        } else {
+            fieldKit_->drawSlotGuide(slot.slot,art,{126,139,142,255});
         }
-        const auto &d=content.item(asset->definitionId);
-        const bool hasMag=page.magazines.contains(asset->instanceId);
-        const auto right=hasMag ? slot.magazine.x-5 : b.x+b.w;
-        if (isWeaponEquipmentSlot(slot.slot))
-            renderFieldKitItem(*asset,{b.x+85,b.y+3,52,b.h-7},false,false);
-        const auto tx=b.x+(isWeaponEquipmentSlot(slot.slot) ? 140 : 84);
-        text({tx,b.y+4,std::max(0.f,right-tx),b.h-4},compactUiItemName(d,uiTextRenderer_.language()),
-             14,brightText,UiTextAlign::Right);
+        const char* shortcut=nullptr;
+        switch (slot.slot) {
+        case EquipmentSlotKind::PrimaryWeapon: shortcut="1"; break;
+        case EquipmentSlotKind::SecondaryWeapon: shortcut="2"; break;
+        case EquipmentSlotKind::Sidearm: shortcut="3"; break;
+        case EquipmentSlotKind::QuickMelee: shortcut="V"; break;
+        default: break;
+        }
+        if (shortcut) text({b.x+6,b.y+2,16,20},shortcut,12,mutedText);
+        if (hovered) {
+            std::string caption=localizeUiText(uiTextRenderer_.language(),slot.label);
+            if (asset) {
+                caption+="  /  ";
+                caption+=localizeUiText(uiTextRenderer_.language(),content.item(asset->definitionId).displayName);
+            }
+            text({gear.x,gear.y+gear.h+1,gear.w,24},caption,12,brightText,UiTextAlign::Center);
+        }
+        if (!asset) continue;
         if (hasMag) {
             const auto *mag=profile.assets.find(page.magazines.at(asset->instanceId));
             if (mag) {
-                fill(renderer_,slot.magazine,{70,80,85,255});
                 renderFieldKitItem(*mag,slot.magazine,false,true);
                 accentItem(mag->instanceId,slot.magazine);
             }
@@ -184,7 +200,7 @@ void App::renderFieldKitContents(const ProfileState &profile) {
                 }
             }
         } else {
-            text(bounds("stash-title"),grid.heading,25,brightText);
+            text(bounds("stash-title"),grid.heading,24,brightText);
             text(bounds("stash-count"),fmt::format("{} / {}{}",grid.occupied,v.size.width*v.size.height,zh?" 格":""),
                  14,mutedText,UiTextAlign::Right);
         }
@@ -199,9 +215,7 @@ void App::renderFieldKitContents(const ProfileState &profile) {
         for(const auto &item:grid.items) {
             if (const auto *asset=profile.assets.find(item.id)) {
                 const auto b=item.bounds;
-                fill(renderer_,b,{108,115,115,255});
                 const SDL_FRect inset{b.x+1,b.y+1,b.w-2,b.h-2};
-                fill(renderer_,inset,{98,99,96,255});
                 const bool listed=showList && grid.items.size()<=static_cast<std::size_t>(std::max(1,int(v.size.height*v.cellSize/24)));
                 renderFieldKitItem(*asset,inset,!listed,true);
                 accentItem(item.id,b);

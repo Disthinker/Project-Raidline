@@ -11,17 +11,25 @@ div, img { display: block; position: absolute; pointer-events: none; }
 #cloth, #shade { left: 0; top: 0; width: 1280px; height: 720px; }
 #shade { background-color: #11141a08; }
 #topbar { left: 0; top: 0; width: 1280px; height: 83px; background-color: #101216d9; border-bottom: 2px #6d5350; }
-#title { left: 32px; top: 12px; font-size: 40px; font-weight: bold; }
-#location { left: 278px; top: 43px; font-size: 15px; color: #b5b0aa; }
+#title { left: 32px; top: 12px; font-size: 36px; }
+#location { left: 278px; top: 43px; font-size: 12px; color: #b5b0aa; }
 #stats { left: 985px; top: 27px; width: 258px; height: 39px; }
 
 #header-paint { left: 0; top: 81px; width: 204px; height: 3px; background-color: #9c4e48; }
 #gear-board { left: 24px; top: 248px; width: 286px; height: 397px; background-color: #171b20ef; }
 #gear-tab { left: 24px; top: 248px; width: 4px; height: 37px; background-color: #ad5a50; }
-#gear-heading { left: 39px; top: 256px; font-size: 21px; font-weight: bold; }
+#gear-heading { left: 39px; top: 256px; font-size: 24px; }
 #detail { left: 35px; top: 104px; width: 272px; height: 134px; }
 #equip { left: 40px; top: 296px; width: 252px; height: 264px; }
-.slot { position: relative; width: 100%; height: 33px; }
+.slot { position: absolute; width: 122px; height: 46px; }
+#slot-helmet { left: 0; top: 0; }
+#slot-armor { left: 130px; top: 0; }
+#slot-rig { left: 0; top: 52px; }
+#slot-bag { left: 130px; top: 52px; }
+#slot-primary { left: 0; top: 108px; width: 252px; height: 44px; }
+#slot-secondary { left: 0; top: 158px; width: 252px; height: 44px; }
+#slot-sidearm { left: 0; top: 208px; height: 48px; }
+#slot-melee { left: 130px; top: 208px; height: 48px; }
 #ground-drop { left: 40px; top: 588px; width: 252px; height: 40px; }
 
 #sheet-shadow { left: 334px; top: 108px; width: 468px; height: 539px; background-color: #090b0d55; }
@@ -29,7 +37,7 @@ div, img { display: block; position: absolute; pointer-events: none; }
 #transfer-mark { left: 650px; top: 107px; width: 141px; height: 144px; }
 #binding { left: 330px; top: 104px; width: 8px; height: 539px; background-color: #644442; }
 #paper-tab { left: 350px; top: 126px; width: 20px; height: 4px; background-color: #c1786e; }
-#carry-heading { left: 350px; top: 140px; font-size: 27px; color: #e2dfd6; font-weight: bold; }
+#carry-heading { left: 350px; top: 140px; font-size: 24px; color: #e2dfd6; }
 #paper-rule { left: 350px; top: 183px; width: 427px; height: 2px; background-color: #625852; }
 #carried-clip { left: 351px; top: 198px; width: 426px; height: 436px; }
 #rig-label { left: 351px; top: 198px; width: 426px; height: 29px; }

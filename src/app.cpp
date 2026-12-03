@@ -1,6 +1,7 @@
 // Implementation of the App class
 #include "app.h"
 #include "ui_field_canvas.h"
+#include "ui_pixel_font.h"
 #include "ui_raid_world_viewport.h"
 #include "authored_player_sprite.h"
 #include "ui_raid_illumination.h"
@@ -1793,6 +1794,8 @@ bool App::loadTextures()
     playerWeaponLayer_ = std::move(playerWeaponLayer);
     assetRoot_ = std::filesystem::u8path(assetRoot);
     fieldKit_ = UiFieldCanvas::create(renderer_, assetRoot_);
+    if (fieldKit_ && !uiTextRenderer_.loadPixelFont(assetRoot_ / UiPixelFont::asset))
+        fieldKit_.reset();
     fieldKitLegacy_ = SDL_getenv("RAIDLINE_LEGACY_STORAGE") &&
         std::string_view{SDL_getenv("RAIDLINE_LEGACY_STORAGE")} == "1";
     fieldKitReducedMotion_ = SDL_getenv("RAIDLINE_REDUCED_MOTION") &&
@@ -13666,6 +13669,7 @@ bool App::renderFieldKit()
     fieldKitLastTick_ = now;
     fieldKitOpenProgress_ = fieldKitReducedMotion_ ? 1.0F : std::min(1.0F, fieldKitOpenProgress_ + dt / .18F);
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    uiTextRenderer_.setPixelStyle(true);
     renderFieldKitContents(profile);
     for (const auto &grid : fieldKitProjection_.grids)
         if (!grid.carried) renderFieldKitToolbar(grid.viewport, fieldKitProjection_.hasReturns, fieldKitProjection_.hasLegacy);
@@ -13682,6 +13686,7 @@ bool App::renderFieldKit()
         SDL_RenderFillRect(renderer_, nullptr);
     }
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+    uiTextRenderer_.setPixelStyle(false);
     return true;
 }
 
@@ -16540,8 +16545,8 @@ void App::renderFieldKitToolbar(const ProfileInventoryViewport &view, bool hasRe
         button(inventoryLegacyOverflowRect(canvas),profilePresentation_.legacyOverflow
             ? (english ? "Back to stash" : "返回仓储") : (english ? "Legacy · withdraw only" : "旧档待整理 · 只能取出"),
             true,profilePresentation_.legacyOverflow);
-    button(inventoryPreviousPageRect(canvas),"‹",view.page()>0);
-    button(inventoryNextPageRect(canvas),"›",view.page()+1<view.pageCount());
+    button(inventoryPreviousPageRect(canvas),"<",view.page()>0);
+    button(inventoryNextPageRect(canvas),">",view.page()+1<view.pageCount());
     const bool locating = !view.isolatedPages &&
         (view.origin.x % view.window.width != 0 || view.origin.y % view.window.height != 0);
     auto pageLabel = fmt::format("{} / {}",view.page()+1,view.pageCount());
