@@ -308,7 +308,7 @@ std::string_view weaponComponentSlotKey(WeaponComponentSlot slot) noexcept
 {
     constexpr std::array<std::string_view, static_cast<std::size_t>(WeaponComponentSlot::Count)> keys{
         "barrel", "handguard", "grip", "light", "muzzle", "optic", "stock",
-        "magazine", "rear_grip", "special", "tactical"};
+        "magazine", "rear_grip", "special", "tactical", "aux_light", "laser"};
     const auto index = static_cast<std::size_t>(slot);
     return index < keys.size() ? keys[index] : std::string_view{};
 }

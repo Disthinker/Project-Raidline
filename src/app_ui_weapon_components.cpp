@@ -6,25 +6,6 @@
 namespace {
 using Control = UiComponentControl;
 using Kind = UiComponentEventKind;
-std::string_view slotLabel(WeaponComponentSlot slot, UiLanguage language) {
-    switch (slot) {
-    case WeaponComponentSlot::Barrel: return "BARREL";
-    case WeaponComponentSlot::Handguard: return language == UiLanguage::English ? "FOREND" : "HANDGUARD";
-    case WeaponComponentSlot::Grip: return language == UiLanguage::English ? "FOREGRIP" : "前握把";
-    case WeaponComponentSlot::Light: return language == UiLanguage::English ? "LIGHT" : "WEAPON LIGHT";
-    case WeaponComponentSlot::Muzzle: return "MUZZLE";
-    case WeaponComponentSlot::Optic: return "OPTIC";
-    case WeaponComponentSlot::Stock: return language == UiLanguage::English ? "STOCK" : "枪托";
-    default: {
-        const auto key = weaponComponentSlotKey(slot);
-        if (key == "magazine") return language == UiLanguage::English ? "MAGAZINE" : "弹匣";
-        if (key == "rear_grip") return language == UiLanguage::English ? "REAR GRIP" : "后握把";
-        if (key == "special") return language == UiLanguage::English ? "SPECIAL" : "特殊组件";
-        if (key == "tactical") return language == UiLanguage::English ? "TACTICAL" : "战术配件";
-        return key;
-    }
-    }
-}
 bool samePlan(const WeaponComponentPlan &a, const WeaponComponentPlan &b) {
     if (a.canCommit != b.canCommit || a.revision != b.revision || a.before != b.before ||
         a.after != b.after || a.returned.size() != b.returned.size()) return false;
@@ -85,7 +66,16 @@ void App::refreshWeaponComponents(bool force) {
             if (const auto* slots = gunsmithArt_.slots(gun->definitionId.value(), installed)) {
                 for (std::size_t i = 0; i < rows.supported.size(); ++i) {
                     const auto key = weaponComponentSlotKey(static_cast<WeaponComponentSlot>(i));
-                    rows.supported[i] = std::find(slots->begin(), slots->end(), key) != slots->end();
+                    if (key == "aux_light" || key == "laser") {
+                        const auto &content = publishedContentRegistry();
+                        const bool rail = std::any_of(installed.begin(), installed.end(), [&](const auto &part) {
+                            const auto &component = content.item(ItemDefinitionId{part.definition}).weaponComponent;
+                            return component && component->providesLightMount;
+                        });
+                        rows.supported[i] = rows.supported[i] && rail;
+                    } else {
+                        rows.supported[i] = std::find(slots->begin(), slots->end(), key) != slots->end();
+                    }
                 }
                 if (renderer_) {
                     if (const auto* sprite = gunsmithArt_.sprite(renderer_, p, publishedContentRegistry(), componentWeapon_)) {
@@ -332,7 +322,7 @@ void App::renderWeaponComponents() {
         if (const auto *part = profile.assets.find(componentRows_.installed[i]))
             renderBaseSupplyImage(part->definitionId, {box.x + 6, box.y + 3, box.w - 12, box.h - 21});
         else text({box.x + 3, box.y + 4, box.w - 6, box.h - 22}, "+", 16, UiTextAlign::Center, true);
-        text({box.x + 3, box.y + box.h - 20, box.w - 6, 18}, slotLabel(slot, language), 12, UiTextAlign::Center);
+        text({box.x + 3, box.y + box.h - 20, box.w - 6, 18}, uiWeaponSlotLabel(slot, language), 12, UiTextAlign::Center);
     }
     if (componentPickerOpen_) {
         if (componentRows_.choices.empty())

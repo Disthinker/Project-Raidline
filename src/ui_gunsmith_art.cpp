@@ -164,6 +164,14 @@ void UiGunsmithArt::refreshInstalled(const ProfileState& profile, const ContentR
     }
 }
 
+const std::vector<UiGunsmithMountedPart>& UiGunsmithArt::mountedParts(
+    const ProfileState& profile, const ContentRegistry& content, std::uint64_t id) {
+    refreshInstalled(profile, content);
+    const auto found = installed_.find(id);
+    static const std::vector<UiGunsmithMountedPart> none;
+    return found == installed_.end() ? none : found->second;
+}
+
 const UiGunsmithArt::Sprite* UiGunsmithArt::sprite(SDL_Renderer* renderer, const ProfileState& profile,
     const ContentRegistry& content, std::uint64_t id, std::optional<bool> facingLeft, bool held) {
     if (!ready()) return nullptr;
@@ -171,10 +179,7 @@ const UiGunsmithArt::Sprite* UiGunsmithArt::sprite(SDL_Renderer* renderer, const
     if (!weapon) return nullptr;
     const auto gun = guns_.find(weapon->definitionId.value());
     if (gun == guns_.end()) return nullptr;
-    refreshInstalled(profile, content);
-    const auto found = installed_.find(id);
-    static const std::vector<UiGunsmithMountedPart> none;
-    const auto& parts = found == installed_.end() ? none : found->second;
+    const auto& parts = mountedParts(profile, content, id);
     auto& instance = instances_[id];
     if (instance.definition != gun->first || instance.parts != parts) {
         instance.definition = gun->first;

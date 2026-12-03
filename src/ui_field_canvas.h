@@ -17,7 +17,8 @@ public:
     UiFieldCanvas(const UiFieldCanvas&) = delete;
     UiFieldCanvas& operator=(const UiFieldCanvas&) = delete;
 
-    [[nodiscard]] bool draw(bool chinese);
+    [[nodiscard]] bool draw(bool chinese, bool weapon = false);
+    [[nodiscard]] bool hasWeaponPage() const;
     void drawSlotGuide(EquipmentSlotKind slot, SDL_FRect area, SDL_Color tint) const;
     [[nodiscard]] SDL_FRect bounds(std::string_view id) const;
 

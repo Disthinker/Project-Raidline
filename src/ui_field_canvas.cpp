@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 std::string utf8Path(const std::filesystem::path& path)
@@ -130,7 +131,9 @@ struct UiFieldCanvas::State {
     FieldRenderer backend;
     Texture slotGuides;
     Rml::Context* context{};
-    std::array<Rml::Element*, 4> labels{};
+    std::vector<Rml::Element*> labels;
+    Rml::ElementDocument *storage{}, *weapon{};
+    bool showingWeapon{};
     std::map<std::string, SDL_FRect, std::less<>> rectangles;
     std::optional<bool> language;
 };
@@ -161,17 +164,35 @@ std::unique_ptr<UiFieldCanvas> UiFieldCanvas::create(SDL_Renderer* renderer, con
     if (!state->context->Update() || state->backend.textureError) return {};
 
     constexpr std::array labelIds{"title", "location", "gear-heading", "carry-heading"};
-    for (size_t i = 0; i < labelIds.size(); ++i) {
-        state->labels[i] = document->GetElementById(labelIds[i]);
-        if (!state->labels[i]) return {};
+    state->storage = document;
+    for (auto id : labelIds) {
+        auto* label = document->GetElementById(id);
+        if (!label) return {};
+        state->labels.push_back(label);
     }
-    for (auto id : anchors) {
-        auto* element = document->GetElementById(id);
-        if (!element) return {};
-        const auto position = element->GetAbsoluteOffset(Rml::BoxArea::Border);
-        const auto size = element->GetBox().GetSize(Rml::BoxArea::Border);
-        if (size.x <= 0 || size.y <= 0) return {};
-        state->rectangles.emplace(id, SDL_FRect{position.x, position.y, size.x, size.y});
+    const auto remember = [&](Rml::ElementDocument* page, const auto& ids) {
+        for (auto id : ids) {
+            auto* element = page->GetElementById(id);
+            if (!element) return false;
+            const auto pos = element->GetAbsoluteOffset(Rml::BoxArea::Border);
+            const auto size = element->GetBox().GetSize(Rml::BoxArea::Border);
+            if (size.x <= 0 || size.y <= 0) return false;
+            state->rectangles.emplace(id, SDL_FRect{pos.x, pos.y, size.x, size.y});
+        }
+        return true;
+    };
+    if (!remember(document, anchors)) return {};
+    if (auto* weapon = state->context->LoadDocument(utf8Path(directory / "weapon.rml"))) {
+        constexpr std::array weaponAnchors{"w-back", "w-picture", "w-picture-powered", "w-title", "w-count", "w-top", "w-bottom", "w-left", "w-right", "w-top-open", "w-bottom-open", "w-left-open", "w-right-open", "w-power", "w-metrics", "w-drop", "w-remove", "w-cell", "w-prev", "w-next", "w-page", "w-feedback"};
+        document->Hide();
+        weapon->Show();
+        auto* heading = weapon->GetElementById("weapon-heading");
+        if (state->context->Update() && heading && remember(weapon, weaponAnchors)) {
+            state->weapon = weapon;
+            state->labels.push_back(heading);
+        }
+        weapon->Hide();
+        document->Show();
     }
     return std::unique_ptr<UiFieldCanvas>(new UiFieldCanvas(std::move(state)));
 }
@@ -204,10 +225,18 @@ void UiFieldCanvas::drawSlotGuide(EquipmentSlotKind slot, SDL_FRect area, SDL_Co
     SDL_RenderTexture(state_->renderer,atlas,&src,&dst);
 }
 
-bool UiFieldCanvas::draw(bool chinese)
+bool UiFieldCanvas::hasWeaponPage() const { return state_->weapon != nullptr; }
+
+bool UiFieldCanvas::draw(bool chinese, bool weapon)
 {
     auto& s = *state_;
     if (s.backend.textureError || (chinese && !s.runtime->chineseFont)) return false;
+    if (weapon != s.showingWeapon) {
+        if (!s.weapon) return false;
+        (weapon ? s.storage : s.weapon)->Hide();
+        (weapon ? s.weapon : s.storage)->Show();
+        s.showingWeapon = weapon;
+    }
     if (s.language != chinese) {
         for (auto* label : s.labels)
             label->SetInnerRML(label->GetAttribute<Rml::String>(chinese ? "data-zh" : "data-en", ""));

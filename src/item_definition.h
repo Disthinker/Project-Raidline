@@ -337,7 +337,7 @@ enum class BaseSupplyCategory
 
 // 一种物品的共享静态数据。
 // 它不代表世界中某一个具体物品，也不拥有 Texture。
-enum class WeaponComponentSlot { Barrel, Handguard, Grip, Light, Muzzle, Optic, Stock, Magazine, RearGrip, Special, Tactical, Count };
+enum class WeaponComponentSlot { Barrel, Handguard, Grip, Light, Muzzle, Optic, Stock, Magazine, RearGrip, Special, Tactical, AuxiliaryLight, Laser, Count };
 [[nodiscard]] std::string_view weaponComponentSlotKey(WeaponComponentSlot) noexcept;
 
 struct MeleeUseDefinition

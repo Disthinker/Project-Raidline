@@ -246,16 +246,51 @@ ProfileValidationResult validateTacticalDevices(const ProfileState &p, const Con
     return {true, {}};
 }
 
-WeaponLightBinding findWeaponLight(const ProfileState &p, const ContentRegistry &c, AssetInstanceId weapon)
+std::vector<WeaponLightBinding> findWeaponPowerDevices(const ProfileState &profile, const ContentRegistry &content, AssetInstanceId weapon)
 {
-    WeaponLightBinding binding{weapon};
-    for (const auto &[id, a] : p.assets.records())
-        if (const auto *part = std::get_if<InstalledWeaponComponentLocation>(&a.location); part && part->weaponAssetId == weapon && c.item(a.definitionId).weaponLight)
-            binding.deviceAssetId = id;
-    for (const auto &[id, a] : p.assets.records())
-        if (const auto *battery = std::get_if<InstalledDeviceBatteryLocation>(&a.location); battery && battery->deviceAssetId == binding.deviceAssetId)
-            binding.batteryAssetId = id;
-    return binding;
+    std::vector<WeaponLightBinding> devices;
+    if (!weapon) return devices;
+    for (const auto &[id, asset] : profile.assets.records()) {
+        const auto *mount = std::get_if<InstalledWeaponComponentLocation>(&asset.location);
+        if (!mount || mount->weaponAssetId != weapon) continue;
+        const auto &definition = content.item(asset.definitionId);
+        if (definition.weaponLight && definition.weaponComponent)
+            devices.push_back({weapon, id, 0, definition.weaponComponent->slot == WeaponComponentSlot::Laser});
+    }
+    if (devices.empty()) return devices;
+    for (const auto &[id, asset] : profile.assets.records()) {
+        if (const auto *cell = std::get_if<InstalledDeviceBatteryLocation>(&asset.location)) {
+            for (auto &device : devices)
+                if (device.deviceAssetId == cell->deviceAssetId) device.batteryAssetId = id;
+        }
+    }
+    std::sort(devices.begin(), devices.end(), [](const auto &a, const auto &b) {
+        return a.laser != b.laser ? !a.laser : a.deviceAssetId < b.deviceAssetId;
+    });
+    return devices;
+}
+
+WeaponLightBinding findWeaponLight(const ProfileState &profile, const ContentRegistry &content, AssetInstanceId weapon)
+{
+    const auto devices = findWeaponPowerDevices(profile, content, weapon);
+    if (!devices.empty() && !devices.front().laser) return devices.front();
+    return {weapon};
+}
+
+InventoryReceipt switchWeaponPowerDevices(ProfileState &profile, const ContentRegistry &content,
+    AssetInstanceId weapon, const CommandContext &context)
+{
+    return transaction(profile, content, context, [&](auto &candidate) {
+        const auto devices = findWeaponPowerDevices(candidate, content, weapon);
+        if (devices.empty() || !(candidate.pendingRaid ? assetIsCarried(candidate, weapon) : assetIsBaseAccessible(candidate, weapon)))
+            return failure(candidate, DomainErrorCode::IllegalDestination, "NO ACTIVE WEAPON LIGHT");
+        const bool anyOn = std::any_of(devices.begin(), devices.end(), [&](const auto &d) {
+            return candidate.assets.find(d.deviceAssetId)->deviceState->switchOn;
+        });
+        for (const auto &d : devices)
+            candidate.assets.findMutable(d.deviceAssetId)->deviceState->switchOn = !anyOn;
+        return InventoryReceipt{true, false, DomainErrorCode::None, {}, candidate.revision};
+    });
 }
 
 WeaponLightProjection queryWeaponLight(const ProfileState &p, const ContentRegistry &c, WeaponLightBinding binding, bool allowOutput)

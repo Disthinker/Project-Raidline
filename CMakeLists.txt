@@ -646,6 +646,7 @@ add_library(raidline_sdl_client STATIC
     src/ui_field_canvas.cpp
     src/ui_field_canvas.h
     src/app_field_kit.cpp
+    src/app_weapon_details.cpp
 )
 find_package(Freetype REQUIRED)
 raidline_configure_library(raidline_sdl_client)

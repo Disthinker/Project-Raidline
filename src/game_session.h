@@ -797,7 +797,9 @@ private:
         std::uint64_t grams{};
     };
     mutable std::optional<CarriedWeightCache> carriedWeightCache_;
-    mutable WeaponLightBinding weaponLightBinding_;
+    [[nodiscard]] const std::vector<WeaponLightBinding> &activeWeaponPowerDevices() const;
+    mutable AssetInstanceId powerWeaponId_{};
+    mutable std::vector<WeaponLightBinding> powerDevices_;
     mutable ProfileRevision weaponLightBindingRevision_{};
     mutable NightVisionBinding nightVisionBinding_;
     mutable std::optional<ProfileRevision> nightVisionBindingRevision_;

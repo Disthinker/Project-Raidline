@@ -278,13 +278,13 @@ TEST(ContentRegistryTest, PublishedRegistryPreservesCurrentContentContract)
     EXPECT_EQ(comfort.category, BaseSupplyCategory::Recreation);
     EXPECT_EQ(comfort.requiredContribution, 14U);
     EXPECT_FALSE(comfort.sourceHint.empty());
-    ASSERT_EQ(registry.items().size(), 99U);
+    ASSERT_EQ(registry.items().size(), 101U);
     EXPECT_EQ(std::count_if(registry.items().begin(),registry.items().end(),
         [](const auto &item){ return item.compatibilityOnly; }),12U);
     EXPECT_EQ(std::count_if(registry.items().begin(),registry.items().end(),
         [](const auto &item){ return !item.compatibilityOnly && item.weaponUse.has_value(); }),8U);
     EXPECT_EQ(std::count_if(registry.items().begin(),registry.items().end(),
-        [](const auto &item){ return !item.compatibilityOnly && item.weaponComponent.has_value(); }),16U);
+        [](const auto &item){ return !item.compatibilityOnly && item.weaponComponent.has_value(); }),18U);
     const auto &light = registry.item(ItemDefinitionId{"item.component.weapon_flashlight_basic"});
     const auto &battery = registry.item(ItemDefinitionId{"item.battery.universal"});
     ASSERT_TRUE(light.weaponLight);
