@@ -196,6 +196,9 @@ jobs:
           cmake -S . -B build \
             -G Ninja \
             -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+            "-DCMAKE_CXX_FLAGS_DEBUG=-g -gsplit-dwarf" \
+            -DCMAKE_JOB_POOLS=ci_link=2 \
+            -DCMAKE_JOB_POOL_LINK=ci_link \
             -DVCPKG_TARGET_TRIPLET=x64-linux \
             -DVCPKG_MANIFEST_INSTALL=OFF \
             -DVCPKG_INSTALLED_DIR="$PWD/vcpkg_installed" \
@@ -212,7 +215,12 @@ jobs:
 
       - name: Build C++ targets
         shell: bash
-        run: cmake --build build --parallel
+        run: |
+          # Sample the runner during compilation and linking so interruptions leave resource evidence.
+          (while true; do df -h .; free -h; sleep 90; done) &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
+          cmake --build build --parallel
 
       - name: Run C++ tests
         shell: bash
