@@ -112,6 +112,7 @@ jobs:
           cmake -S . -B build `
             -G Ninja `
             -DCMAKE_BUILD_TYPE="$env:BUILD_TYPE" `
+            -DCMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE=PRE_TEST `
             -DVCPKG_TARGET_TRIPLET=x64-windows `
             -DVCPKG_APPLOCAL_DEPS=OFF `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
