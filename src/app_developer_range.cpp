@@ -232,6 +232,13 @@ void App::renderLightingConsole()
         active ? "U 开关手电   ·   右键瞄准   ·   F8 返回调试台" :
                  "选择场景即可携带手电、低倍镜和照明弹进入。";
     uiFinalText(renderer_, uiTextRenderer_, {376,453,528,60}, hint, 15, 2, muted);
+    if (active) {
+        const auto exposure = raidVisibilityV6_.exposure(kDeveloperVisibilityProbe);
+        const auto numbers = fmt::format("补给箱清晰 {}%  ·  显露 {}%  ·  半径 {:.0f} / {:.0f}",
+            std::lround(exposure.sharpness*100),std::lround(exposure.coverage*100),
+            raidVisibilityV6_.radius(),raidVisibilityV6_.forwardRadius());
+        uiFinalText(renderer_, uiTextRenderer_, {376,504,528,32}, numbers, 15, 1, muted);
+    }
     button(A::Exit, "返回主菜单", active);
     button(A::Reset, "重置当前场景", active);
     button(A::Close, active ? "继续观察" : "关闭", true);
@@ -255,14 +262,7 @@ void App::renderLightingConsoleDiagnostics()
     }
     if (lightingConsoleObservation_) {
         SDL_SetRenderDrawColor(renderer_, 86, 223, 219, 255);
-        const auto &view = world.raidObservation();
-        if (view.valid && !view.boundary.empty()) {
-            auto previous = view.boundary.back();
-            for (const auto &point : view.boundary) {
-                SDL_RenderLine(renderer_, previous.x, previous.y, point.x, point.y);
-                previous = point;
-            }
-        }
+        raidVisibilityV6_.drawDiagnostics(renderer_);
     }
     SDL_SetRenderDrawColor(renderer_,r,g,b,a);
 }

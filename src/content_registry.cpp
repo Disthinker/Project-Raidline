@@ -1948,7 +1948,8 @@ ContentRegistry ContentRegistry::fromJson(
                     fail("invalid weapon optic capability");
                 if (definition.category != ItemCategory::WeaponComponent || definition.maxStackSize != 1 ||
                     (component.providesUnderbarrel && component.slot != WeaponComponentSlot::Handguard) ||
-                    (component.providesLightMount && component.slot != WeaponComponentSlot::Handguard) ||
+                    (component.providesLightMount && component.slot != WeaponComponentSlot::Handguard &&
+                     component.slot != WeaponComponentSlot::Special) ||
                     (component.requiresLightMount && component.slot != WeaponComponentSlot::Light) ||
                     (component.requiresUnderbarrel && component.slot != WeaponComponentSlot::Grip) ||
                     (component.recoilControl < -50 || component.recoilControl > 50) || (component.stability < -50 || component.stability > 50) ||

@@ -547,6 +547,10 @@ add_library(raidline_sdl_client STATIC
     src/ui_weapon_optic_view.h
     src/ui_raid_illumination.cpp
     src/ui_weapon_flashlight.cpp
+    src/ui_visibility_field.cpp
+    src/ui_visibility_field.h
+    src/ui_raid_visibility_v6.cpp
+    src/ui_raid_visibility_v6.h
     src/ui_raid_illumination.h
     src/app_developer_range.cpp
     src/first_raid_ui.cpp

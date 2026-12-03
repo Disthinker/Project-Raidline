@@ -5,27 +5,33 @@
 
 #include <fmt/format.h>
 
-void App::renderFieldClueCache(const RaidLootSnapshot &loot)
+void App::renderFieldClueCache(const RaidLootSnapshot &loot, bool visibilityPass)
 {
     const auto &world = gameSession_.world();
     if (loot.spaceId != world.activeRaidSpaceId()) return;
     const auto p = loot.position;
     const Rect footprint{{p.x - 15, p.y - 10}, {30, 20}};
-    if (!world.raidBoundsObservable(footprint)) return;
-    const SDL_FRect body{footprint.position.x, footprint.position.y, footprint.size.x, footprint.size.y};
-    SDL_SetRenderDrawColor(renderer_, 64, 73, 67, 255);
-    SDL_RenderFillRect(renderer_, &body);
-    const SDL_Color accent = loot.collected ? SDL_Color{133, 145, 137, 255} : SDL_Color{208, 188, 126, 255};
-    SDL_SetRenderDrawColor(renderer_, accent.r, accent.g, accent.b, accent.a);
-    SDL_RenderRect(renderer_, &body);
-    SDL_RenderLine(renderer_, body.x + 1, body.y + 7, body.x + body.w - 1, body.y + 7);
-    if (!loot.collected) {
-        const SDL_FRect clasp{p.x - 3, body.y + 4, 6, 7};
-        SDL_RenderFillRect(renderer_, &clasp);
+    const auto paint = [&](const SDL_FRect &body) {
+        SDL_SetRenderDrawColor(renderer_, 64, 73, 67, 255);
+        SDL_RenderFillRect(renderer_, &body);
+        const SDL_Color accent = loot.collected ? SDL_Color{133, 145, 137, 255} : SDL_Color{208, 188, 126, 255};
+        SDL_SetRenderDrawColor(renderer_, accent.r, accent.g, accent.b, accent.a);
+        SDL_RenderRect(renderer_, &body);
+        SDL_RenderLine(renderer_, body.x + 1, body.y + 7, body.x + body.w - 1, body.y + 7);
+        if (!loot.collected) {
+            const SDL_FRect clasp{body.x+body.w*0.5F-3, body.y + 4, 6, 7};
+            SDL_RenderFillRect(renderer_, &clasp);
+        }
+    };
+    if (visibilityPass) {
+        if (!raidVisibilityV6_.drawItem(renderer_,footprint,paint)) return;
+    } else {
+        if (!world.raidBoundsObservable(footprint)) return;
+        paint({footprint.position.x, footprint.position.y, footprint.size.x, footprint.size.y});
     }
     const char *label = loot.collected ? "Empty field cache" :
         gameSession_.fieldClueCacheInRange() && !inventoryOverlayState_.isOpen() ? "F: Search cache" : "Riverside cache";
-    renderWorldLabel(body.x, body.y - 22, label);
+    renderWorldLabel(footprint.position.x, footprint.position.y - 22, label);
 }
 
 void App::renderFieldClueCacheMap(SDL_FRect chart, Vec2 worldSize)

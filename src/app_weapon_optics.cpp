@@ -65,6 +65,7 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
         {
             selectFullTarget(renderer, target);
             SDL_SetTextureColorMod(information, 255, 255, 255);
+            SDL_SetTextureBlendMode(information, SDL_BLENDMODE_NONE);
             SDL_SetTextureBlendMode(composite, SDL_BLENDMODE_BLEND);
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
         }
@@ -83,26 +84,13 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
         -static_cast<int>(projection.camera.x), -static_cast<int>(projection.camera.y),
         static_cast<int>(std::ceil(worldBounds.size.x)),
         static_cast<int>(std::ceil(worldBounds.size.y)));
-    const int clipX = static_cast<int>(std::floor(visible.position.x));
-    const int clipY = static_cast<int>(std::floor(visible.position.y));
-    const SDL_Rect sceneClip{clipX, clipY,
-        static_cast<int>(std::ceil(visible.position.x + visible.size.x)) - clipX,
-        static_cast<int>(std::ceil(visible.position.y + visible.size.y)) - clipY};
     const auto selectScene = [&]
     {
+        // sceneBounds already culls world queries. Clip the finished image
+        // to the lens once, after all render-target switches.
         return SDL_SetRenderScale(renderer_, projection.scale, projection.scale) &&
                SDL_SetRenderViewport(renderer_, &viewport) &&
-               SDL_SetRenderClipRect(renderer_, opaquePeriphery ? &sceneClip : nullptr);
-    };
-    const auto drawScene = [&](bool terrainOnly, bool drawAvatar)
-    {
-        if (!selectScene())
-            return false;
-        if (inBase)
-            renderBaseWorldScene(visible, terrainOnly, drawAvatar);
-        else
-            renderRaidOpticScene(visible, terrainOnly, drawAvatar);
-        return true;
+               SDL_SetRenderClipRect(renderer_, nullptr);
     };
     const auto drawOwnAvatar = [&]
     {
@@ -124,81 +112,72 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
         if (!SDL_RenderClear(renderer_))
             return false;
     }
-    if (!selectFullTarget(renderer_, information))
-        return false;
+    if (!selectFullTarget(renderer_, composite)) return false;
+    // The same texture serves as the ordinary view's translucent shade.
+    // The lens samples a complete, opaque pixel-art scene instead.
+    if (!SDL_SetTextureAlphaMod(composite, 255) ||
+        !SDL_SetTextureScaleMode(composite, SDL_SCALEMODE_NEAREST)) return false;
     SDL_SetRenderDrawColor(renderer_, 17, 20, 18, 255);
-    if (!SDL_RenderClear(renderer_))
-        return false;
+    if (!SDL_RenderClear(renderer_) || !selectScene()) return false;
 
-    // Ordinary outdoor raids without observation keep their normal scene
-    // visibility until the optic's gameplay observation is active.
-    if (!needsObservation)
-    {
-        return drawScene(false, true) && selectFullTarget(renderer_, target) &&
-            drawUiWeaponOpticLens(renderer_, information, view);
+    // Paint the world exactly once. The observation texture below contains
+    // only gameplay-controlled information, never a second copy of the map.
+    const bool v6 = !inBase && useRaidVisibilityV6();
+    if (inBase) {
+        renderBaseWorldScene(visible, true, false);
+    } else {
+        if (v6) prepareRaidVisibilityV6(visible);
+        renderBackground(true, false, visible, v6);
+        renderBallisticBlockers(false, visible, v6);
+        renderRaidTerrainLighting(visible, v6);
+        if (v6) {
+            renderAlphaRaidLoot(true);
+        } else {
+            renderStorageCabinet();
+            renderGroundItems();
+        }
+        renderRaidSpacePortal(v6);
+        renderRaidUrbanWildlife(visible, v6);
     }
 
-    if (!drawScene(true, false) || !selectFullTarget(renderer_, composite))
-        return false;
-    constexpr Uint8 shade = 255 - kUiObservationShadeAlpha;
-    SDL_SetTextureColorMod(information, shade, shade, shade);
-    if (!SDL_RenderTexture(renderer_, information, nullptr, nullptr))
-        return false;
-    SDL_SetTextureColorMod(information, 255, 255, 255);
+    if (needsObservation) {
+        if (!selectFullTarget(renderer_, information)) return false;
+        SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 0);
+        if (!SDL_RenderClear(renderer_) || !selectScene()) return false;
+    }
+    if (inBase) renderBaseWorldActivity(visible, false);
+    else renderRaidOpticActivity();
+    if (needsObservation) {
+        const auto &observation = inBase ? base.observation() : raid.raidObservation();
+        if (!selectFullTarget(renderer_, composite) ||
+            !SDL_SetTextureBlendMode(information, SDL_BLENDMODE_BLEND) ||
+            !drawUiWeaponOpticObservation(renderer_, information, view, observation) ||
+            !selectScene()) return false;
+    }
 
-    if (!selectFullTarget(renderer_, information) ||
-        !drawScene(false, opaquePeriphery) ||
-        !selectFullTarget(renderer_, composite))
-        return false;
-    const auto &observation = inBase ? base.observation() : raid.raidObservation();
-    if (!drawUiWeaponOpticObservation(renderer_, information, view, observation))
-        return false;
-
-    // The ordinary avatar participates in the high scope's peripheral fade.
-    if (high && !opaquePeriphery && !drawOwnAvatar())
-        return false;
+    if (inBase) renderBaseLandmarks(visible, true);
+    else if (activeRaidSmoke()) renderRaidSmokeCover(visible);
+    if (high && !drawOwnAvatar()) return false;
     if (!selectFullTarget(renderer_, target) ||
         !SDL_SetTextureBlendMode(composite, SDL_BLENDMODE_NONE) ||
-        !drawUiWeaponOpticLens(renderer_, composite, view))
-        return false;
-
-    // Low magnification always shows the player's entire avatar.
+        !drawUiWeaponOpticLens(renderer_, composite, view)) return false;
     return high || drawOwnAvatar();
 }
 
-void App::renderRaidOpticScene(Rect visible, bool terrainOnly, bool drawAvatar)
+void App::renderRaidOpticActivity()
 {
-    renderBackground(true, terrainOnly, visible);
-    renderBallisticBlockers(terrainOnly, visible);
-    renderRaidTerrainLighting(visible);
-    if (terrainOnly)
-        return;
     renderRaidFireZones();
     renderRaidAlarmDevices();
     renderExtractionPoint();
     renderNightRendezvousWorld();
-    renderRaidSpacePortal();
-    if (gameSession_.world().isAlphaRaidWorld())
-        renderAlphaRaidLoot();
-    else
-    {
-        renderStorageCabinet();
-        renderGroundItems();
-    }
-    renderRaidUrbanWildlife(visible);
+    if (gameSession_.profile().pendingRaid) renderRaidCredentialDocuments();
     renderEnemyAttackTelegraphs();
     renderEnemies();
-    if (drawAvatar)
-        renderPlayer();
     renderMeleeSwing(gameSession_.world().melee());
     renderShotPresentations();
     renderShotFeedbackPresentations();
     renderParticles();
     renderNoiseDecoyWorld();
-    if (activeRaidSmoke()) {
-        renderRaidSmokeCover(visible);
-        if (drawAvatar) renderPlayer();
-    }
 }
 
 void App::clearUnavailableOpticView()
