@@ -125,7 +125,8 @@ protected:
 }
 
 TEST_F(UiBaseSupplyTest, EveryCatalogRowReachableAndBrowsingNeverTrades) {
-    const auto before=profileStateFingerprint(profile());const auto ids=content.fixedSupplyItemIds();ASSERT_EQ(ids.size(),42);
+    const auto before=profileStateFingerprint(profile());const auto ids=content.fixedSupplyItemIds();ASSERT_EQ(ids.size(),43);
+    EXPECT_NE(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.weapon_flashlight_basic"}), ids.end());
     EXPECT_NE(std::find(ids.begin(), ids.end(), kRaidSmokeItemId), ids.end());
     EXPECT_EQ(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.suppressor_5_45"}), ids.end());
     EXPECT_NE(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.x_comp_grip"}), ids.end());

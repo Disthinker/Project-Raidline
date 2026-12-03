@@ -632,7 +632,6 @@
     },
     {
       "id": "item.component.weapon_flashlight_basic",
-      "compatibility_only": true,
       "display_name": "Weapon Flashlight",
       "category": "weapon_component",
       "inventory": {
@@ -657,8 +656,10 @@
       "world_texture": "items/world/unpublished_component.png",
       "market_recycle_price": 37,
       "weapon_component": {
-        "weapon": "item.weapon.rifle_5_45_service",
-        "slot": "light",
+        "mounts": [
+          { "weapon": "item.weapon.rifle_5_45_service", "slot": "light" },
+          { "weapon": "item.weapon.m14", "slot": "tactical", "requires_all": ["item.component.m14_tactical_frame"] }
+        ],
         "requires_light_mount": true
       },
       "market_buy_price": 150,
@@ -3119,6 +3120,7 @@
             "slot": "special"
           }
         ],
+        "provides_light_mount": true,
         "stability": 6,
         "ergonomics": -2
       },

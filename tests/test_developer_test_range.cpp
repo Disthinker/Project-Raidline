@@ -177,7 +177,7 @@ TEST(DeveloperLightingRangeTest, PresetsRestoreRealLoadoutClockGeometryAndEffect
     raidline::test::TemporaryDirectory temp;
     temp.claim("raidline-lighting-", "presets");
     const auto &scratch = temp.path();
-    const auto path = scratch / "test-profiles" / "lighting-console-v5";
+    const auto path = scratch / "test-profiles" / "lighting-console-v6";
     std::filesystem::create_directories(path);
     SaveRepository repository{path};
     const auto original = makeNewPublishedProfile("lighting-sentinel", content());

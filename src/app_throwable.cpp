@@ -111,7 +111,7 @@ void App::renderThrowableUi()
         uiFinalText(renderer_,uiTextRenderer_,{446,430,388,38},hint,13,2);
     }else if(gameFlow_.state()!=GameFlowState::Base && !medicalWheelOpen_ && !magazineWheelOpen_)uiFinalText(renderer_,uiTextRenderer_,{780,666,390,24},"4 THROWABLES | CHEST RIG",12,1);
 }
-void App::renderEmptyPlayerCorpses()
+void App::renderEmptyPlayerCorpses(bool useVisibilityField)
 {
     const auto context = gameSession_.playerGameplayContext();
     if (!context.available || context.activity.activity == WeaponActionActivity::Raid)
@@ -126,8 +126,9 @@ void App::renderEmptyPlayerCorpses()
             {corpse.position.x - corpse.size.x * 0.5F,
              corpse.position.y - corpse.size.y * 0.5F},
             corpse.size};
-        if (!(base ? gameFlow_.baseWorld().boundsObservable(bounds)
-                   : gameSession_.world().raidBoundsObservable(bounds)))
+        if (!(useVisibilityField ? raidVisibilityV6_.visiblePoint(corpse.position) :
+              (base ? gameFlow_.baseWorld().boundsObservable(bounds)
+                    : gameSession_.world().raidBoundsObservable(bounds))))
             continue;
 
         const SDL_FRect body{

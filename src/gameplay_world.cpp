@@ -2497,11 +2497,15 @@ void GameplayWorld::updateObservationLight(float seconds)
                 t};
 }
 
-RaidLightEnvironment GameplayWorld::currentObservationEnvironment() const noexcept
+RaidLightEnvironment GameplayWorld::spaceLightEnvironment() const noexcept
 {
-    if (!lightConeObservationEnabled()) return RaidLightEnvironment::WeakIndoor;
     return activeInteriorIndex_ ? interiors_[*activeInteriorIndex_].lightEnvironment :
         (raidDaylight_ ? RaidLightEnvironment::DayOutdoor : RaidLightEnvironment::NightOutdoor);
+}
+
+RaidLightEnvironment GameplayWorld::currentObservationEnvironment() const noexcept
+{
+    return lightConeObservationEnabled() ? spaceLightEnvironment() : RaidLightEnvironment::WeakIndoor;
 }
 
 RaidSightParameters GameplayWorld::currentObservationParameters() const noexcept

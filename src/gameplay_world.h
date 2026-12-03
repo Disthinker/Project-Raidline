@@ -390,6 +390,7 @@ public:
     [[nodiscard]] bool lightConeObservationEnabled() const noexcept
     { return lightConeObservationEnabled_ || activeWeaponOptic() != WeaponOpticMode::None; }
     void setRaidDaylight(bool day) noexcept { raidDaylight_ = day; }
+    [[nodiscard]] RaidLightEnvironment spaceLightEnvironment() const noexcept;
     [[nodiscard]] bool nightVisionSupported() const noexcept { return lightConeObservationEnabled_; }
     [[nodiscard]] bool isDarkForNightVision() const noexcept
     { return currentObservationEnvironment() != RaidLightEnvironment::DayOutdoor; }
@@ -398,6 +399,9 @@ public:
     [[nodiscard]] float weaponLightReach() const noexcept { return weaponLightDistance_; }
     [[nodiscard]] std::span<const Rect> weaponLightWalls() const noexcept {
         return activeBlockerIndex().allBlockerBounds();
+    }
+    [[nodiscard]] const RaidSpaceBlockerIndex &raidPresentationBlockers() const noexcept {
+        return activeBlockerIndex();
     }
     [[nodiscard]] float weaponLightBackgroundRadius() const noexcept { return weaponLightBackgroundRadius_; }
     [[nodiscard]] const std::array<RaidVisibilityProjection,2> &weaponLightBackgroundObservations() const

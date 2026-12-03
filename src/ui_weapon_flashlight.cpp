@@ -123,17 +123,9 @@ std::optional<WallHit> intersect(Vec2 origin, Vec2 direction, const Rect &box)
 
 Beam makeBeam(Vec2 center, Vec2 aim, Vec2 facing, float reach, std::span<const Rect> walls)
 {
-    const Vec2 delta{aim.x - center.x, aim.y - center.y};
-    const float pointerDistance = std::hypot(delta.x, delta.y);
-    const Vec2 forward =
-        pointerDistance > .001f ? Vec2{delta.x / pointerDistance, delta.y / pointerDistance} : facing;
+    const auto emitter = uiFlashlightAim(center, aim, facing, reach, walls);
     const float scale = reach / range;
-    float offset = std::min(8.f * scale, pointerDistance * .4f);
-    // Keep the muzzle on the player's side even when pressed against a wall.
-    for (const Rect &wall : walls)
-        if (const auto hit = intersect(center, forward, wall))
-            offset = std::min(offset, std::max(0.f, hit->enter - .01f));
-    const float target = (pointerDistance - offset) / scale;
+    const float target = emitter.groundDistance / scale;
     const auto &table = calibratedPeaks;
     const auto upper = std::lower_bound(table.begin(), table.end(), target,
                                         [](const Peak &p, float x) { return p.position < x; });
@@ -148,7 +140,7 @@ Beam makeBeam(Vec2 center, Vec2 aim, Vec2 facing, float reach, std::span<const R
     }
     const float end = std::min(.87f * range, table.back().position - 4.f);
     const float start = std::max(1.f, std::min(.60f * range, end - 32.f));
-    return {at(center, forward, offset), forward, scale, 1.f - smooth(start, end, target), pitch(axis)};
+    return {emitter.origin, emitter.direction, scale, 1.f - smooth(start, end, target), pitch(axis)};
 }
 SDL_FColor irradiance(const Beam &beam, Vec2 alongRay, float d, float z, Vec2 inward, bool wall)
 {
@@ -327,6 +319,22 @@ void buildMesh(const Beam &beam, std::span<const Rect> walls, std::vector<SDL_Ve
     }
 }
 } // namespace
+
+UiFlashlightAim uiFlashlightAim(Vec2 center, Vec2 aim, Vec2 facing, float reach,
+    std::span<const Rect> walls) noexcept
+{
+    const Vec2 delta{aim.x - center.x, aim.y - center.y};
+    const float distance = std::hypot(delta.x, delta.y);
+    const Vec2 forward = distance > .001f ? Vec2{delta.x / distance, delta.y / distance} : facing;
+    float offset = std::min(8.f * reach / range, distance * .4f);
+    // Keep the lamp on the player's side when the barrel touches cover.
+    for (const auto &wall : walls) {
+        if (offset <= 0.0F) break;
+        if (const auto hit = intersect(center, forward, wall))
+            offset = std::min(offset, std::max(0.f, hit->enter - .01f));
+    }
+    return {at(center, forward, offset), forward, distance - offset};
+}
 
 void UiWeaponFlashlight::draw(SDL_Renderer *renderer, Vec2 center, Vec2 aim, Vec2 facing, float reach,
                               std::span<const Rect> blockers)

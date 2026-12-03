@@ -10,7 +10,7 @@
 struct DeveloperRangeUiTestAccess {
     static void verifyPackagedStartup() {
         App app;
-        ASSERT_TRUE(app.initialize("lighting-console-v5"));
+        ASSERT_TRUE(app.initialize("lighting-console-v6"));
         EXPECT_TRUE(app.lightingConsoleEnabled_);
         EXPECT_EQ(app.gameFlow_.state(), GameFlowState::MainMenu);
         app.shutdown();
@@ -22,6 +22,10 @@ struct DeveloperRangeUiTestAccess {
     }
     static float ambient(const App &app) { return app.lightingConsoleAmbient_; }
     static bool diagnostics(const App &app) { return app.lightingConsoleObservation_ && app.lightingConsoleBlockers_; }
+    static UiItemExposure probe(App &app) {
+        app.prepareRaidVisibilityV6({{0,0},{1280,720}});
+        return app.raidVisibilityV6_.exposure(kDeveloperVisibilityProbe);
+    }
     static void tapLamp(App &app) {
         SDL_Event e{};
         e.key.scancode = SDL_SCANCODE_U;
@@ -47,6 +51,26 @@ struct DeveloperRangeUiTestAccess {
             (std::string{name} + "-" + std::to_string(surface->w) + ".bmp");
         EXPECT_TRUE(SDL_SaveBMP(surface, path.string().c_str()));
     }
+    static void verifyProbeInLowOptic(App &app, SDL_Surface *surface, UiItemExposure ordinary) {
+        const auto &world = app.gameSession_.world();
+        const auto p = world.player().position();
+        const float half = world.player().size()*0.5F;
+        const Vec2 center{p.x+half,p.y+half};
+        const auto aim = world.weaponAimWorldPosition();
+        const auto optic = weaponOpticProjection(WeaponOpticMode::Low,center,
+            world.raidSpaceWorldSize(),{1280,720},raidWorldToScreen(aim,app.raidWorldCameraOffset()));
+        if (!surface) return;
+        ASSERT_TRUE(app.renderWeaponOpticWorld(optic,false,aim));
+        ASSERT_TRUE(SDL_RenderPresent(app.renderer_));
+        const auto scoped = app.raidVisibilityV6_.exposure(kDeveloperVisibilityProbe);
+        EXPECT_FLOAT_EQ(scoped.coverage,ordinary.coverage);
+        EXPECT_FLOAT_EQ(scoped.sharpness,ordinary.sharpness);
+        const auto pixel = optic.worldToScreen({kDeveloperVisibilityProbe.x-14,kDeveloperVisibilityProbe.y+9});
+        Uint8 r{},g{},b{},a{};
+        ASSERT_TRUE(SDL_ReadSurfacePixel(surface,static_cast<int>(pixel.x*surface->w/1280.0F),
+            static_cast<int>(pixel.y*surface->h/720.0F),&r,&g,&b,&a));
+        EXPECT_GT(int(g)-int(b),12);
+    }
     static GameFlow &flow(App &app) { return app.gameFlow_; }
     static void enter(App &app) {
         app.windowHasInputFocus_ = true;
@@ -69,7 +93,11 @@ struct DeveloperRangeUiTestAccess {
         app.uiTextRenderer_.setLanguage(language);
         app.renderDeveloperRangePanel();
     }
-    static void detach(App &app) { app.uiTextRenderer_.shutdown(); app.renderer_ = nullptr; }
+    static void detach(App &app) {
+        app.raidVisibilityV6_.reset();
+        app.uiTextRenderer_.shutdown();
+        app.renderer_ = nullptr;
+    }
 };
 
 namespace {
@@ -148,7 +176,7 @@ TEST(LightingConsoleUiTest, ColdMenuF8SwitchesScenesResetsDoorAndLeavesProfileEm
     struct SdlLifetime { ~SdlLifetime() { SDL_Quit(); } } sdl;
     raidline::test::TemporaryDirectory temp;
     temp.claim("raidline-lighting-ui-", "cold-menu");
-    const auto profile = temp.path() / "test-profiles" / "lighting-console-v5";
+    const auto profile = temp.path() / "test-profiles" / "lighting-console-v6";
     std::filesystem::create_directories(profile);
 
     const bool capture = std::getenv("RAIDLINE_LIGHTING_QA_DIR") != nullptr;
@@ -218,6 +246,56 @@ TEST(LightingConsoleUiTest, ColdMenuF8SwitchesScenesResetsDoorAndLeavesProfileEm
         click(Action::Reset);
         EXPECT_TRUE(flow.gameSession().developerLightingDoorOpen());
         EXPECT_FLOAT_EQ(Access::ambient(*app), initialAmbient);
+        if (!Access::open(*app)) f8();
+        click(Action::Night);
+        ASSERT_EQ(flow.gameSession().developerLightingPreset(),DeveloperLightingPreset::Night);
+        GameplayInput aim;
+        aim.aimWorldPosition = {645,640};
+        flow.update(aim,0.016F);
+        const auto off = Access::probe(*app);
+        EXPECT_GT(off.coverage,0.14F);
+        EXPECT_LT(off.coverage,0.19F);
+        EXPECT_LT(off.sharpness,0.30F);
+        Access::snapshot(*app,surface.get(),"night-probe-off");
+        Access::tapLamp(*app);
+        flow.update(aim,0.016F);
+        const auto near = Access::probe(*app);
+        aim.aimWorldPosition = {1245,640};
+        flow.update(aim,0.016F);
+        const auto far = Access::probe(*app);
+        EXPECT_GT(far.coverage,near.coverage+0.30F);
+        EXPECT_FLOAT_EQ(far.sharpness,1.0F);
+        RecordProperty("probe_near_coverage",std::to_string(near.coverage));
+        RecordProperty("probe_near_sharpness",std::to_string(near.sharpness));
+        RecordProperty("probe_far_coverage",std::to_string(far.coverage));
+        RecordProperty("probe_far_sharpness",std::to_string(far.sharpness));
+        Access::snapshot(*app,surface.get(),"night-probe-far");
+        Access::verifyProbeInLowOptic(*app,surface.get(),far);
+        flow.update(aim,0.016F);
+        EXPECT_FLOAT_EQ(Access::probe(*app).coverage,far.coverage);
+        f8();
+        Access::snapshot(*app,surface.get(),"night-probe-readout");
+        click(Action::Door);
+        EXPECT_FLOAT_EQ(Access::probe(*app).coverage,0.0F);
+        click(Action::Close);
+        Access::snapshot(*app,surface.get(),"night-probe-closed");
+        f8();
+        click(Action::Reset);
+        aim.aimWorldPosition = {1245,640};
+        aim.moveRight = true;
+        float last = 0.0F;
+        for (int step = 0; step < 35; ++step) {
+            flow.update(aim,0.016F);
+            const auto walking = Access::probe(*app);
+            EXPECT_GE(walking.coverage,last);
+            last = walking.coverage;
+        }
+        const auto walked = Access::probe(*app);
+        EXPECT_GT(walked.coverage,off.coverage+0.22F);
+        RecordProperty("probe_walked_coverage",std::to_string(walked.coverage));
+        aim.moveRight = false;
+        flow.update(aim,0.05F);
+        EXPECT_FLOAT_EQ(Access::probe(*app).coverage,walked.coverage);
         if (!Access::open(*app)) f8();
         click(Action::Exit);
         EXPECT_EQ(flow.state(), GameFlowState::MainMenu);

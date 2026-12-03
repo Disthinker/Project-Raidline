@@ -71,6 +71,7 @@ struct UiItemContextTestAccess {
     }
     static void detach(App &a) {
         for (auto &texture : a.inventoryItemTextures_) texture.reset();
+        a.raidVisibilityV6_.reset();
         a.uiTextRenderer_.shutdown(); a.renderer_ = nullptr;
     }
     static void loadArt(App &a) {
@@ -82,7 +83,10 @@ struct UiItemContextTestAccess {
         }
     }
     static void drawInventory(App &a, bool raid = false) { a.renderProfileInventory(!raid, raid); }
-    static void drawRaidGround(App &a) { a.renderAlphaRaidLoot(); }
+    static void drawRaidGround(App &a, Rect visible) {
+        a.prepareRaidVisibilityV6(visible);
+        a.renderAlphaRaidLoot(true);
+    }
     static void clock(App &a, float seconds) { a.uiClockSeconds_ += seconds; }
     static void drawMenu(App &a) { a.renderProfileContextMenu(false); }
     static void drawCard(App &a) { a.renderProfileItemCard(true, false); }
@@ -522,17 +526,20 @@ TEST_F(UiItemContextTest, BackpackMenuDropsOnReleaseAndERecoversSameContents)
     A::text(*app).setLanguage(UiLanguage::SimplifiedChinese);
     const auto position = session().observableRaidBackpackPosition(bag);
     ASSERT_TRUE(position);
+    GameplayInput aim;
+    aim.aimWorldPosition = {position->x + 120.0F,position->y};
+    A::flow(*app).update(aim,0.0F);
     const auto size = session().world().raidSpaceWorldSize();
     const SDL_Rect viewport{640 - static_cast<int>(position->x), 360 - static_cast<int>(position->y),
         static_cast<int>(size.x), static_cast<int>(size.y)};
     SDL_SetRenderDrawColor(renderer, 8, 12, 18, 255);
     SDL_RenderClear(renderer);
     ASSERT_TRUE(SDL_SetRenderViewport(renderer, &viewport));
-    A::drawRaidGround(*app);
+    A::drawRaidGround(*app,{{-static_cast<float>(viewport.x),-static_cast<float>(viewport.y)},{1280,720}});
     ASSERT_TRUE(SDL_SetRenderViewport(renderer, nullptr));
     ASSERT_TRUE(SDL_RenderPresent(renderer));
     Uint8 red{}, green{}, blue{}, alpha{};
-    ASSERT_TRUE(SDL_ReadSurfacePixel(surface, 634, 361, &red, &green, &blue, &alpha));
+    ASSERT_TRUE(SDL_ReadSurfacePixel(surface, 646, 361, &red, &green, &blue, &alpha));
     EXPECT_EQ(green, 98);
     if (const auto *dir = std::getenv("RAIDLINE_PACK_REVIEW_DIR"))
     {

@@ -3,6 +3,7 @@
 #include "ui_app_persistence_wait.h"
 #include "weapon_component_domain.h"
 #include "ui_localization.h"
+#include "ui_base_management_presentation.h"
 #include <gtest/gtest.h>
 #include <chrono>
 #include <cstdlib>
@@ -35,7 +36,61 @@ struct TacticalDeviceUiTestAccess {
     static void paintSupply(App &a) {a.renderBaseSupply();}
     static void paintModification(App &a,AssetInstanceId id) {a.componentWeapon_=id;a.componentSlot_=WeaponComponentSlot::Light;a.renderWeaponComponents();}
     static void paintRaid(App &a) {a.renderRaidScreen();}
-    static void detach(App &a) {a.indoorInformationLayer_.reset();a.indoorShadowMask_.reset();a.enemyMoveHorizontalTexture_.reset();a.uiTextRenderer_.shutdown();a.renderer_=nullptr;}
+    static auto landmarkPixels(App &a, SDL_Surface *surface, const BaseFacility &facility, bool drawLabels) {
+        a.deferWorldLabels_ = !drawLabels;
+        a.deferredWorldLabels_.clear();
+        a.renderBaseWorld();
+        SDL_RenderPresent(a.renderer_);
+        a.deferWorldLabels_ = false;
+        const auto &bounds = facility.bounds;
+        const auto box = a.worldLabelBounds(bounds.position.x + 18, bounds.position.y + bounds.size.y * 0.5F,
+            uiBaseFacilityShortName(facility.kind, a.uiTextRenderer_.language()));
+        const auto camera = a.baseWorldCameraOffset();
+        std::vector<Uint32> result;
+        const int left = std::lround(box.x - camera.x), top = std::lround(box.y - camera.y);
+        if (left < 0 || top < 0 || left + box.w > surface->w || top + box.h > surface->h) return result;
+        for (int y = top; y < top + static_cast<int>(box.h); ++y) {
+            const auto *row = reinterpret_cast<const Uint32 *>(
+                static_cast<const Uint8 *>(surface->pixels) + y * surface->pitch);
+            result.insert(result.end(), row + left, row + left + static_cast<int>(box.w));
+        }
+        return result;
+    }
+    static float ordinaryRadius(App &a) {
+        EXPECT_FALSE(a.lightingConsoleEnabled_);
+        EXPECT_FALSE(a.gameSession_.developerRangeActive());
+        if (a.gameFlow_.state() == GameFlowState::Base) a.renderBaseWorld();
+        else a.renderRaidScreen();
+        return a.raidVisibilityV6_.radius();
+    }
+    static unsigned groundItemPixels(App &a, SDL_Surface *surface, Vec2 center) {
+        const auto &base = a.gameFlow_.baseWorld();
+        const Rect visible{{std::round(center.x)-640,std::round(center.y)-360},{1280,720}};
+        const SDL_Rect viewport{-static_cast<int>(visible.position.x),-static_cast<int>(visible.position.y),
+            static_cast<int>(base.worldSize().x),static_cast<int>(base.worldSize().y)};
+        const auto sample = [&] {
+            SDL_SetRenderViewport(a.renderer_,&viewport);
+            a.renderBaseWorldScene(visible,true,false);
+            SDL_RenderPresent(a.renderer_);
+            std::vector<Uint32> pixels;
+            for (int y=320; y<400; ++y) {
+                auto row = reinterpret_cast<const Uint32 *>(static_cast<const Uint8 *>(surface->pixels)+surface->pitch*y);
+                pixels.insert(pixels.end(),row+600,row+680);
+            }
+            return pixels;
+        };
+        auto before=sample();
+        auto &assets = a.gameSession_.profile_.assets;
+        const auto id=assets.create(publishedContentRegistry().item(ItemDefinitionId{"item.battery.universal"}),
+            BaseGroundAssetLocation{RegionalBaseSiteDefinitionId{base.siteDefinitionId()},center});
+        auto after=sample();
+        EXPECT_TRUE(assets.erase(id));
+        SDL_SetRenderViewport(a.renderer_,nullptr);
+        unsigned changed{};
+        for (std::size_t i=0; i<before.size(); ++i) changed += before[i]!=after[i];
+        return changed;
+    }
+    static void detach(App &a) {a.raidVisibilityV6_.reset();a.indoorInformationLayer_.reset();a.indoorShadowMask_.reset();a.enemyMoveHorizontalTexture_.reset();a.uiTextRenderer_.shutdown();a.renderer_=nullptr;}
 };
 namespace {
 using A=TacticalDeviceUiTestAccess;
@@ -125,6 +180,105 @@ TEST_F(WeaponLightUiTest, PoweredBeamShowsFarFrontEnemyAndNeverRearEnemyInWeakBa
     EXPECT_TRUE(pink(1125,190));EXPECT_FALSE(pink(325,190));EXPECT_FALSE(session().world().raidEnemyObservable(session().world().enemies()[0].combatTargetId()));
     ASSERT_TRUE(session().toggleWeaponLight().succeeded);A::paintRaid(*app);save("weapon-light-off-night.bmp");EXPECT_FALSE(pink(1125,190));
 }
+TEST_F(WeaponLightUiTest, OrdinaryContinueDeployAndHospitalDoorUseTheCurrentWorldLight) {
+    auto &base = A::flow(*app).baseWorld();
+    base.setDaylight(true);
+    const float day = A::ordinaryRadius(*app);
+    base.setDaylight(false);
+    const float night = A::ordinaryRadius(*app);
+    EXPECT_GT(day,night);
+    EXPECT_GT(night,0.0F);
+    ASSERT_TRUE(A::flow(*app).deploy(MapDefinitionId{"map.raid.hospital_district"}));
+    auto &world = session().world();
+    ASSERT_TRUE(world.inOutdoorRaidSpace());
+    const float outdoor = A::ordinaryRadius(*app);
+    ASSERT_TRUE(session().toggleWeaponLight().succeeded);
+    EXPECT_GT(world.weaponLightReach(),0.0F);
+    ASSERT_TRUE(session().profile().pendingRaid);
+    const auto &rooms = session().profile().pendingRaid->interiors;
+    ASSERT_FALSE(rooms.empty());
+    const auto entrance = rooms.front().exteriorEntrance;
+    const float half = world.player().size()*0.5F;
+    ASSERT_TRUE(const_cast<Player&>(world.player()).setPosition({
+        entrance.position.x+entrance.size.x*0.5F-half,entrance.position.y+entrance.size.y*0.5F-half}));
+    GameplayInput enter;
+    enter.interactJustPressed = true;
+    session().update(enter,0.016F);
+    ASSERT_FALSE(world.inOutdoorRaidSpace());
+    const float indoor = A::ordinaryRadius(*app);
+    EXPECT_GT(indoor,0.0F);
+    EXPECT_LT(indoor,outdoor);
+    EXPECT_GT(world.weaponLightReach(),0.0F);
+}
+
+TEST(WeaponLightLabelsTest, LandmarkSeesItsOwnFaceButStillObeysWallsRangeAndBlindSpot) {
+    const Rect viewport{{0,0},{640,360}}, building{{170,80},{60,40}};
+    std::vector<BallisticBlocker> blockers{{1,building}};
+    UiRaidVisibilityV6 visibility;
+    const auto check = [&](float brightness, bool expected) {
+        const auto geometry = RaidSpaceBlockerIndex::build(viewport.size, blockers);
+        ASSERT_TRUE(geometry);
+        const auto field = makeUiVisibilityField({100,100},{0,-1},brightness,1,{100,100},0,0);
+        visibility.prepare(field, *geometry, {}, brightness, viewport, 1, "base");
+        EXPECT_FALSE(visibility.visiblePoint({180,100})); // Inside the solid building.
+        EXPECT_EQ(visibility.visibleLandmarkFace(building), expected);
+        EXPECT_FALSE(visibility.visiblePoint({100,112})); // Immediately behind the player.
+        EXPECT_EQ(visibility.visiblePoint({100,280}), brightness > 0);
+    };
+    check(0, true);
+    check(1, true);
+    blockers.push_back({2,{{130,97},{6,6}}}); // Side of the facade is still exposed.
+    check(1, true);
+    blockers.back().bounds = {{130,40},{6,120}};
+    check(1, false);
+}
+
+TEST_F(WeaponLightUiTest, BaseFacilityNamesStayWholeWhenTurningSideways) {
+    auto &base = A::flow(*app).baseWorld();
+    unsigned checked{};
+    for (const auto &facility : base.facilities()) {
+        if (!facility.active || (facility.kind != BaseFacilityKind::Storage &&
+            facility.kind != BaseFacilityKind::Supply)) continue;
+        const auto body = base.playerSize();
+        const Vec2 position{facility.bounds.position.x - 120 - body.x / 2,
+            facility.bounds.position.y + (facility.bounds.size.y - body.y) / 2};
+        for (Vec2 facing : {Vec2{1, 0}, Vec2{0, -1}, Vec2{-1, 0}}) {
+            ASSERT_TRUE(base.restorePlayerBody(position, facing, 0, 0));
+            const auto labelled = A::landmarkPixels(*app, surface, facility, true);
+            const auto bare = A::landmarkPixels(*app, surface, facility, false);
+            ASSERT_FALSE(labelled.empty());
+            ASSERT_EQ(labelled.size(), bare.size());
+            std::size_t changed{};
+            for (std::size_t i = 0; i < bare.size(); ++i) changed += labelled[i] != bare[i];
+            EXPECT_GT(changed, bare.size() * 9 / 10);
+        }
+        ++checked;
+    }
+    EXPECT_EQ(checked, 2U);
+}
+
+TEST_F(WeaponLightUiTest, LooseBaseItemAppearsProgressivelyInTheOrdinaryWorldPass) {
+    const auto &base=A::flow(*app).baseWorld();
+    const auto center=base.observation().observer;
+    const float radius=A::ordinaryRadius(*app);
+    const auto &registry=publishedContentRegistry();
+    const float buffer=64.0F*registry.item(ItemDefinitionId{"item.component.weapon_flashlight_basic"}).weaponLight->maximumDistance/292.0F;
+    for (int i=0;i<32;++i) {
+        const float angle=i*0.19634954F;
+        const Vec2 direction{std::cos(angle),std::sin(angle)};
+        const auto point=[&](float distance){return Vec2{center.x+direction.x*distance,center.y+direction.y*distance};};
+        if (!base.playerEffectsGeometry().hasLineOfSight(center,point(radius+64))) continue;
+        const auto full=A::groundItemPixels(*app,surface,point(radius-buffer-40));
+        if (!full) continue;
+        const auto partial=A::groundItemPixels(*app,surface,point(radius-buffer*0.25F));
+        EXPECT_GT(partial,0U);
+        EXPECT_LT(partial,full);
+        EXPECT_EQ(A::groundItemPixels(*app,surface,point(radius+64)),0U);
+        return;
+    }
+    FAIL()<<"No clear path for the ground item at the base spawn";
+}
+
 TEST(WeaponLightLabelsTest, PlayerControlsAndItemsAreChinese) {
     EXPECT_EQ(localizeUiLabel(UiLanguage::SimplifiedChinese,"Weapon Flashlight",14),"武器手电");
     EXPECT_EQ(localizeUiLabel(UiLanguage::SimplifiedChinese,"Universal Battery",14),"通用电池");

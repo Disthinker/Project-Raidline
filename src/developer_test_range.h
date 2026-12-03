@@ -4,7 +4,8 @@
 #include <array>
 
 enum class DeveloperLightingPreset { Day, Night, DarkRoom };
-inline constexpr Vec2 kDeveloperLightingSpawn{649, 624};
+inline constexpr Vec2 kDeveloperLightingSpawn{549, 624};
+inline constexpr Vec2 kDeveloperVisibilityProbe{1222, 640};
 inline constexpr Rect kDeveloperLightingDoor{{865, 580}, {24, 120}};
 inline constexpr std::uint64_t kDeveloperLightingDoorId{103};
 

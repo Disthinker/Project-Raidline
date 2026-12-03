@@ -89,7 +89,8 @@ struct RaidLightConeVisibilityUiTestAccess
         c.ballisticBlockers = std::move(walls);
         a.gameSession_.world_ = std::make_unique<GameplayWorld>(c);
     }
-    static void opticRange(App &a, bool withWall = false, bool withTransitionMarker = false)
+    static void opticRange(App &a, bool withWall = false, bool withTransitionMarker = false,
+                          bool sideBarrel = false)
     {
         RaidWorldConfig config;
         config.lightConeObservationEnabled = true;
@@ -97,6 +98,7 @@ struct RaidLightConeVisibilityUiTestAccess
         config.playerSpawn = {1184, 704};
         config.extractionPoint = {{2650, 1450}, {100, 100}};
         config.initialEnemies = {EnemySpawn{{1920, 695}, {50, 50}, 100}};
+        if (sideBarrel) config.volatileBarrels.push_back({1, {1200, 812}});
         config.outdoorLayout.layoutVersion = 4;
         config.outdoorColumns = 28;
         config.outdoorRows = 16;
@@ -110,6 +112,8 @@ struct RaidLightConeVisibilityUiTestAccess
                  {{1460, 780}, {80, 70}}, 0, false});
         if (withWall)
             config.ballisticBlockers.push_back({1, {{1450, 570}, {10, 345}}});
+        if (withWall && sideBarrel)
+            config.ballisticBlockers.push_back({2, {{1150, 758}, {100, 8}}});
         a.gameSession_.world_ = std::make_unique<GameplayWorld>(config);
         a.gameSession_.world_->setRaidDaylight(true);
     }
@@ -433,6 +437,21 @@ class RaidLightConeVisibilityUiTest : public testing::Test
         ASSERT_TRUE(A::attach(*app, renderer));
         A::sprites(*app);
     }
+    void useD3D11IfRequested()
+    {
+        if (!std::getenv("RAIDLINE_VERIFY_D3D11_VIEWPORT")) return;
+        ASSERT_TRUE(SDL_InitSubSystem(SDL_INIT_VIDEO));
+        diagnosticWindow = SDL_CreateWindow("Viewport regression", surface->w, surface->h, SDL_WINDOW_HIDDEN);
+        ASSERT_NE(diagnosticWindow, nullptr);
+        A::detach(*app);
+        SDL_DestroyRenderer(renderer);
+        renderer = SDL_CreateRenderer(diagnosticWindow, "direct3d11");
+        ASSERT_NE(renderer, nullptr) << SDL_GetError();
+        ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer, 1280, 720,
+                                                     SDL_LOGICAL_PRESENTATION_LETTERBOX));
+        ASSERT_TRUE(A::attach(*app, renderer));
+        A::sprites(*app);
+    }
     void key(SDL_Scancode key)
     {
         SDL_Event e{};
@@ -482,6 +501,12 @@ class RaidLightConeVisibilityUiTest : public testing::Test
         SDL_SetRenderDrawColor(renderer, 17, 20, 18, 255);
         ASSERT_TRUE(SDL_RenderClear(renderer));
         A::paint(*app);
+        if (diagnosticWindow) {
+            std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> frame{
+                SDL_RenderReadPixels(renderer, nullptr), SDL_DestroySurface};
+            ASSERT_NE(frame, nullptr);
+            ASSERT_TRUE(SDL_BlitSurface(frame.get(), nullptr, surface, nullptr));
+        }
         ASSERT_TRUE(SDL_RenderPresent(renderer));
     }
 };
@@ -881,6 +906,68 @@ Vec2 opticTestEnemySample(const GameplayWorld &world)
     const auto center = enemyCenter(world);
     return {center.x, center.y - 14.0F};
 }
+}
+
+TEST_F(RaidLightConeVisibilityUiTest, SideObjectsFollowVisibilityThroughBothOpticTransitions)
+{
+    ASSERT_NO_FATAL_FAILURE(useD3D11IfRequested());
+    enum class Scene { OutdoorBarrel, BarrelBehindWall, IndoorCrate };
+    for (auto scene : {Scene::OutdoorBarrel, Scene::BarrelBehindWall, Scene::IndoorCrate}) {
+        SCOPED_TRACE(static_cast<int>(scene));
+        for (const auto mode : {WeaponOpticMode::Low, WeaponOpticMode::High}) {
+            const bool indoor = scene == Scene::IndoorCrate;
+            Vec2 center;
+            if (indoor) {
+                A::syntheticRoom(*app, true);
+                const auto &asset = *session().profile().assets.find(box);
+                center = std::get<RaidSceneContainerAssetLocation>(asset.location).position;
+                position({center.x, center.y - 92});
+            } else {
+                A::opticRange(*app, scene == Scene::BarrelBehindWall, false, true);
+                center = session().world().volatileBarrels().front().center;
+            }
+            auto &world = const_cast<GameplayWorld &>(session().world());
+            world.setRaidDaylight(false);
+            const auto eye = opticTestPlayerCenter(world);
+            const auto aim = raidWorldToScreen({eye.x + 26, eye.y}, ordinaryOpticTestCamera(world));
+            const std::array<int, 3> body = indoor ? std::array{86, 76, 52} : std::array{157, 69, 46};
+            const Vec2 sample{center.x + 5, center.y + 6};
+            prepareTestOptic(session(), mode, aim);
+            auto input = opticTestInput(world, aim);
+            const auto checkPixel = [&] {
+                const auto &view = world.weaponOpticView();
+                const auto pixel = view ? view->worldToScreen(sample) :
+                    raidWorldToScreen(sample, ordinaryOpticTestCamera(world));
+                paint();
+                const auto color = logicalPixel(pixel);
+                const bool seesBody = std::abs(int(color[0]) - body[0]) <= 3 &&
+                                      std::abs(int(color[1]) - body[1]) <= 3 &&
+                                      std::abs(int(color[2]) - body[2]) <= 3;
+                EXPECT_EQ(seesBody, scene != Scene::BarrelBehindWall)
+                    << "pixel=" << int(color[0]) << "," << int(color[1]) << "," << int(color[2]);
+            };
+            checkPixel();
+            for (const bool pressed : {true, false}) {
+                A::pointerGate(*app, pressed, false);
+                input.aimDownSights = pressed;
+                bool intermediate = false;
+                for (int frame = 0; frame < 64; ++frame) {
+                    world.update(input, 1.0F / 60.0F);
+                    const auto &view = world.weaponOpticView();
+                    SCOPED_TRACE(::testing::Message() << static_cast<int>(mode) << " pressed=" << pressed << " frame=" << frame);
+                    checkPixel();
+                    intermediate |= view && view->transitionWeight > 0.0F && view->transitionWeight < 1.0F;
+                    if (pressed && view && view->transitionWeight == 1.0F) break;
+                    if (!pressed && !view) break;
+                }
+                EXPECT_TRUE(intermediate);
+                const auto &finalView = world.weaponOpticView();
+                EXPECT_TRUE(pressed ? (finalView && finalView->transitionWeight == 1.0F) : !finalView);
+                EXPECT_EQ(world.activeWeaponOptic(), pressed ? mode : WeaponOpticMode::None);
+                EXPECT_FALSE(world.raidObservation().pointVisible(center));
+            }
+        }
+    }
 }
 
 TEST_F(RaidLightConeVisibilityUiTest, LowOpticWidensViewportAndFollowsAimWithoutMovingPlayer)
@@ -1347,20 +1434,7 @@ TEST_F(RaidLightConeVisibilityUiTest, LargeMapRoundTripKeepsAvatarAndReticleAlig
     resize(1920, 1080);
     // Regular CI uses software; the same assertions also run against a real
     // scaled D3D11 backbuffer for local Windows candidate verification.
-    if (std::getenv("RAIDLINE_VERIFY_D3D11_VIEWPORT"))
-    {
-        ASSERT_TRUE(SDL_InitSubSystem(SDL_INIT_VIDEO));
-        diagnosticWindow = SDL_CreateWindow("Viewport regression", 1920, 1080, SDL_WINDOW_HIDDEN);
-        ASSERT_NE(diagnosticWindow, nullptr);
-        A::detach(*app);
-        SDL_DestroyRenderer(renderer);
-        renderer = SDL_CreateRenderer(diagnosticWindow, "direct3d11");
-        ASSERT_NE(renderer, nullptr) << SDL_GetError();
-        ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer, 1280, 720,
-                                                     SDL_LOGICAL_PRESENTATION_LETTERBOX));
-        ASSERT_TRUE(A::attach(*app, renderer));
-        A::sprites(*app);
-    }
+    ASSERT_NO_FATAL_FAILURE(useD3D11IfRequested());
     ASSERT_TRUE(A::loadGround(*app));
     A::clearRecoveryWorld(*app, {1085, 1225});
     auto &world = const_cast<GameplayWorld &>(session().world());
@@ -1371,6 +1445,10 @@ TEST_F(RaidLightConeVisibilityUiTest, LargeMapRoundTripKeepsAvatarAndReticleAlig
         SDL_TEXTUREACCESS_TARGET, 1280, 720)};
     ASSERT_TRUE(reference.valid());
     auto inspect = [&](bool expectAvatar) {
+        const auto *optic = A::opticView(*app);
+        SCOPED_TRACE(::testing::Message() << "camera=" << A::camera(*app).x
+            << " mode=" << int(world.activeWeaponOptic())
+            << " weight=" << (optic ? optic->transitionWeight : 0.0F));
         ASSERT_TRUE(SDL_SetRenderTarget(renderer, reference.get()));
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         ASSERT_TRUE(SDL_RenderClear(renderer));
@@ -1395,7 +1473,12 @@ TEST_F(RaidLightConeVisibilityUiTest, LargeMapRoundTripKeepsAvatarAndReticleAlig
                 Uint8 r{},g{},b{},a{},nr{},ng{},nb{},na{};
                 ASSERT_TRUE(SDL_ReadSurfacePixel(before.get(), x*3/2, y*3/2, &r,&g,&b,&a));
                 ASSERT_TRUE(SDL_ReadSurfacePixel(native.get(), x, y, &nr,&ng,&nb,&na));
-                differences += std::abs(int(r)-nr)>2 || std::abs(int(g)-ng)>2 || std::abs(int(b)-nb)>2;
+                if (std::abs(int(r)-nr)>2 || std::abs(int(g)-ng)>2 || std::abs(int(b)-nb)>2) {
+                    if (!differences) ADD_FAILURE() << "sample=" << x << "," << y << " output="
+                        << int(r) << "," << int(g) << "," << int(b) << " reference="
+                        << int(nr) << "," << int(ng) << "," << int(nb);
+                    ++differences;
+                }
             }
         EXPECT_EQ(differences,0);
         const auto project = [&](Vec2 p) {
