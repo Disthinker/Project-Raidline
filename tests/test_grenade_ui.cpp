@@ -478,3 +478,51 @@ TEST_F(WeaponLightPixels, DoorAndWallReceiveTheSameBeamAndRetainMaterialContrast
     EXPECT_GT(green(640, 270), grey + 10);
     EXPECT_LT(green(640, 270), 250);
 }
+
+TEST_F(WeaponLightPixels, VisibilityV6RevealsTheNearSideThenSharpensAndObeysDoor)
+{
+    UiRaidVisibilityV6 presentation;
+    const Rect visible{{0,0},{1280,720}};
+    const Rect box{{466,250},{54,40}};
+    const Vec2 anchor{493,270};
+    auto open = RaidSpaceBlockerIndex::build(visible.size,{});
+    const std::array<BallisticBlocker,1> door{{{1,{{400,224},{12,92}}}}};
+    auto closed = RaidSpaceBlockerIndex::build(visible.size,door);
+    ASSERT_TRUE(open && closed);
+    const auto render = [&](const RaidSpaceBlockerIndex &walls,float aim,float lampReach) {
+        SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_NONE);
+        SDL_SetRenderDrawColor(renderer,20,20,20,255);
+        ASSERT_TRUE(SDL_RenderClear(renderer));
+        const auto field = makeUiVisibilityField(player,{1,0},0.25F,1.0F,{288,270},aim,lampReach);
+        presentation.prepare(field,walls,{},0.25F,visible,1,"space.test.visibility");
+        static_cast<void>(presentation.drawItem(renderer,box,[&](const SDL_FRect &body) {
+            SDL_SetRenderDrawColor(renderer,245,245,195,255);
+            SDL_RenderFillRect(renderer,&body);
+            SDL_SetRenderDrawColor(renderer,80,80,65,255);
+            SDL_RenderLine(renderer,body.x,body.y+10,body.x+body.w,body.y+10);
+        }));
+        if (window) {
+            SDL_DestroySurface(surface);
+            surface=SDL_RenderReadPixels(renderer,nullptr);
+            ASSERT_NE(surface,nullptr);
+        } else ASSERT_TRUE(SDL_RenderPresent(renderer));
+    };
+    render(*open,30,292);
+    const auto near = presentation.exposure(anchor);
+    EXPECT_NEAR(near.coverage,0.161F,0.004F);
+    EXPECT_NEAR(near.sharpness,0.244F,0.016F);
+    EXPECT_GT(green(469,270),20);
+    EXPECT_EQ(green(503,270),20);
+    render(*open,218,292);
+    const auto far = presentation.exposure(anchor);
+    EXPECT_GT(far.coverage,0.62F);
+    EXPECT_FLOAT_EQ(far.sharpness,1.0F);
+    EXPECT_GT(green(492,270),120);
+    EXPECT_EQ(green(512,270),20);
+    render(*closed,218,292);
+    EXPECT_EQ(presentation.exposure(anchor).coverage,0.0F);
+    EXPECT_EQ(green(469,270),20);
+    EXPECT_EQ(green(492,270),20);
+    render(*open,218,292);
+    EXPECT_NEAR(presentation.exposure(anchor).coverage,far.coverage,0.001F);
+}

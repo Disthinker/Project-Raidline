@@ -16,14 +16,16 @@ void drawBarrelRim(SDL_Renderer *renderer, Vec2 center, float width, float heigh
 }
 }
 
-void App::renderRaidVolatileBarrels()
+void App::renderRaidVolatileBarrels(bool useVisibilityField)
 {
     const auto &world = gameSession_.world();
     if (!world.inOutdoorRaidSpace()) return;
     const auto &player = world.player();
     const Vec2 observer{player.position().x+player.size()*.5F, player.position().y+player.size()*.5F};
     for (const auto &barrel : world.volatileBarrels()) {
-        if (!world.raidBoundsObservable(volatileBarrelBounds(barrel.center))) continue;
+        const auto bounds = volatileBarrelBounds(barrel.center);
+        if (!(useVisibilityField ? raidVisibilityV6_.visibleLandmarkFace(bounds) :
+                world.raidBoundsObservable(bounds))) continue;
         const auto [x,y] = barrel.center;
         if (barrel.spent) {
             SDL_SetRenderDrawColor(renderer_,53,49,44,255);

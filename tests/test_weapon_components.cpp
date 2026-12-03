@@ -399,12 +399,49 @@ TEST(WeaponComponentsTest, InvalidContentCannotPublishComponentCapabilities)
         ASSERT_NE(it,json["items"].end());
         auto &part = *it;
         ASSERT_TRUE(part.contains("weapon_component"));
-        if (fault == "unknown-platform") part["weapon_component"]["weapon"] = "item.weapon.missing";
-        if (fault == "wrong-slot") part["weapon_component"]["slot"] = "unknown";
+        auto &component = part["weapon_component"];
+        auto &mount = component.contains("mounts") ? component["mounts"].at(0) : component;
+        if (fault == "unknown-platform") mount["weapon"] = "item.weapon.missing";
+        if (fault == "wrong-slot") mount["slot"] = "unknown";
         if (fault == "bad-stat") part["weapon_component"]["accuracy"] = -2147483648;
         if (fault == "stackable") part["max_stack_size"] = 2;
         EXPECT_THROW(static_cast<void>(ContentRegistry::fromJson(json.dump())), std::exception) << fault;
     }
+}
+
+TEST(WeaponComponentsTest, OrdinarySupplyLampFitsFramedM14AndRemovalRetainsItsBattery)
+{
+    const auto &registry = publishedContentRegistry();
+    auto profile = makeNewAlphaProfile("m14-field-light",registry);
+    profile.currency = 1200;
+    const auto buy = [&](const char *name) {
+        ItemDefinitionId definition{name};
+        const auto purchase = executeEconomy(profile,registry,PurchaseCommand{definition,1},{profile.revision,name});
+        EXPECT_TRUE(purchase.succeeded) << purchase.message;
+        return find(profile,definition);
+    };
+    const auto &rifle = registry.item(ItemDefinitionId{"item.weapon.m14"});
+    const auto stash = ProfileContainerId::stash();
+    const auto spot = findFirstProfileFit(profile,registry,stash,rifle,ItemOrientation::Degrees0);
+    ASSERT_TRUE(spot);
+    const auto gun = profile.assets.create(rifle,StoredAssetLocation{stash,*spot});
+    const auto frame = buy("item.component.m14_tactical_frame");
+    const auto lamp = buy("item.component.weapon_flashlight_basic");
+    const auto battery = buy("item.battery.universal");
+    const auto fit = [&](WeaponComponentSlot slot, AssetInstanceId component, const char *operation) {
+        return executeWeaponComponentChange(profile,registry,{gun,slot,component},{profile.revision,operation});
+    };
+    EXPECT_FALSE(fit(WeaponComponentSlot::Tactical,lamp,"bare-M14").succeeded);
+    ASSERT_TRUE(fit(WeaponComponentSlot::Special,frame,"mount-frame").succeeded);
+    ASSERT_TRUE(fit(WeaponComponentSlot::Tactical,lamp,"mount-light").succeeded);
+    ASSERT_TRUE(executeDeviceBatteryChange(profile,registry,{lamp,battery},{},{profile.revision,"insert-battery"}).succeeded);
+    const auto binding = findWeaponLight(profile,registry,gun);
+    ASSERT_NE(binding.batteryAssetId,0U);
+    EXPECT_EQ(binding.deviceAssetId,lamp);
+    ASSERT_TRUE(fit(WeaponComponentSlot::Special,0,"remove-frame").succeeded);
+    EXPECT_EQ(findWeaponLight(profile,registry,gun).deviceAssetId,0U);
+    EXPECT_TRUE(std::holds_alternative<StoredAssetLocation>(profile.assets.find(lamp)->location));
+    EXPECT_TRUE(std::holds_alternative<InstalledDeviceBatteryLocation>(profile.assets.find(binding.batteryAssetId)->location));
 }
 
 TEST(WeaponComponentsTest, RaidRuntimeConsumesEffectiveAccuracy)

@@ -117,6 +117,7 @@ public:
     void setWeaponLight(std::uint64_t device, std::uint64_t battery,
         float angle, float distance, float backgroundRadius) noexcept;
     [[nodiscard]] float weaponLightReach() const noexcept { return lightDistance_; }
+    [[nodiscard]] const RaidSpaceBlockerIndex &playerEffectsGeometry() const;
     [[nodiscard]] std::span<const Rect> weaponLightWalls() const { return playerEffectsGeometry().allBlockerBounds(); }
     [[nodiscard]] float weaponLightBackgroundRadius() const noexcept { return lightBackgroundRadius_; }
     [[nodiscard]] const std::array<RaidVisibilityProjection, 2> &weaponLightBackgroundObservations() const;
@@ -272,7 +273,6 @@ private:
     [[nodiscard]] const EnemyLifecycle &activeActors() const noexcept;
     void emitNoise(Vec2 source, float radius);
     void advanceThrowables(float seconds);
-    [[nodiscard]] const RaidSpaceBlockerIndex &playerEffectsGeometry() const;
     mutable std::optional<RaidSpaceBlockerIndex> playerEffectsIndex_;
     mutable std::uint64_t playerEffectsGeometryKey_{};
     mutable RaidVisibilityBoundsQuery observationBounds_;

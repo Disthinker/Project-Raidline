@@ -5,6 +5,15 @@
 #include <span>
 #include <vector>
 
+struct UiFlashlightAim
+{
+    Vec2 origin, direction;
+    float groundDistance{};
+};
+
+[[nodiscard]] UiFlashlightAim uiFlashlightAim(Vec2 center, Vec2 aim, Vec2 facing,
+    float reach, std::span<const Rect> walls) noexcept;
+
 // Pure presentation. The same world-space mesh is projected by the normal
 // camera, observation compositor and optic. Geometry never grants observation.
 class UiWeaponFlashlight

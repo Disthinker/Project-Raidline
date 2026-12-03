@@ -57,11 +57,16 @@ Vec2 polar(Vec2 o,float degrees,float r) { const float a=degrees*3.14159265359F/
 
 TEST(WeaponLightTest, SupplyHasExplicitPricesAndNoStarterGrant) {
     auto p=makeNewPublishedProfile("supply",c()); EXPECT_EQ(find(p,lamp),0); EXPECT_EQ(find(p,cell),0);
-    p.currency=1000;
+    EXPECT_EQ(c().item(lamp).marketBuyPrice,150U);
+    p.currency=149;
     const auto before=profileStateFingerprint(p);
-    EXPECT_EQ(c().item(lamp).marketBuyPrice,0U);
-    EXPECT_FALSE(executeEconomy(p,c(),PurchaseCommand{lamp,1},{p.revision,"retired-light"}).succeeded);
+    EXPECT_FALSE(executeEconomy(p,c(),PurchaseCommand{lamp,1},{p.revision,"cannot-afford-light"}).succeeded);
     EXPECT_EQ(profileStateFingerprint(p),before);
+    p.currency=150;
+    ASSERT_TRUE(executeEconomy(p,c(),PurchaseCommand{lamp,1},{p.revision,"buy-published-light"}).succeeded);
+    EXPECT_EQ(p.currency,0U);
+    EXPECT_NE(find(p,lamp),0U);
+    EXPECT_EQ(find(p,cell),0U);
 
     auto catalog=nlohmann::json::parse(publishedContentJson());
     catalog["content_version"]=std::string{kHospitalHybridOutdoorContentVersion};

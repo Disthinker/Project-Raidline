@@ -18,11 +18,11 @@ struct UiWeaponOpticView
 [[nodiscard]] UiWeaponOpticView makeUiWeaponOpticView(
     const WeaponOpticViewProjection &, Vec2 aim) noexcept;
 
-// The scene texture and observation vertices share the same world projection.
+// Clips gameplay-controlled information using the same projection as the scene.
 [[nodiscard]] bool drawUiWeaponOpticObservation(
     SDL_Renderer *, SDL_Texture *, const UiWeaponOpticView &,
     const RaidVisibilityProjection &, float shade = 1.0F);
 
-// The input texture has already been masked by authoritative observation.
+// Applies the lens and its rim to the finished scene.
 [[nodiscard]] bool drawUiWeaponOpticLens(
     SDL_Renderer *, SDL_Texture *, const UiWeaponOpticView &);

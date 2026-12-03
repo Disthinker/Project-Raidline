@@ -41,6 +41,7 @@
 #include "authored_weapon_pose.h"
 #include "ui_text_renderer.h"
 #include "ui_weapon_flashlight.h"
+#include "ui_raid_visibility_v6.h"
 #include "ui_item_context_presentation.h"
 #include "ui_quick_wheel_presentation.h"
 #include "ui_quick_wheel_backdrop.h"
@@ -223,6 +224,7 @@ private:
     Texture indoorInformationLayer_;
     Texture indoorShadowMask_;
     UiWeaponFlashlight weaponFlashlight_;
+    UiRaidVisibilityV6 raidVisibilityV6_;
     Texture raidSmokeTerrain_;
 
     InputSystem input_;
@@ -585,9 +587,9 @@ private:
     void renderRaidAreaThrows();
     void renderRaidAlarmDevices();
     void renderRaidFireZones();
-    void renderRaidVolatileBarrels();
+    void renderRaidVolatileBarrels(bool useVisibilityField = false);
     void renderAreaThrowableIcon(const ItemDefinition &, SDL_FRect, Uint8 alpha);
-    void renderEmptyPlayerCorpses();
+    void renderEmptyPlayerCorpses(bool useVisibilityField = false);
     void renderProfileDecoyDetails(const AssetRecord &, const ItemDefinition &);
     bool medicalWheelOpen_{};
     bool magazineWheelOpen_{};
@@ -870,6 +872,8 @@ private:
     void renderBase();
     void renderBaseWorld();
     void renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar = true);
+    void renderBaseWorldActivity(Rect visible, bool drawAvatar);
+    void renderBaseLandmarks(Rect visible, bool useVisibility);
     void renderBaseWorldInteractionHud();
     void renderBasePlacementPreview();
     void renderBaseConstructionPanel();
@@ -937,6 +941,7 @@ private:
     void renderBaseSiegeQueuedNotice();
     void renderBaseSiegeWarning();
     void renderBaseDefenseWorld();
+    void renderBaseFortifications(bool walkingView);
     void renderBaseDefenseHud();
     [[nodiscard]] bool handleBaseDefenseControls();
     void syncBaseSiegeWarningUi();
@@ -994,7 +999,7 @@ private:
         std::size_t animationFrame);
     void renderPlayerPreview(const SDL_FRect &bounds);
     void renderRaidScreen();
-    void renderRaidUrbanWildlife(const Rect &visible);
+    void renderRaidUrbanWildlife(const Rect &visible, bool useVisibilityField = false);
     void renderRaidWorldForPresentation();
     void renderUnscopedRaidWorld();
     [[nodiscard]] bool ensureIndoorObservationTargets();
@@ -1038,20 +1043,23 @@ private:
     void renderScreenPrimaryButton(
         const char *label);
     void renderBackground(bool drawOutdoorDetails = true, bool terrainOnly = false,
-                          std::optional<Rect> worldView = std::nullopt);
-    void renderRaidTerrainLighting(Rect visible);
+                          std::optional<Rect> worldView = std::nullopt, bool useVisibilityField = false);
+    void renderRaidTerrainLighting(Rect visible, bool fieldPrepared = false);
     SDL_FRect worldLabelBounds(float x, float y, std::string_view label);
     void renderWorldLabel(float x, float y, std::string_view label);
     void renderExtractionPoint();
     void renderNightRendezvousWorld();
     void renderRaidCredentialDocuments();
-    void renderRaidSpacePortal();
+    void renderRaidSpacePortal(bool useVisibilityField = false);
     void renderStorageCabinet();
     void renderBallisticBlockers(bool terrainOnly = false,
-                                 std::optional<Rect> worldView = std::nullopt);
+                                 std::optional<Rect> worldView = std::nullopt, bool useVisibilityField = false);
     void renderGroundItems();
-    void renderAlphaRaidLoot();
-    void renderFieldClueCache(const RaidLootSnapshot &);
+    [[nodiscard]] bool useRaidVisibilityV6() const noexcept;
+    [[nodiscard]] float raidTerrainBrightness() const;
+    void prepareRaidVisibilityV6(Rect visible);
+    void renderAlphaRaidLoot(bool visibilityPass = false);
+    void renderFieldClueCache(const RaidLootSnapshot &, bool visibilityPass = false);
     void renderFieldClueCacheMap(SDL_FRect chart, Vec2 worldSize);
     void renderEnemyAttackTelegraphs();
     void renderEnemies();
@@ -1066,7 +1074,7 @@ private:
     [[nodiscard]] const WeaponOpticViewProjection *visibleWeaponOpticView() const noexcept;
     [[nodiscard]] bool renderWeaponOpticWorld(const WeaponOpticViewProjection &,
         bool inBase, Vec2 aim);
-    void renderRaidOpticScene(Rect visible, bool terrainOnly, bool drawAvatar);
+    void renderRaidOpticActivity();
     void clearUnavailableOpticView();
     void renderCombatFeedback();
     void renderParticles();

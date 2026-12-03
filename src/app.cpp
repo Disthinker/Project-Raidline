@@ -1836,7 +1836,7 @@ bool App::initialize(std::string_view testProfile)
     }
 
 #if defined(RAIDLINE_LIGHTING_DEBUG_CONSOLE)
-    lightingConsoleEnabled_ = testProfile == "lighting-console-v5";
+    lightingConsoleEnabled_ = testProfile == "lighting-console-v6";
 #endif
     std::filesystem::path persistenceDirectory;
     if (testProfile.empty())
@@ -8164,7 +8164,7 @@ void App::renderStashOverlay()
 }
 
 void App::renderBackground(bool drawOutdoorDetails, bool terrainOnly,
-                           std::optional<Rect> worldView)
+                           std::optional<Rect> worldView, bool useVisibilityField)
 {
     if (const auto preset = gameSession_.developerLightingPreset())
     {
@@ -8199,13 +8199,13 @@ void App::renderBackground(bool drawOutdoorDetails, bool terrainOnly,
             const SDL_FRect rect{p.x - 10, p.y - 10, 240, 160};
             SDL_SetRenderDrawColor(renderer_, 193, 151, 79, 255);
             SDL_RenderRect(renderer_, &rect);
-            if (!terrainOnly)
+            if (!terrainOnly && (!useVisibilityField || raidVisibilityV6_.visiblePoint(p)))
                 uiTextRenderer_.render(renderer_, p.x, p.y - 35, fmt::format("TARGET PAD {}", i + 1).c_str());
         }
         const SDL_FRect console{kDeveloperRangeConsole.x - 40, kDeveloperRangeConsole.y - 35, 200, 110};
         SDL_SetRenderDrawColor(renderer_, 80, 181, 158, 255);
         SDL_RenderRect(renderer_, &console);
-        if (!terrainOnly)
+        if (!terrainOnly && (!useVisibilityField || raidVisibilityV6_.visiblePoint(kDeveloperRangeConsole)))
             uiTextRenderer_.render(renderer_, console.x, console.y - 30, "RANGE CONSOLE | F8");
         return;
     }
@@ -8240,6 +8240,8 @@ void App::renderBackground(bool drawOutdoorDetails, bool terrainOnly,
                      gameSession_.world().activeRaidSpaceId(), worldSize))
             {
                 if (!raidSignVisible(sign.bounds, view)) continue;
+                if (useVisibilityField && !raidVisibilityV6_.visibleLandmarkFace(
+                        {sign.bounds.position, sign.bounds.size})) continue;
                 const SDL_FRect plate{sign.bounds.position.x, sign.bounds.position.y,
                     sign.bounds.size.x, sign.bounds.size.y};
                 SDL_SetRenderDrawColor(renderer_, 24, 44, 39, 220);
@@ -9274,7 +9276,7 @@ void App::renderShotFeedbackPresentations()
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
 }
 
-void App::renderBallisticBlockers(bool terrainOnly, std::optional<Rect> worldView)
+void App::renderBallisticBlockers(bool terrainOnly, std::optional<Rect> worldView, bool useVisibilityField)
 {
     if (gameSession_.developerLightingPreset())
     {
@@ -9317,6 +9319,8 @@ void App::renderBallisticBlockers(bool terrainOnly, std::optional<Rect> worldVie
             {
                 if (!visible(resourcePoint.bounds))
                     continue;
+                if (useVisibilityField && !raidVisibilityV6_.visibleLandmarkFace(
+                        {resourcePoint.bounds.position, resourcePoint.bounds.size})) continue;
                 const SDL_FRect bounds{
                     resourcePoint.bounds.position.x,
                     resourcePoint.bounds.position.y,
@@ -9426,12 +9430,14 @@ void App::renderBallisticBlockers(bool terrainOnly, std::optional<Rect> worldVie
                         SDL_SetRenderDrawColor(renderer_, 148, 144, 107, 245); name = "SERVICE SHED"; break;
                     }
                     SDL_RenderFillRect(renderer_, &edge);
-                    if (!terrainOnly && name)
+                    if (!terrainOnly && name && (!useVisibilityField ||
+                        raidVisibilityV6_.visibleLandmarkFace({prop.bounds.position, prop.bounds.size})))
                         uiTextRenderer_.render(renderer_, bounds.x + 15.0F, bounds.y + 15.0F, name);
                 }
                 continue;
             }
-            if (!terrainOnly)
+            if (!terrainOnly && (!useVisibilityField ||
+                raidVisibilityV6_.visibleLandmarkFace({prop.bounds.position, prop.bounds.size})))
             {
                 SDL_SetRenderDrawColor(renderer_, 226, 218, 176, 245);
                 const auto structureSign = raidLandmarkStructureSign(prop,
@@ -9446,6 +9452,8 @@ void App::renderBallisticBlockers(bool terrainOnly, std::optional<Rect> worldVie
         {
             const auto blockade = gameSession_.world().roadBlockade();
             if (blockade && blockade->visible && visible(blockade->bounds) &&
+                (!useVisibilityField || raidVisibilityV6_.visibleLandmarkFace(
+                    {blockade->bounds.position, blockade->bounds.size})) &&
                 (blockade->phase == RaidRoadBlockadePhase::Warning ||
                  blockade->phase == RaidRoadBlockadePhase::Closed))
             {
@@ -9477,6 +9485,7 @@ void App::renderBallisticBlockers(bool terrainOnly, std::optional<Rect> worldVie
             SDL_SetRenderDrawColor(renderer_, 226, 218, 176, 245);
             for (const RaidOutdoorLabelProjection &label : projection.labels)
             {
+                if (useVisibilityField && !raidVisibilityV6_.visiblePoint(label.position)) continue;
                 if (label.position.x < visibleWorldBounds.position.x ||
                     label.position.y < visibleWorldBounds.position.y ||
                     label.position.x > visibleWorldBounds.position.x +
@@ -9522,7 +9531,7 @@ void App::renderBallisticBlockers(bool terrainOnly, std::optional<Rect> worldVie
         const float edgeX = west ? door->position.x - 4.0F
                                  : door->position.x + door->size.x;
         const Rect face{{edgeX, door->position.y}, {4.0F, door->size.y}};
-        if (world.raidBoundsObservable(face))
+        if (useVisibilityField ? raidVisibilityV6_.visibleLandmarkFace(face) : world.raidBoundsObservable(face))
         {
             const SDL_FRect strip{face.position.x, face.position.y, face.size.x, face.size.y};
             SDL_SetRenderDrawColor(renderer_, 191, 155, 90, 235);
@@ -10256,7 +10265,7 @@ void App::renderPlayer()
     }
 }
 
-void App::renderRaidUrbanWildlife(const Rect &visible)
+void App::renderRaidUrbanWildlife(const Rect &visible, bool useVisibilityField)
 {
     const auto &world = gameSession_.world();
     const auto birds = world.urbanWildlife();
@@ -10271,7 +10280,8 @@ void App::renderRaidUrbanWildlife(const Rect &visible)
     if (!urbanWildlifeArt_.valid())
         return;
     for (const RaidUrbanBirdProjection &bird : birds)
-        static_cast<void>(urbanWildlifeArt_.draw(renderer_, bird, &visible));
+        if (!useVisibilityField || raidVisibilityV6_.visiblePoint(bird.position))
+            static_cast<void>(urbanWildlifeArt_.draw(renderer_, bird, &visible));
 }
 
 void App::renderEnemies()
@@ -10726,6 +10736,18 @@ void App::renderScreenPrimaryButton(
 void App::renderMainMenu() { renderFoundationMenu(false); }
 void App::renderPauseMenu() { if(pauseMenu_.isOpen()) renderFoundationMenu(true); }
 
+namespace {
+UiVisibilityField playerVisibilityField(Vec2 center, Vec2 aim, Vec2 facing, float brightness,
+                                        float reach, std::span<const Rect> walls)
+{
+    const auto emitter = uiFlashlightAim(center, aim, facing, reach, walls);
+    static const float worldScale = publishedContentRegistry().item(
+        ItemDefinitionId{"item.component.weapon_flashlight_basic"}).weaponLight->maximumDistance / 292.0F;
+    return makeUiVisibilityField(center, emitter.direction, brightness, worldScale,
+                                 emitter.origin, emitter.groundDistance, reach);
+}
+}
+
 void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
 {
     const BaseWorld &world = gameFlow_.baseWorld();
@@ -10789,12 +10811,6 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
     SDL_SetRenderDrawColor(renderer_, 126, 196, 166, 240);
     SDL_RenderRect(renderer_, &parcel);
 
-    if (!terrainOnly && world.surveying())
-    {
-        SDL_SetRenderDrawColor(renderer_, 220, 230, 200, 255);
-        renderWorldLabel(kFoundingCamp.position.x,
-            kFoundingCamp.position.y - 26, "TEMPORARY SUPPLY POINT - SHARED STASH");
-    }
     if (world.hasFoundingPlots())
         for (const auto &plot : homePlotDefinitions())
         {
@@ -10803,12 +10819,6 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
             SDL_RenderRect(renderer_, &bounds);
             const SDL_FRect core{plot.corePosition.x-20,plot.corePosition.y-20,40,40};
             SDL_RenderFillRect(renderer_, &core);
-            if (!terrainOnly)
-            {
-                renderWorldLabel(plot.bounds.position.x+24,plot.bounds.position.y+24,plot.name.data());
-                if (world.surveying())
-                    renderWorldLabel(plot.corePosition.x-120,plot.corePosition.y+34,"E INSPECT BASE SITE");
-            }
         }
 
     for (const RaidOutdoorPropSnapshot &prop : projection.props)
@@ -10840,13 +10850,7 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
             SDL_SetRenderDrawColor(renderer_, 151, 134, 92, 230);
             SDL_RenderRect(renderer_, &bounds);
         }
-        if (!terrainOnly)
-            renderWorldLabel(bounds.x + 3.0F, bounds.y + 3.0F, raidOutdoorPropLabel(prop.kind));
     }
-    if (!terrainOnly)
-        for (const HomeRegionDistrictSnapshot &district : projection.districts)
-            renderWorldLabel(district.labelPosition.x, district.labelPosition.y,
-                             homeRegionDistrictName(district.kind));
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
 
     for (const BaseFacility &facility : world.facilities())
@@ -10935,51 +10939,30 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
                 bounds.w + 20.0F, bounds.h + 20.0F};
             SDL_RenderRect(renderer_, &noticeHalo);
         }
-        renderWorldLabel(bounds.x + 18.0F, bounds.y + bounds.h / 2.0F,
-            uiBaseFacilityShortName(facility.kind, uiTextRenderer_.language()));
-        const BaseFacilityWorldServiceProjection service =
-            projectBaseFacilityWorldService(
-                gameSession_.profile(),
-                publishedContentRegistry(),
-                facility.kind);
-        const std::optional<BaseFacilityWorkSocketProjection> workSocket =
-            baseFacilityWorkSocket(facility);
-        const std::optional<BaseFacilityWorkerWorldProjection> worker =
-            projectBaseFacilityWorkerWorldStatus(
-                gameSession_.profile(), publishedContentRegistry(),
-                facility.kind);
-        const std::optional<BaseResidentWorldProjection> residents =
-            projectBaseResidentWorldStatus(
-                gameSession_.profile(), facility.kind);
-        const std::optional<BaseResourceFlowWorldProjection> resourceFlow =
-            projectBaseResourceFlowWorldStatus(
-                gameSession_.profile(), publishedContentRegistry(),
-                facility.kind);
-        // These are visual markers only. Access, work-socket geometry and all
-        // service/worker/resident/resource facts still come from the original queries.
-        renderUiBaseEntranceGlyph(renderer_,
-            {access.entrancePoint.x - 12.0F, access.entrancePoint.y - 14.0F, 24, 28},
-            service);
-        if (workSocket)
-            renderUiBaseWorkSocketGlyph(renderer_, *workSocket, service,
-                worker, residents, resourceFlow);
 
     }
 
     const auto &observation = world.observation();
-    drawUiTerrainAmbient(renderer_, visible, uiTerrainAmbient(observation.environment));
+    const float brightness = uiTerrainAmbient(observation.environment);
+    drawUiTerrainAmbient(renderer_, visible, brightness);
     if (world.weaponLightReach() > 0)
         weaponFlashlight_.draw(renderer_, observation.observer, world.weaponAimWorldPosition(),
             world.playerFacingDirection(), world.weaponLightReach(), world.weaponLightWalls());
     drawUiThrownIllumination(renderer_, world.thrownIlluminationBackgroundObservations(), visible);
-    if (terrainOnly)
-        return;
-
+    const bool walkingView = !baseConstructionPanelOpen_ && !basePlacementState_ && !baseFixedFacilityPlacementState_;
+    if (walkingView) {
+        const auto &geometry = world.playerEffectsGeometry();
+        const auto field = playerVisibilityField(observation.observer, world.weaponAimWorldPosition(),
+            world.playerFacingDirection(), brightness, world.weaponLightReach(), geometry.allBlockerBounds());
+        raidVisibilityV6_.prepare(field, geometry, observation.smoke, brightness, visible,
+                                  observation.geometryRevision, observation.spaceId.value());
+        raidVisibilityV6_.drawVeil(renderer_);
+    }
+    else if (!terrainOnly)
+        renderBaseLandmarks(visible, false);
     for (const BaseGroundAssetProjection &ground :
          gameFlow_.baseGroundAssets())
     {
-        if(!baseConstructionPanelOpen_ && !basePlacementState_ && !baseFixedFacilityPlacementState_ &&
-           !world.boundsObservable({{ground.position.x-24,ground.position.y-24},{48,48}}))continue;
         if (ground.position.x < visible.position.x - 96.0F ||
             ground.position.y < visible.position.y - 96.0F ||
             ground.position.x > visible.position.x + visible.size.x + 96.0F ||
@@ -11006,6 +10989,19 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
             ground.position.y - drawSize.y * 0.5F,
             drawSize.x,
             drawSize.y};
+        if (walkingView && !definition.basePlacement) {
+            const Rect footprint{{bounds.x - 5, bounds.y - 5}, {bounds.w + 10, bounds.h + 10}};
+            static_cast<void>(raidVisibilityV6_.drawItem(renderer_, footprint, [&](const SDL_FRect &area) {
+                SDL_SetRenderDrawColor(renderer_, 86, 166, 190, 80);
+                SDL_RenderFillRect(renderer_, &area);
+                const float sx = area.w / footprint.size.x, sy = area.h / footprint.size.y;
+                const SDL_FRect item{area.x + 5*sx, area.y + 5*sy, bounds.w*sx, bounds.h*sy};
+                renderProfileAsset(*asset, item, cellSize, 255, false, false);
+            }));
+            continue;
+        }
+        if (walkingView && !raidVisibilityV6_.visibleLandmarkFace(
+                {{bounds.x, bounds.y}, {bounds.w, bounds.h}})) continue;
         SDL_SetRenderDrawColor(renderer_, 86, 166, 190, 80);
         const SDL_FRect halo{
             bounds.x - 5.0F, bounds.y - 5.0F,
@@ -11024,11 +11020,20 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
         renderProfileAsset(*asset, bounds, cellSize, 255, false, false);
     }
 
+    renderBaseFortifications(walkingView);
+    if (walkingView) renderEmptyPlayerCorpses(true);
+    if (!terrainOnly) renderBaseWorldActivity(visible, drawAvatar);
+}
+
+void App::renderBaseWorldActivity(Rect visible, bool drawAvatar)
+{
+    const auto &world = gameFlow_.baseWorld();
     renderBasePlacementPreview();
     renderBaseDefenseWorld();
     renderBaseFortificationPreview();
 
-    renderEmptyPlayerCorpses();
+    if (baseConstructionPanelOpen_ || basePlacementState_ || baseFixedFacilityPlacementState_)
+        renderEmptyPlayerCorpses();
 
     for (const Enemy &enemy : world.baseDefenseActive() ? world.baseDefenseEnemies() : world.perimeterEnemies())
     {
@@ -11082,6 +11087,55 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
 
 }
 
+void App::renderBaseLandmarks(Rect visible, bool useVisibility)
+{
+    const auto &world = gameFlow_.baseWorld();
+    const auto &projection = world.outdoorPresentation({visible.position, visible.size});
+    const auto pointVisible = [&](Vec2 p) {
+        return !useVisibility || raidVisibilityV6_.visiblePoint(p);
+    };
+    if (world.surveying() && pointVisible(kFoundingCamp.position))
+        renderWorldLabel(kFoundingCamp.position.x, kFoundingCamp.position.y - 26,
+            "TEMPORARY SUPPLY POINT - SHARED STASH");
+    if (world.hasFoundingPlots())
+        for (const auto &plot : homePlotDefinitions()) {
+            const Vec2 label{plot.bounds.position.x + 24, plot.bounds.position.y + 24};
+            if (pointVisible(label)) renderWorldLabel(label.x, label.y, plot.name.data());
+            if (world.surveying() && pointVisible(plot.corePosition))
+                renderWorldLabel(plot.corePosition.x - 120, plot.corePosition.y + 34, "E INSPECT BASE SITE");
+        }
+    for (const auto &prop : projection.props) {
+        if (!useVisibility || raidVisibilityV6_.visibleLandmarkFace({prop.bounds.position, prop.bounds.size}))
+            renderWorldLabel(prop.bounds.position.x + 3, prop.bounds.position.y + 3, raidOutdoorPropLabel(prop.kind));
+    }
+    for (const auto &district : projection.districts) {
+        if (pointVisible(district.labelPosition))
+            renderWorldLabel(district.labelPosition.x, district.labelPosition.y, homeRegionDistrictName(district.kind));
+    }
+    const auto &profile = gameSession_.profile();
+    const auto &registry = publishedContentRegistry();
+    for (const auto &facility : world.facilities()) {
+        if (!facility.active) continue;
+        const auto entrance = baseFacilityAccessGeometry(facility).entrancePoint;
+        const bool showEntrance = pointVisible(entrance);
+        const auto &bounds = facility.bounds;
+        if (showEntrance || raidVisibilityV6_.visibleLandmarkFace(bounds))
+            renderWorldLabel(bounds.position.x + 18, bounds.position.y + bounds.size.y * 0.5F,
+                uiBaseFacilityShortName(facility.kind, uiTextRenderer_.language()));
+        const auto socket = baseFacilityWorkSocket(facility);
+        const bool showSocket = socket && pointVisible(socket->interactionPoint);
+        if (!showEntrance && !showSocket) continue;
+        const auto service = projectBaseFacilityWorldService(profile, registry, facility.kind);
+        if (showEntrance)
+            renderUiBaseEntranceGlyph(renderer_, {entrance.x - 12, entrance.y - 14, 24, 28}, service);
+        if (showSocket)
+            renderUiBaseWorkSocketGlyph(renderer_, *socket, service,
+                projectBaseFacilityWorkerWorldStatus(profile, registry, facility.kind),
+                projectBaseResidentWorldStatus(profile, facility.kind),
+                projectBaseResourceFlowWorldStatus(profile, registry, facility.kind));
+    }
+}
+
 void App::renderBaseWorld()
 {
     const BaseWorld &world = gameFlow_.baseWorld();
@@ -11115,11 +11169,6 @@ void App::renderBaseWorld()
     {
         // Terrain stays readable outside the exact information clip.
         renderBaseWorldScene(sceneBounds, true, false);
-        const SDL_FRect background{sceneBounds.position.x, sceneBounds.position.y,
-            sceneBounds.size.x, sceneBounds.size.y};
-        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(renderer_, 0, 0, 0, kUiObservationShadeAlpha);
-        SDL_RenderFillRect(renderer_, &background);
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
         observationLayer = SDL_SetRenderTarget(renderer_, indoorInformationLayer_.get());
         if (observationLayer)
@@ -11166,8 +11215,11 @@ void App::renderBaseWorld()
             SDL_RenderGeometry(renderer_, indoorInformationLayer_.get(), litVertices.data(),
                 static_cast<int>(litVertices.size()), nullptr, 0);
         SDL_SetRenderViewport(renderer_,&worldViewport);
+        renderBaseLandmarks(sceneBounds, true);
         renderPlayerAvatar(world.playerPosition(), world.playerSize(), world.playerMotionFrame());
     }
+    else if (!baseConstructionPanelOpen_ && !basePlacementState_ && !baseFixedFacilityPlacementState_)
+        renderBaseLandmarks(sceneBounds, true);
 
     static_cast<void>(SDL_SetRenderViewport(renderer_, nullptr));
     static_cast<void>(SDL_SetRenderScale(renderer_, 1.0F, 1.0F));
@@ -13584,248 +13636,229 @@ void App::renderBaseStorage()
     renderProfileInventory(true, false);
 }
 
-void App::renderAlphaRaidLoot()
+void App::renderAlphaRaidLoot(bool visibilityPass)
 {
-    renderEmptyPlayerCorpses();
-    const ProfileState &profile = gameSession_.profile();
-    if (!profile.pendingRaid.has_value())
-    {
-        return;
+    const auto &world = gameSession_.world();
+    const auto &profile = gameSession_.profile();
+    const auto &content = publishedContentRegistry();
+    if (!visibilityPass) {
+        if (profile.pendingRaid) renderRaidCredentialDocuments();
+        if (useRaidVisibilityV6()) return;
     }
-    renderRaidVolatileBarrels();
-    renderRaidCredentialDocuments();
-    const auto *clueCache = gameSession_.fieldClueCacheLoot();
-    if (clueCache) renderFieldClueCache(*clueCache);
-    const std::optional<RaidSelfRecoveryProjection> recovery =
-        gameSession_.raidSelfRecoveryProjection();
-    if (recovery.has_value() && !recovery->opened &&
-        gameSession_.world().inOutdoorRaidSpace() &&
-        gameSession_.world().raidBoundsObservable({{recovery->cachePosition.x-30,recovery->cachePosition.y-22},{60,44}}))
-    {
-        const SDL_FRect glow{
-            recovery->cachePosition.x - 38.0F,
-            recovery->cachePosition.y - 30.0F,
-            76.0F,
-            60.0F};
-        const SDL_FRect cache{
-            recovery->cachePosition.x - 30.0F,
-            recovery->cachePosition.y - 22.0F,
-            60.0F,
-            44.0F};
-        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(
-            renderer_, 196, 132, 72,
-            recovery->interactionInRange ? 76 : 38);
-        SDL_RenderFillRect(renderer_, &glow);
-        SDL_SetRenderDrawColor(renderer_, 72, 58, 44, 245);
-        SDL_RenderFillRect(renderer_, &cache);
-        SDL_SetRenderDrawColor(
-            renderer_, 232,
-            recovery->interactionInRange ? 206 : 166,
-            116, 255);
-        SDL_RenderRect(renderer_, &cache);
-        SDL_RenderLine(
-            renderer_, cache.x + 8.0F, cache.y + 12.0F,
-            cache.x + cache.w - 8.0F, cache.y + 12.0F);
-        renderWorldLabel(cache.x - 18.0F, cache.y - 22.0F,
-            recovery->interactionInRange
-                ? "LOST CACHE | HOLD F"
-                : "LOST CACHE");
-        if (recovery->interactionProgress > 0.0F)
-        {
-            const SDL_FRect progressBack{
-                cache.x, cache.y + cache.h + 5.0F, cache.w, 6.0F};
-            const SDL_FRect progress{
-                progressBack.x, progressBack.y,
-                progressBack.w * recovery->interactionProgress,
-                progressBack.h};
-            SDL_SetRenderDrawColor(renderer_, 40, 34, 28, 220);
-            SDL_RenderFillRect(renderer_, &progressBack);
-            SDL_SetRenderDrawColor(renderer_, 236, 190, 92, 255);
-            SDL_RenderFillRect(renderer_, &progress);
-        }
-        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
-    }
-    for (const auto &[id, asset] : profile.assets.records())
-    {
-        const auto *scene = std::get_if<RaidSceneContainerAssetLocation>(&asset.location);
-        if (!scene || scene->spaceId != gameSession_.world().activeRaidSpaceId()) continue;
-        if (const auto *pursuit = lostWeaponPursuit(profile); pursuit && pursuit->corpseAssetId == id)
-        {
-            if (!pursuit->deathPosition || !gameSession_.world().lostWeaponCorpseObservable())
-                continue;
-            const auto p = *pursuit->deathPosition;
-            const SDL_FRect body{p.x - 26, p.y - 10, 52, 20};
-            SDL_SetRenderDrawColor(renderer_, 86, 63, 58, 255);
-            SDL_RenderFillRect(renderer_, &body);
-            SDL_SetRenderDrawColor(renderer_, 244, 230, 180, 255);
-            SDL_RenderRect(renderer_, &body);
-            SDL_RenderLine(renderer_, p.x - 14, p.y, p.x + 14, p.y);
-            renderWorldLabel(body.x, body.y - 20.0F,
-                pursuit->claimed ? "EMPTY CORPSE" :
-                gameSession_.canOpenRaidSceneContainer(id) && !inventoryOverlayState_.isOpen()
-                    ? "F: SEARCH CORPSE" : "LOST WEAPON CORPSE");
-            continue;
-        }
-        if (!gameSession_.world().raidBoundsObservable({{scene->position.x-24,scene->position.y-18},{48,36}})) continue;
-        const SDL_FRect box{scene->position.x - 24, scene->position.y - 18, 48, 36};
-        SDL_SetRenderDrawColor(renderer_, 86, 76, 52, 255);
-        SDL_RenderFillRect(renderer_, &box);
-        SDL_SetRenderDrawColor(renderer_, 224, 195, 123, 255);
-        SDL_RenderRect(renderer_, &box);
-        SDL_RenderLine(renderer_, box.x, box.y + 12, box.x + box.w, box.y + 12);
-        SDL_SetRenderDrawColor(renderer_, 244, 230, 180, 255);
-        const bool canOpen = !inventoryOverlayState_.isOpen() && gameSession_.canOpenRaidSceneContainer(id);
-        const char *label = canOpen ? "F: OPEN STORAGE" : "SCENE STORAGE";
-        if (gameSession_.isRaidFreightCrate(id))
-        {
-            const bool locked = !profile.pendingRaid->sealedFreightCrate->unlocked;
-            label = canOpen ? "F: OPEN SEALED CRATE" : "SEALED FREIGHT CRATE";
-            if (locked)
-            {
-                const SDL_FRect latch{box.x + 20, box.y + 10, 8, 10};
-                SDL_RenderFillRect(renderer_, &latch);
-                label = "SEALED CRATE | LOCKED";
-            }
-        }
-        renderWorldLabel(box.x, box.y - 20, label);
-    }
-    for (const auto &[id, asset] : profile.assets.records())
-    {
-        const auto *corpse = std::get_if<RaidCorpseContainerAssetLocation>(&asset.location);
-        if (!corpse || !corpse->deathPosition || corpse->spaceId != gameSession_.world().activeRaidSpaceId()) continue;
-        if (!gameSession_.world().raidBoundsObservable({{corpse->deathPosition->x-26,corpse->deathPosition->y-10},{52,20}})) continue;
-        const auto p = *corpse->deathPosition;
-        const SDL_FRect body{p.x - 26, p.y - 10, 52, 20};
-        SDL_SetRenderDrawColor(renderer_, 86, 63, 58, 255);
-        SDL_RenderFillRect(renderer_, &body);
-        SDL_SetRenderDrawColor(renderer_, 191, 164, 150, 255);
-        SDL_RenderRect(renderer_, &body);
-        SDL_RenderLine(renderer_, p.x - 14, p.y, p.x + 14, p.y);
-        const bool empty = assetsInContainer(profile, ProfileContainerId::compartment(id, 0)).empty();
-        const bool canSearch = !inventoryOverlayState_.isOpen() && gameSession_.canOpenRaidSceneContainer(id);
-        SDL_SetRenderDrawColor(renderer_, 244, 230, 180, 255);
-        const char *label = canSearch ? "F: SEARCH CORPSE" : empty ? "EMPTY CORPSE" : "SEARCHABLE CORPSE";
-        if (corpse->sourceKind == RaidCorpseSourceKind::ArmedScavenger)
-            label = empty ? "EMPTY SCAVENGER CORPSE" : canSearch ? "F: SEARCH SCAVENGER CORPSE" : "SCAVENGER CORPSE";
-        else if (corpse->sourceKind == RaidCorpseSourceKind::FireSupport)
-            label = canSearch ? "F: SEARCH TEAMMATE CORPSE" : empty ? "EMPTY TEAMMATE CORPSE" : "TEAMMATE CORPSE";
-        renderWorldLabel(body.x, body.y - 20, label);
-    }
-    for (const auto &[id, asset] : profile.assets.records())
-    {
-        const auto *drop=std::get_if<RaidDroppedBatteryLocation>(&asset.location);
-        if (!drop || drop->spaceId!=gameSession_.world().activeRaidSpaceId() ||
-            !gameSession_.world().raidBoundsObservable({{drop->position.x-12,drop->position.y-12},{24,24}})) continue;
-        const SDL_FRect cell{drop->position.x-10,drop->position.y-7,20,14};
-        SDL_SetRenderDrawColor(renderer_,160,154,86,255); SDL_RenderFillRect(renderer_,&cell);
-        SDL_SetRenderDrawColor(renderer_,230,224,168,255); SDL_RenderRect(renderer_,&cell);
-        renderWorldLabel(cell.x-12,cell.y-24,"USED BATTERY | F");
-    }
-    for (const auto id : gameSession_.droppedRaidBackpackIds())
-    {
-        const auto position = gameSession_.observableRaidBackpackPosition(id);
-        if (!position) continue;
-        const Rect footprint = raidBackpackGroundBounds(*position);
-        const SDL_FRect pack{footprint.position.x, footprint.position.y,
-            footprint.size.x, footprint.size.y};
-        SDL_SetRenderDrawColor(renderer_, 78, 98, 78, 255);
-        SDL_RenderFillRect(renderer_, &pack);
-        SDL_SetRenderDrawColor(renderer_, 205, 224, 187, 255);
-        SDL_RenderRect(renderer_, &pack);
-        SDL_RenderLine(renderer_, pack.x + 3, pack.y + 9, pack.x + pack.w - 3, pack.y + 9);
-        SDL_RenderLine(renderer_, position->x, pack.y + 9, position->x, pack.y + 13);
-        renderWorldLabel(pack.x, pack.y - 20, "BACKPACK | E");
-    }
-    for(const auto id:gameSession_.droppedRaidMagazineIds()) {
-        const auto *asset=profile.assets.find(id);
-        const auto *drop=asset?std::get_if<RaidDroppedMagazineLocation>(&asset->location):nullptr;
-        if(!drop || !gameSession_.world().raidBoundsObservable({{drop->position.x-9,drop->position.y-12},{18,24}}))continue;
-        const SDL_FRect body{drop->position.x-5,drop->position.y-10,10,20};
-        SDL_SetRenderDrawColor(renderer_,102,115,106,255);SDL_RenderFillRect(renderer_,&body);
-        SDL_SetRenderDrawColor(renderer_,208,222,204,255);SDL_RenderRect(renderer_,&body);
-        renderWorldLabel(body.x-16,body.y-22,"MAGAZINE | F");
-    }
-    for (const RaidLootSnapshot &loot : profile.pendingRaid->loot)
-    {
-        if (clueCache && loot.assetId == clueCache->assetId) continue;
-        if (!gameSession_.raidLootAccessible(loot))
-        {
-            continue;
-        }
-        const AssetRecord *asset = profile.assets.find(loot.assetId);
-        if (asset == nullptr ||
-            !std::holds_alternative<RaidGroundAssetLocation>(asset->location))
-        {
-            continue;
-        }
-        const ItemDefinition &definition =
-            publishedContentRegistry().item(asset->definitionId);
-        const Vec2 size = definition.worldRenderSize;
-        const SDL_FRect destination{
-            loot.position.x - size.x / 2.0F,
-            loot.position.y - size.y / 2.0F,
-            size.x,
-            size.y};
-        if (asset->definitionId == kFreightCrateKeyId)
-        {
-            const SDL_FRect bow{destination.x + 3, loot.position.y - 4, 8, 8};
-            const float bit = destination.x + destination.w - 3;
-            SDL_SetRenderDrawColor(renderer_, 238, 214, 132, 255);
-            SDL_RenderRect(renderer_, &bow);
-            SDL_RenderLine(renderer_, bow.x + bow.w, loot.position.y, bit, loot.position.y);
-            SDL_RenderLine(renderer_, bit, loot.position.y, bit, loot.position.y + 4);
-            SDL_RenderLine(renderer_, bit - 4, loot.position.y, bit - 4, loot.position.y + 3);
-            renderWorldLabel(destination.x, destination.y - 20, definition.displayName);
-            continue;
-        }
-        const auto* assembly = definition.weaponUse
-            ? gunsmithArt_.sprite(renderer_, profile, publishedContentRegistry(), asset->instanceId)
-            : nullptr;
-        const Texture* worldIcon = nullptr;
-        if (assembly)
-            worldIcon = &assembly->texture;
-        else if (const auto legacy = legacyItemId(asset->definitionId))
-            worldIcon = &worldItemTextures_[static_cast<std::size_t>(*legacy)];
-        else if (const auto it = catalogWorldIcons_.find(asset->definitionId); it != catalogWorldIcons_.end())
-            worldIcon = &it->second;
+    renderEmptyPlayerCorpses(visibilityPass);
+    if (visibilityPass || profile.pendingRaid) renderRaidVolatileBarrels(visibilityPass);
 
-        bool rendered{};
-        if (worldIcon && worldIcon->valid())
-        {
-            if (definition.weaponUse || definition.weaponComponent)
-            {
-                const auto src = assembly ? assembly->content : worldIcon->contentBounds();
-                const auto fit = fitInventoryTexture(src.w, src.h,
-                    {destination.x, destination.y, destination.w, destination.h}, ItemOrientation::Degrees0, 1.0F);
-                const SDL_FRect dst{fit.x, fit.y, fit.width, fit.height};
-                rendered = SDL_RenderTexture(renderer_, worldIcon->get(), &src, &dst);
+    const auto draw = [&](Rect bounds, const UiRaidVisibilityV6::ItemPainter &paint) {
+        if (visibilityPass) return raidVisibilityV6_.drawItem(renderer_,bounds,paint);
+        if (!world.raidBoundsObservable(bounds)) return false;
+        paint({bounds.position.x,bounds.position.y,bounds.size.x,bounds.size.y});
+        return true;
+    };
+    const auto footprint = [](Vec2 center, Vec2 size) {
+        return Rect{{center.x-size.x*0.5F,center.y-size.y*0.5F},size};
+    };
+    const auto canOpen = [&](AssetInstanceId id, Vec2 center, bool full) {
+        if (inventoryOverlayState_.isOpen()) return false;
+        if (!full) {
+            if (!visibilityPass) return false;
+            const Vec2 p = world.player().position();
+            const float half = world.player().size()*0.5F;
+            // Cheap broad phase only. The service owns the actual reach,
+            // observation and interaction restrictions.
+            constexpr float hintScan = 96.0F;
+            if (std::abs(p.x+half-center.x) > hintScan || std::abs(p.y+half-center.y) > hintScan ||
+                raidVisibilityV6_.exposure(center).coverage <= 0.0F) return false;
+        }
+        return gameSession_.canOpenRaidSceneContainer(id);
+    };
+    const auto rectangle = [&](const SDL_FRect &body, SDL_Color fill, SDL_Color edge) {
+        SDL_SetRenderDrawColor(renderer_,fill.r,fill.g,fill.b,fill.a);
+        SDL_RenderFillRect(renderer_,&body);
+        SDL_SetRenderDrawColor(renderer_,edge.r,edge.g,edge.b,edge.a);
+        SDL_RenderRect(renderer_,&body);
+    };
+    const auto box = [&](const SDL_FRect &body, bool locked) {
+        rectangle(body,{86,76,52,255},{224,195,123,255});
+        SDL_RenderLine(renderer_,body.x,body.y+body.h/3,body.x+body.w,body.y+body.h/3);
+        if (locked) {
+            const SDL_FRect latch{body.x+body.w*0.42F,body.y+body.h*0.28F,body.w*0.16F,body.h*0.22F};
+            SDL_RenderFillRect(renderer_,&latch);
+        }
+    };
+    if (visibilityPass && gameSession_.developerLightingPreset()) {
+        const auto marker = footprint(kDeveloperVisibilityProbe,{64,44});
+        static_cast<void>(draw(marker,[&](const SDL_FRect &body) { box(body,true); }));
+    }
+    if (!profile.pendingRaid) return;
+
+    const auto *clueCache = gameSession_.fieldClueCacheLoot();
+    if (clueCache) renderFieldClueCache(*clueCache,visibilityPass);
+    const auto recovery = gameSession_.raidSelfRecoveryProjection();
+    if (recovery && !recovery->opened && world.inOutdoorRaidSpace()) {
+        const auto bounds = footprint(recovery->cachePosition,{76,60});
+        if (draw(bounds,[&](const SDL_FRect &body) {
+            SDL_BlendMode blend{};
+            SDL_GetRenderDrawBlendMode(renderer_,&blend);
+            SDL_SetRenderDrawBlendMode(renderer_,SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(renderer_,196,132,72,recovery->interactionInRange ? 76 : 38);
+            SDL_RenderFillRect(renderer_,&body);
+            const SDL_FRect cache{body.x+8,body.y+8,60,44};
+            rectangle(cache,{72,58,44,245},{232,Uint8(recovery->interactionInRange ? 206 : 166),116,255});
+            SDL_RenderLine(renderer_,cache.x+8,cache.y+12,cache.x+52,cache.y+12);
+            SDL_SetRenderDrawBlendMode(renderer_,blend);
+        })) {
+            const Vec2 p{bounds.position.x+8,bounds.position.y+8};
+            renderWorldLabel(p.x,p.y-22,recovery->interactionInRange ? "LOST CACHE | HOLD F" : "LOST CACHE");
+            if (recovery->interactionProgress > 0.0F) {
+                const SDL_FRect track{p.x,p.y+49,60,6};
+                const SDL_FRect bar{track.x,track.y,track.w*recovery->interactionProgress,track.h};
+                SDL_SetRenderDrawColor(renderer_,40,34,28,220);
+                SDL_RenderFillRect(renderer_,&track);
+                SDL_SetRenderDrawColor(renderer_,236,190,92,255);
+                SDL_RenderFillRect(renderer_,&bar);
             }
-            else
-                rendered = SDL_RenderTexture(renderer_, worldIcon->get(), nullptr, &destination);
         }
-        if (!rendered)
-        {
-            SDL_SetRenderDrawColor(renderer_, 176, 142, 76, 255);
-            SDL_RenderFillRect(renderer_, &destination);
-            SDL_SetRenderDrawColor(renderer_, 238, 214, 132, 255);
-            SDL_RenderRect(renderer_, &destination);
+    }
+
+    const auto *pursuit = lostWeaponPursuit(profile);
+    const auto &space = world.activeRaidSpaceId();
+    const auto corpseBody = [&](const SDL_FRect &body,SDL_Color accent) {
+        rectangle(body,{86,63,58,255},accent);
+        SDL_RenderLine(renderer_,body.x+12,body.y+10,body.x+body.w-12,body.y+10);
+    };
+    for (const auto &[id,asset] : profile.assets.records()) {
+        if (const auto *scene = std::get_if<RaidSceneContainerAssetLocation>(&asset.location);
+            scene && scene->spaceId == space) {
+            if (pursuit && pursuit->corpseAssetId == id) {
+                if (!pursuit->deathPosition || !world.lostWeaponCorpseObservable()) continue;
+                const auto body = footprint(*pursuit->deathPosition,{52,20});
+                const bool full = draw(body,[&](const SDL_FRect &r) { corpseBody(r,{244,230,180,255}); });
+                const bool open = canOpen(id,*pursuit->deathPosition,full);
+                if (full || open) {
+                    renderWorldLabel(body.position.x,body.position.y-20,pursuit->claimed ? "EMPTY CORPSE" :
+                        open ? "F: SEARCH CORPSE" : "LOST WEAPON CORPSE");
+                }
+                continue;
+            }
+            const bool sealed = gameSession_.isRaidFreightCrate(id);
+            const bool locked = sealed && !profile.pendingRaid->sealedFreightCrate->unlocked;
+            const auto bounds = footprint(scene->position,{48,36});
+            const bool full = draw(bounds,[&](const SDL_FRect &body) { box(body,locked); });
+            const bool open = canOpen(id,scene->position,full);
+            if (full || open) {
+                const char *label = sealed ? (locked ? "SEALED CRATE | LOCKED" :
+                    open ? "F: OPEN SEALED CRATE" : "SEALED FREIGHT CRATE") :
+                    open ? "F: OPEN STORAGE" : "SCENE STORAGE";
+                renderWorldLabel(bounds.position.x,bounds.position.y-20,label);
+            }
+            continue;
         }
-        if (loot.requiresHighRisk && asset->definitionId == kBlockadeSalvageItemId &&
-            profile.pendingRaid->highRiskCrisis && profile.pendingRaid->highRiskCrisis->roadBlockade)
-        {
-            SDL_SetRenderDrawColor(renderer_, 244, 230, 180, 255);
-            renderWorldLabel(destination.x, destination.y - 20.0F, definition.displayName);
+        if (const auto *corpse = std::get_if<RaidCorpseContainerAssetLocation>(&asset.location);
+            corpse && corpse->deathPosition && corpse->spaceId == space) {
+            const auto body = footprint(*corpse->deathPosition,{52,20});
+            const bool full = draw(body,[&](const SDL_FRect &r) { corpseBody(r,{191,164,150,255}); });
+            const bool canSearch = canOpen(id,*corpse->deathPosition,full);
+            if (!full && !canSearch) continue;
+            const bool empty = assetsInContainer(profile,ProfileContainerId::compartment(id,0)).empty();
+            const char *label = canSearch ? "F: SEARCH CORPSE" : empty ? "EMPTY CORPSE" : "SEARCHABLE CORPSE";
+            if (corpse->sourceKind == RaidCorpseSourceKind::ArmedScavenger)
+                label = empty ? "EMPTY SCAVENGER CORPSE" : canSearch ? "F: SEARCH SCAVENGER CORPSE" : "SCAVENGER CORPSE";
+            else if (corpse->sourceKind == RaidCorpseSourceKind::FireSupport)
+                label = canSearch ? "F: SEARCH TEAMMATE CORPSE" : empty ? "EMPTY TEAMMATE CORPSE" : "TEAMMATE CORPSE";
+            renderWorldLabel(body.position.x,body.position.y-20,label);
+            continue;
         }
-        renderItemQuantityBadge(renderer_, destination, asset->quantity);
+        if (const auto *drop = std::get_if<RaidDroppedBatteryLocation>(&asset.location);
+            drop && drop->spaceId == space) {
+            const auto body = footprint(drop->position,{20,14});
+            if (draw(body,[&](const SDL_FRect &r) { rectangle(r,{160,154,86,255},{230,224,168,255}); }))
+                renderWorldLabel(body.position.x-12,body.position.y-24,
+                    world.raidBoundsObservable(body) ? "USED BATTERY | F" : "USED BATTERY");
+        }
+    }
+
+    for (const auto id : gameSession_.droppedRaidBackpackIds()) {
+        const auto *asset = profile.assets.find(id);
+        const auto *drop = asset ? std::get_if<RaidDroppedBackpackLocation>(&asset->location) : nullptr;
+        if (!drop || drop->spaceId != space || drop->raidId != profile.pendingRaid->raidId ||
+            !profile.pendingRaid->backpackRecoveryEnabled ||
+            (!visibilityPass && !gameSession_.observableRaidBackpackPosition(id))) continue;
+        const Rect body = raidBackpackGroundBounds(drop->position);
+        if (draw(body,[&](const SDL_FRect &r) {
+            rectangle(r,{78,98,78,255},{205,224,187,255});
+            SDL_RenderLine(renderer_,r.x+3,r.y+9,r.x+r.w-3,r.y+9);
+            SDL_RenderLine(renderer_,r.x+r.w*0.5F,r.y+9,r.x+r.w*0.5F,r.y+13);
+        })) renderWorldLabel(body.position.x,body.position.y-20,
+            gameSession_.observableRaidBackpackPosition(id) ? "BACKPACK | E" : "BACKPACK");
+    }
+    for (const auto id : gameSession_.droppedRaidMagazineIds()) {
+        const auto *asset = profile.assets.find(id);
+        const auto *drop = asset ? std::get_if<RaidDroppedMagazineLocation>(&asset->location) : nullptr;
+        if (!drop || drop->spaceId != space || drop->raidId != profile.pendingRaid->raidId) continue;
+        const auto body = footprint(drop->position,{10,20});
+        if (draw(body,[&](const SDL_FRect &r) { rectangle(r,{102,115,106,255},{208,222,204,255}); }))
+            renderWorldLabel(body.position.x-16,body.position.y-22,
+                world.raidBoundsObservable(body) ? "MAGAZINE | F" : "MAGAZINE");
+    }
+    for (const auto &loot : profile.pendingRaid->loot) {
+        if ((clueCache && loot.assetId == clueCache->assetId) || loot.spaceId != space ||
+            (loot.requiresHighRisk && world.raidSession().phase() != RaidPhase::HighRisk)) continue;
+        const auto *asset = profile.assets.find(loot.assetId);
+        const auto *ground = asset ? std::get_if<RaidGroundAssetLocation>(&asset->location) : nullptr;
+        if (!ground || ground->raidId != profile.pendingRaid->raidId) continue;
+        const auto &definition = content.item(asset->definitionId);
+        const auto body = footprint(loot.position,definition.worldRenderSize);
+        const auto paint = [&](const SDL_FRect &destination) {
+            if (definition.definitionId == kFreightCrateKeyId) {
+                const float middle = destination.y+destination.h*0.5F;
+                const SDL_FRect bow{destination.x+3,middle-4,8,8};
+                const float bit = destination.x+destination.w-3;
+                SDL_SetRenderDrawColor(renderer_,238,214,132,255);
+                SDL_RenderRect(renderer_,&bow);
+                SDL_RenderLine(renderer_,bow.x+bow.w,middle,bit,middle);
+                SDL_RenderLine(renderer_,bit,middle,bit,middle+4);
+                SDL_RenderLine(renderer_,bit-4,middle,bit-4,middle+3);
+                return;
+            }
+            const auto *assembly = definition.weaponUse
+                ? gunsmithArt_.sprite(renderer_,profile,content,asset->instanceId) : nullptr;
+            const Texture *icon = nullptr;
+            if (assembly) icon = &assembly->texture;
+            else if (const auto legacy = legacyItemId(asset->definitionId))
+                icon = &worldItemTextures_[static_cast<std::size_t>(*legacy)];
+            else if (const auto it = catalogWorldIcons_.find(asset->definitionId); it != catalogWorldIcons_.end())
+                icon = &it->second;
+            bool rendered = false;
+            if (icon && icon->valid()) {
+                if (definition.weaponUse || definition.weaponComponent) {
+                    const auto src = assembly ? assembly->content : icon->contentBounds();
+                    const auto fit = fitInventoryTexture(src.w,src.h,
+                        {destination.x,destination.y,destination.w,destination.h},ItemOrientation::Degrees0,1.0F);
+                    const SDL_FRect dst{fit.x,fit.y,fit.width,fit.height};
+                    rendered = SDL_RenderTexture(renderer_,icon->get(),&src,&dst);
+                } else {
+                    rendered = SDL_RenderTexture(renderer_,icon->get(),nullptr,&destination);
+                }
+            }
+            if (!rendered) rectangle(destination,{176,142,76,255},{238,214,132,255});
+        };
+        if (!draw(body,paint)) continue;
+        const bool key = definition.definitionId == kFreightCrateKeyId;
+        if (key || (loot.requiresHighRisk && asset->definitionId == kBlockadeSalvageItemId &&
+            profile.pendingRaid->highRiskCrisis && profile.pendingRaid->highRiskCrisis->roadBlockade))
+            renderWorldLabel(body.position.x,body.position.y-20,definition.displayName);
+        if (!key)
+            renderItemQuantityBadge(renderer_,{body.position.x,body.position.y,body.size.x,body.size.y},asset->quantity);
     }
 }
 
-void App::renderRaidSpacePortal()
+void App::renderRaidSpacePortal(bool useVisibilityField)
 {
     for (const RaidSpacePortalProjection &portal :
          gameSession_.world().visibleRaidSpacePortals())
     {
+        if (useVisibilityField && !raidVisibilityV6_.visibleLandmarkFace(
+                {portal.bounds.position, portal.bounds.size})) continue;
         const SDL_FRect bounds{
             portal.bounds.position.x,
             portal.bounds.position.y,
@@ -15051,16 +15084,37 @@ bool App::ensureIndoorObservationTargets()
                                    SDL_SCALEMODE_NEAREST);
 }
 
-void App::renderRaidTerrainLighting(Rect visible)
+bool App::useRaidVisibilityV6() const noexcept
+{
+    return gameSession_.world().isAlphaRaidWorld();
+}
+
+float App::raidTerrainBrightness() const
+{
+    if (lightingConsoleEnabled_ && gameSession_.developerLightingPreset())
+        return lightingConsoleAmbient_;
+    return uiTerrainAmbient(gameSession_.world().spaceLightEnvironment());
+}
+
+void App::prepareRaidVisibilityV6(Rect visible)
 {
     const auto &world = gameSession_.world();
     const auto &observation = world.raidObservation();
-    auto environment = observation.environment;
-    if (world.inOutdoorRaidSpace() && !world.lightConeObservationEnabled())
-        environment = gameSession_.worldClockProjection().timeOfDay == WorldTimeOfDay::Day
-            ? RaidLightEnvironment::DayOutdoor : RaidLightEnvironment::NightOutdoor;
+    const auto &player = world.player();
+    const auto p = player.position();
+    const Vec2 center{p.x+player.size()*0.5F,p.y+player.size()*0.5F};
+    const float brightness = raidTerrainBrightness();
+    const auto field = playerVisibilityField(center, world.weaponAimWorldPosition(),
+        player.facingDirection(), brightness, world.weaponLightReach(), world.weaponLightWalls());
+    raidVisibilityV6_.prepare(field,world.raidPresentationBlockers(),observation.smoke,
+        brightness,visible,observation.geometryRevision,world.activeRaidSpaceId().value());
+}
+
+void App::renderRaidTerrainLighting(Rect visible, bool fieldPrepared)
+{
+    const auto &world = gameSession_.world();
     const bool trial = lightingConsoleEnabled_ && gameSession_.developerLightingPreset().has_value();
-    drawUiTerrainAmbient(renderer_, visible, trial ? lightingConsoleAmbient_ : uiTerrainAmbient(environment));
+    drawUiTerrainAmbient(renderer_, visible, raidTerrainBrightness());
     if (world.weaponLightReach() > 0 && world.isAlphaRaidWorld())
     {
         const auto &player = world.player();
@@ -15071,6 +15125,10 @@ void App::renderRaidTerrainLighting(Rect visible)
     }
     drawUiThrownIllumination(renderer_, world.thrownIlluminationBackgroundObservations(), visible,
                              world.thrownIlluminationGlareSeconds());
+    if (useRaidVisibilityV6()) {
+        if (!fieldPrepared) prepareRaidVisibilityV6(visible);
+        raidVisibilityV6_.drawVeil(renderer_);
+    }
     if (trial) renderLightingConsoleDiagnostics();
 }
 
@@ -15196,16 +15254,19 @@ bool App::renderIndoorInformationLayer(const SDL_Rect &worldViewport)
     const bool previouslyDeferred = deferWorldLabels_;
     deferWorldLabels_ = true;
     deferredWorldLabels_.clear();
-    renderBackground();
+    const bool v6 = useRaidVisibilityV6();
+    if (v6) prepareRaidVisibilityV6(screenWorld);
+    renderBackground(true, false, screenWorld, v6);
     renderExtractionPoint();
     renderNightRendezvousWorld();
-    renderRaidSpacePortal();
-    renderBallisticBlockers();
-    renderRaidTerrainLighting(screenWorld);
+    renderRaidSpacePortal(v6);
+    renderBallisticBlockers(false, screenWorld, v6);
+    renderRaidTerrainLighting(screenWorld, v6);
     renderRaidFireZones();
     renderRaidAlarmDevices();
     renderAlphaRaidLoot();
-    renderRaidUrbanWildlife(screenWorld);
+    if (useRaidVisibilityV6()) renderAlphaRaidLoot(true);
+    renderRaidUrbanWildlife(screenWorld, v6);
     renderEnemyAttackTelegraphs();
     renderEnemies();
     renderShotPresentations();
@@ -15230,7 +15291,7 @@ bool App::renderIndoorInformationLayer(const SDL_Rect &worldViewport)
     screenClip.y += originalViewport.y;
     SDL_SetRenderClipRect(renderer_, clipSet ? &screenClip : nullptr);
     SDL_SetTextureAlphaMod(indoorShadowMask_.get(), kUiObservationShadeAlpha);
-    if (!SDL_RenderTexture(renderer_, indoorShadowMask_.get(), nullptr,
+    if (!useRaidVisibilityV6() && !SDL_RenderTexture(renderer_, indoorShadowMask_.get(), nullptr,
                            nullptr))
         return false;
     if (!indices.empty() &&
@@ -15241,7 +15302,7 @@ bool App::renderIndoorInformationLayer(const SDL_Rect &worldViewport)
     // Static portal labels are information about the layout, not hidden actors.
     SDL_SetRenderViewport(renderer_, &worldViewport);
     SDL_SetRenderClipRect(renderer_, clipSet ? &originalClip : nullptr);
-    renderRaidSpacePortal();
+    renderRaidSpacePortal(v6);
     return true;
 }
 
@@ -15262,13 +15323,15 @@ void App::renderUnscopedRaidWorld()
         static_cast<void>(SDL_SetRenderViewport(renderer_, &worldViewport));
     }
     const bool smoke = activeRaidSmoke();
-    renderBackground(true, smoke);
     const Rect visible{{-static_cast<float>(worldViewport.x), -static_cast<float>(worldViewport.y)},
         {static_cast<float>(kWindowWidth), static_cast<float>(kWindowHeight)}};
+    const bool v6 = useRaidVisibilityV6();
+    if (v6) prepareRaidVisibilityV6(visible);
+    renderBackground(true, smoke && !v6, visible, v6);
     if (!smoke) renderExtractionPoint();
-    renderRaidSpacePortal();
-    renderBallisticBlockers(smoke);
-    renderRaidTerrainLighting(visible);
+    renderRaidSpacePortal(v6);
+    renderBallisticBlockers(smoke && !v6, visible, v6);
+    renderRaidTerrainLighting(visible, v6);
     if (!gameSession_.world().isAlphaRaidWorld())
     {
         renderStorageCabinet();
@@ -15276,6 +15339,10 @@ void App::renderUnscopedRaidWorld()
 
     const bool indoorVisibility = gameSession_.world().isAlphaRaidWorld() &&
         (gameSession_.world().lightConeObservationEnabled() || !gameSession_.world().inOutdoorRaidSpace());
+    if (v6) {
+        renderAlphaRaidLoot(true);
+        renderRaidUrbanWildlife(visible, true);
+    }
     if (indoorVisibility)
     {
         if (!renderIndoorInformationLayer(worldViewport))
@@ -15300,7 +15367,7 @@ void App::renderUnscopedRaidWorld()
             renderGroundItems();
         }
 
-        renderRaidUrbanWildlife(visible);
+        if (!v6) renderRaidUrbanWildlife(visible);
         renderEnemyAttackTelegraphs();
         renderEnemies();
         renderPlayer();
@@ -15517,6 +15584,7 @@ void App::shutdown()
     indoorInformationLayer_.reset();
     indoorShadowMask_.reset();
     raidSmokeTerrain_.reset();
+    raidVisibilityV6_.reset();
     playerWeaponDraw_ = {};
     playerWeaponLayer_ = {};
     catalogWeaponIcons_.clear();
