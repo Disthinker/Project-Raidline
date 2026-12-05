@@ -209,6 +209,7 @@ public:
     void cancelHeavyMelee() noexcept {melee_.cancelHeavyCharge();}
     [[nodiscard]] std::vector<ShotPresentationSnapshot>
     shotPresentationSnapshots() const;
+    [[nodiscard]] const auto& shotVisualBlockers() const noexcept { return dailyShotBlockers_; }
     [[nodiscard]] std::vector<ShotFeedbackPresentationSnapshot>
     shotFeedbackPresentationSnapshots() const;
     [[nodiscard]] const std::vector<Particle> &particles() const noexcept;

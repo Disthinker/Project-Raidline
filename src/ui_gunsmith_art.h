@@ -27,6 +27,7 @@ public:
         Anchors anchors;
         bool premultiplied{};
         bool nativeWorldPixels{};
+        std::optional<SDL_FPoint> muzzleExit;
     };
     [[nodiscard]] static SDL_FRect place(const Sprite &, SDL_FRect bounds) noexcept;
     [[nodiscard]] static SDL_FPoint placeAnchor(const Sprite &, SDL_FRect placed, SDL_FPoint anchor) noexcept;
@@ -37,6 +38,7 @@ public:
     [[nodiscard]] const Anchors* mounts(std::string_view gun, const std::vector<UiGunsmithMountedPart>& installed) const;
     [[nodiscard]] const std::vector<std::string>* slots(std::string_view gun, const std::vector<UiGunsmithMountedPart>& installed) const;
     const std::vector<UiGunsmithMountedPart>& mountedParts(const ProfileState&, const ContentRegistry&, std::uint64_t id);
+    void invalidateProfileCache() noexcept { cachedProfile_ = nullptr; }
     [[nodiscard]] bool loaded() const noexcept { return attempted_; }
     [[nodiscard]] bool ready() const noexcept { return !guns_.empty(); }
     std::optional<Anchors> draw(SDL_Renderer*, const std::string& gun,
@@ -54,6 +56,7 @@ private:
     struct View {
         std::string body;
         SDL_FPoint size{};
+        std::optional<SDL_FPoint> muzzleExit;
         Anchors anchors;
         std::vector<std::string> supportedSlots;
         std::vector<BaseLayer> baseLayers;
@@ -74,6 +77,7 @@ private:
     struct Assembly {
         std::vector<RenderLayer> layers;
         Anchors anchors;
+        std::optional<SDL_FPoint> muzzleExit;
     };
     Assembly assemble(const Variant &, const View &, const std::vector<UiGunsmithMountedPart> &,
                       SDL_FRect bodyBox, bool reflect, bool alternate, bool nativeParts) const;
@@ -85,6 +89,7 @@ private:
     std::map<std::string,Part> parts_;
     std::map<std::string,Texture> textures_;
     std::map<std::string,std::array<Texture,2>,std::less<>> heldScalePilot_;
+    std::map<std::string, std::array<SDL_FPoint,2>, std::less<>> pilotMuzzles_;
     struct Instance {
         std::string definition;
         std::vector<UiGunsmithMountedPart> parts;

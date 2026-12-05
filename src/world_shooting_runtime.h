@@ -120,6 +120,7 @@ private:
         float lifetimeSeconds{};
         float remainingSeconds{};
         float ageSeconds{};
+        float travelled{}, maximumDistance{};
     };
 
     static constexpr int kDefaultWeaponDamage{1};

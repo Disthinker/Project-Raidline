@@ -23,6 +23,7 @@ struct Part
 {
     SDL_FRect rect{};
     SDL_FPoint pivot{}, farGrip{};
+    std::optional<SDL_FPoint> muzzleExit;
 };
 
 struct Placement
@@ -166,7 +167,7 @@ Overlay blendOverlay(const Overlay &a, const Overlay &b, float t)
 
 AuthoredSpriteDraw sprite(Layer kind, const Placement &p)
 {
-    return {kind, p.part->rect, p.at, p.part->pivot, p.angle, p.attached};
+    return {kind, p.part->rect, p.at, p.part->pivot, p.angle, p.attached, p.part->muzzleExit};
 }
 }
 
@@ -201,7 +202,8 @@ bool AuthoredWeaponLayer::load(SDL_Renderer *renderer, const std::filesystem::pa
         {
             const auto pivot = readPoint(part.at("pivot"));
             data->definitions.emplace(name, Part{readRect(part.at("rect"), partBounds), pivot,
-                                                  part.contains("farGrip") ? readPoint(part.at("farGrip")) : pivot});
+                                                  part.contains("farGrip") ? readPoint(part.at("farGrip")) : pivot,
+                                                  part.contains("muzzleExit") ? std::optional{readPoint(part.at("muzzleExit"))} : std::nullopt});
         }
         for (const auto &j : atlas.at("clips"))
         {
@@ -320,6 +322,65 @@ AuthoredWeaponComposition AuthoredWeaponLayer::compose(const AuthoredWeaponPoseF
     return result;
 }
 
+namespace {
+struct HeldTransform {
+    float scale{1};
+    SDL_FPoint pivot{};
+};
+HeldTransform heldTransform(const AuthoredSpriteDraw &gun, const AuthoredGunSprite &art)
+{
+    const auto src = art.source;
+    return {art.nativeWorldPixels ? 64.0F / 90.0F : std::min(gun.source.w / src.w, gun.source.h / src.h),
+            art.nearGrip ? subtract(*art.nearGrip, {src.x, src.y})
+                         : SDL_FPoint{gun.pivot.x * src.w / gun.source.w, gun.pivot.y * src.h / gun.source.h}};
+}
+}
+
+void AuthoredWeaponLayer::applyRecoil(AuthoredWeaponComposition &pose, const SDL_FRect &bounds,
+                                      SDL_FPoint direction, float backPixels, float liftDegrees)
+{
+    if (backPixels <= 0.F && liftDegrees <= 0.F) return;
+    const auto end = pose.draws.begin() + pose.count;
+    const auto gun = std::find_if(pose.draws.begin(), end, [](const auto &part){ return part.part == Layer::Gun; });
+    if (gun == end || bounds.w <= 0.F || bounds.h <= 0.F) return;
+    const SDL_FPoint anchor = gun->position;
+    const float sx = bounds.w / 64.F, sy = bounds.h / 64.F;
+    const float turn = -direction.x * liftDegrees;
+    for (auto it = pose.draws.begin(); it != end; ++it) {
+        if (it->part != Layer::Gun && it->part != Layer::NearHand && it->part != Layer::FarHand) continue;
+        const auto arm = subtract(it->position, anchor);
+        const auto rotated = rotate({arm.x * sx, arm.y * sy}, turn);
+        it->position = {anchor.x + (rotated.x - direction.x * backPixels) / sx,
+                        anchor.y + (rotated.y - direction.y * backPixels) / sy};
+        it->angle += turn;
+    }
+}
+
+std::optional<SDL_FPoint> AuthoredWeaponLayer::muzzlePoint(const SDL_FRect &bounds,
+    const AuthoredWeaponComposition &pose, const AuthoredGunSprite *art)
+{
+    for (std::size_t i = 0; i < pose.count; ++i) {
+        const auto &gun = pose.draws[i];
+        if (gun.part != Layer::Gun) continue;
+        auto offset = gun.muzzleExit;
+        auto pivot = gun.pivot;
+        float scale = 1;
+        if (art && art->texture && art->source.w > 0 && art->source.h > 0) {
+            const auto transform = heldTransform(gun, *art);
+            scale = transform.scale;
+            pivot = transform.pivot;
+            offset = art->muzzleExit;
+            if (offset) *offset = subtract(*offset, {art->source.x, art->source.y});
+        }
+        if (!offset) return std::nullopt;
+        const float sx = bounds.w / 64, sy = bounds.h / 64;
+        const auto turn = rotate({(offset->x - pivot.x) * scale * sx, (offset->y - pivot.y) * scale * sy},
+                                 static_cast<float>(gun.angle));
+        return SDL_FPoint{bounds.x + gun.position.x * sx + turn.x, bounds.y + gun.position.y * sy + turn.y};
+    }
+    return std::nullopt;
+}
+
 void AuthoredWeaponLayer::draw(SDL_Renderer *renderer, const SDL_FRect &bounds,
                                const AuthoredWeaponComposition &composition,
                                const AuthoredGunSprite *replacement) const
@@ -335,12 +396,9 @@ void AuthoredWeaponLayer::draw(SDL_Renderer *renderer, const SDL_FRect &bounds,
             [](const auto& d) { return d.part == Layer::Gun; });
         if (gun != composition.draws.begin() + composition.count) {
             const auto src = replacement->source;
-            // The held pilot is authored at 1 texel per world unit with a
-            // 90-unit avatar. Use the same basis in live and scope passes.
-            artScale = replacement->nativeWorldPixels ? 64.0F/90.0F
-                : std::min(gun->source.w / src.w, gun->source.h / src.h);
-            artPivot = replacement->nearGrip ? subtract(*replacement->nearGrip, {src.x,src.y}) :
-                SDL_FPoint{gun->pivot.x * src.w / gun->source.w, gun->pivot.y * src.h / gun->source.h};
+            const auto transform = heldTransform(*gun, *replacement);
+            artScale = transform.scale;
+            artPivot = transform.pivot;
             if (replacement->farGrip) {
                 const auto far = subtract(subtract(*replacement->farGrip,{src.x,src.y}),artPivot);
                 attachedFarPosition = add(gun->position,rotate({far.x*artScale,far.y*artScale},static_cast<float>(gun->angle)));
@@ -355,7 +413,20 @@ void AuthoredWeaponLayer::draw(SDL_Renderer *renderer, const SDL_FRect &bounds,
             const SDL_FPoint pivot{artPivot.x * artScale * sx, artPivot.y * artScale * sy};
             const SDL_FRect target{bounds.x + d.position.x*sx - pivot.x, bounds.y + d.position.y*sy - pivot.y,
                                    src.w*artScale*sx, src.h*artScale*sy};
-            SDL_RenderTextureRotated(renderer,replacement->texture,&src,&target,d.angle,&pivot,SDL_FLIP_NONE);
+            if (artScale*sx>=0.9999F && artScale*sy>=0.9999F) {
+                SDL_RenderTextureRotated(renderer,replacement->texture,&src,&target,d.angle,&pivot,SDL_FLIP_NONE);
+                continue;
+            }
+            // Sample the reduced source in one transformed quad. A scaled intermediate
+            // blit can discard an entire one-texel barrel before rotating.
+            const auto vertex = [&](float x, float y) {
+                const auto p = rotate({target.w*x-pivot.x,target.h*y-pivot.y},static_cast<float>(d.angle));
+                return SDL_Vertex{{target.x+pivot.x+p.x,target.y+pivot.y+p.y},{1,1,1,1},
+                    {(src.x+src.w*x)/replacement->texture->w,(src.y+src.h*y)/replacement->texture->h}};
+            };
+            const std::array vertices{vertex(0,0),vertex(1,0),vertex(1,1),vertex(0,1)};
+            constexpr int triangles[]{0,1,2,0,2,3};
+            SDL_RenderGeometry(renderer,replacement->texture,vertices.data(),4,triangles,6);
             continue;
         }
         if (d.part == Layer::FarHand && d.attached && attachedFarPosition) d.position = *attachedFarPosition;

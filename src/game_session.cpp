@@ -2026,6 +2026,17 @@ std::optional<AssetInstanceId> GameSession::activeAlphaWeapon() const noexcept
         : std::nullopt;
 }
 
+WeaponUseDefinition GameSession::equippedWeaponUse(AssetInstanceId weapon) const
+{
+    auto use = effectiveWeaponUse(profile_, publishedContentRegistry(), weapon);
+    if (const auto index = developerWeaponOverrideIndex(weapon)) {
+        const auto optic = use.optic;
+        use = developerWeaponOverrides_[*index].weaponUse;
+        use.optic = optic;
+    }
+    return use;
+}
+
 std::optional<DeveloperWeaponTuningSnapshot>
 GameSession::developerWeaponTuning() const
 {
@@ -5535,19 +5546,11 @@ void GameSession::synchronizeActiveAlphaWeapon()
             publishedContentRegistry().item(asset->definitionId);
         if (definition.weaponUse.has_value())
         {
+            const auto use = equippedWeaponUse(*active);
             if (const auto index = developerWeaponOverrideIndex(*active))
-            {
-                const DeveloperWeaponOverride &entry =
-                    developerWeaponOverrides_[*index];
-                auto use = entry.weaponUse;
-                use.optic = effectiveWeaponUse(profile_, publishedContentRegistry(), asset->instanceId).optic;
-                world_->configureWeaponFire(
-                    use, effectiveDeveloperHandling(entry), false);
-            }
+                world_->configureWeaponFire(use, effectiveDeveloperHandling(developerWeaponOverrides_[*index]), false);
             else
-            {
-                world_->configureWeaponFire(effectiveWeaponUse(profile_, publishedContentRegistry(), asset->instanceId));
-            }
+                world_->configureWeaponFire(use);
         }
     }
     catch (...)
@@ -5601,19 +5604,11 @@ void GameSession::synchronizeActiveBaseWeapon(BaseWorld &baseWorld)
             configuredBaseWeaponAssetId_.reset();
             return;
         }
+        const auto use = equippedWeaponUse(*active);
         if (const auto index = developerWeaponOverrideIndex(*active))
-        {
-            const DeveloperWeaponOverride &entry =
-                developerWeaponOverrides_[*index];
-            auto use = entry.weaponUse;
-            use.optic = effectiveWeaponUse(profile_, publishedContentRegistry(), asset->instanceId).optic;
-            baseWorld.configureWeaponFire(
-                use, effectiveDeveloperHandling(entry), false);
-        }
+            baseWorld.configureWeaponFire(use, effectiveDeveloperHandling(developerWeaponOverrides_[*index]), false);
         else
-        {
-            baseWorld.configureWeaponFire(effectiveWeaponUse(profile_, publishedContentRegistry(), asset->instanceId));
-        }
+            baseWorld.configureWeaponFire(use);
     }
     catch (...)
     {

@@ -484,6 +484,20 @@ namespace
         return result;
     }
 
+    WeaponRecoilFamily parseVisualRecoilFamily(const Json &item)
+    {
+        using F = WeaponRecoilFamily;
+        const auto family = item.value("visual_recoil_family", std::string{"rifle"});
+        if (family == "pistol") return F::Pistol;
+        if (family == "compact") return F::Compact;
+        if (family == "rifle") return F::Rifle;
+        if (family == "support") return F::Support;
+        if (family == "precision") return F::Precision;
+        if (family == "sniper") return F::Sniper;
+        if (family == "shotgun") return F::Shotgun;
+        fail("unknown visual recoil family: " + family);
+    }
+
     std::optional<WeaponUseDefinition> parseWeaponUse(const Json &item)
     {
         const auto found = item.find("weapon_use");
@@ -1705,6 +1719,7 @@ ContentRegistry ContentRegistry::fromJson(
             definition.weaponMaintenance = parseWeaponMaintenance(itemValue);
             definition.armorMaintenance = parseArmorMaintenance(itemValue);
             definition.weaponUse = parseWeaponUse(itemValue);
+            if (definition.weaponUse) definition.visualRecoilFamily = parseVisualRecoilFamily(itemValue);
             if (itemValue.contains("noise_decoy_use"))
             {
                 const auto &n = itemValue.at("noise_decoy_use");

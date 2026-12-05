@@ -132,14 +132,17 @@ ProfileUiSubmission GameSession::requestProfileUiCommand(const ProfileUiCommand 
         return rejected(DomainErrorCode::IllegalDestination, "WEAPON ACTION IN PROGRESS");
     if (alphaRaidActive_ || profile_.pendingRaid) {
         const auto *change = std::get_if<WeaponComponentCommand>(&command);
-        if (!change || !alphaRaidActive_ || !profile_.pendingRaid || !world_->raidSession().isActive())
+        const bool isolatedLightingRange = developerLightingPreset_.has_value() && developerRange_ && !saveRepository_;
+        if (!change || !alphaRaidActive_ || (!profile_.pendingRaid && !isolatedLightingRange) || !world_->raidSession().isActive())
             return rejected(DomainErrorCode::IllegalDestination, "BASE COMMAND UNAVAILABLE DURING RAID");
         if (profileUiNextRequestId_ == std::numeric_limits<std::uint64_t>::max())
             return rejected(DomainErrorCode::RevisionOverflow, "Profile request IDs exhausted");
         if (!profileUiPersistence_) profileUiPersistence_ = std::make_shared<ProfileUiPersistenceState>();
         // Raid inventory commands update the live authority. Extraction or the
         // existing Raid save boundary owns persistence; do not write a Base checkpoint.
-        auto receipt = executeWeaponComponentChange(profile_, publishedContentRegistry(), *change,
+        auto carriedChange = *change;
+        carriedChange.carriedOnly = true;
+        auto receipt = executeWeaponComponentChange(profile_, publishedContentRegistry(), carriedChange,
             {profile_.revision, std::move(transaction)});
         if (!receipt.succeeded) return rejected(receipt.error, receipt.message);
         if (!receipt.alreadyCommitted && activeAlphaWeapon() == change->weaponAssetId) {

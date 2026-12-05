@@ -1,4 +1,6 @@
 #include "authored_weapon_layer.h"
+#include "player_muzzle_vfx.h"
+#include "gameplay_world.h"
 #include "authored_weapon_pose.h"
 #include "content_registry.h"
 #include "ui_gunsmith_art.h"
@@ -474,3 +476,245 @@ TEST_F(AuthoredWeaponLayerTest, EnlargedGunKeepsMountedPartAtNativeSizeAndPivot)
 
 }
 
+
+TEST_F(AuthoredWeaponLayerTest, VisualMuzzleLandsOnDrawnPixelsThroughBothFacingsAndAimTransitions)
+{
+    const auto root=std::filesystem::path(__FILE__).parent_path().parent_path()/"assets";
+    UiGunsmithArt art;
+    ASSERT_TRUE(art.load(renderer,root/"gunsmith/v1"));
+    ASSERT_TRUE(art.loadHeldScalePilot(renderer,root/"gunsmith/held_scale_pilot_v1"));
+    const auto &content=publishedContentRegistry();
+    for (const auto &item : content.items()) {
+        if (!item.weaponUse) continue;
+        auto profile=makeNewAlphaProfile("muzzle-qa",content);
+        const auto weapon=profile.assets.create(item,EquippedAssetLocation{item.compatibleEquipmentSlots.front()});
+        for (const bool fitted : {false,true}) {
+            if (fitted && item.definitionId.value()=="item.weapon.m14") {
+                static_cast<void>(profile.assets.create(content.item(ItemDefinitionId{"item.component.m14_tactical_frame"}),
+                                              InstalledWeaponComponentLocation{weapon}));
+                ++profile.revision;
+            } else if (fitted) {
+                const auto part=std::find_if(content.items().begin(),content.items().end(),
+                    [&](const auto &part){return weaponComponentSlotFor(part,item.definitionId).has_value();});
+                if (part==content.items().end()) continue;
+                static_cast<void>(profile.assets.create(*part,InstalledWeaponComponentLocation{weapon}));
+                ++profile.revision;
+            }
+            for (bool left : {false,true}) for (float ads : {0.F,.42F,1.F}) {
+                SCOPED_TRACE(std::string(item.definitionId.value())+(left?" left ":" right ")+std::to_string(ads));
+                const auto id=item.definitionId.value();
+                const auto kind=id=="item.weapon.g17" || id=="item.weapon.pistol_basic" ? AuthoredGunKind::Pistol :
+                    id=="item.weapon.mp5" || id=="item.weapon.carbine_5_45_compact" ? AuthoredGunKind::Compact : AuthoredGunKind::Rifle;
+                AuthoredWeaponPoseInput input;
+                input.active={weapon,kind}; input.motion.left=left; input.adsProgress=ads; input.aimRequested=ads>0;
+                input.aimDirection={left?-.8F:.8F,-.6F};
+                AuthoredWeaponPoseClock clock; clock.update(input,0);
+                AuthoredWeaponComposition gun;
+                gun.draws[gun.count++]=findDraw(layer.compose(clock.frame()),Layer::Gun);
+                std::optional<AuthoredGunSprite> replacement;
+                const auto *sprite=art.sprite(renderer,profile,content,weapon,left,true);
+                if (sprite) {
+                    ASSERT_TRUE(sprite->muzzleExit);
+                    const auto near=sprite->anchors.find("grip_near");
+                    const auto grip = near==sprite->anchors.end() ? std::nullopt : std::optional{near->second};
+                    replacement.emplace(AuthoredGunSprite{sprite->texture.get(),sprite->content,grip,{},
+                                                           sprite->nativeWorldPixels,sprite->muzzleExit});
+                } else ASSERT_TRUE(item.compatibilityOnly);
+                const auto *image=replacement ? &*replacement : nullptr;
+                constexpr SDL_FRect bounds{81,51,90,90};
+                const auto pt=layer.muzzlePoint(bounds,gun,image);
+                ASSERT_TRUE(pt);
+                SDL_SetRenderDrawColor(renderer,0,0,0,0); SDL_RenderClear(renderer);
+                layer.draw(renderer,bounds,gun,image);
+                SDL_RenderPresent(renderer);
+                bool touches=false;
+                for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x) {
+                    Uint8 r{},g{},b{},a{};
+                    if (SDL_ReadSurfacePixel(surface,int(pt->x)+x,int(pt->y)+y,&r,&g,&b,&a) && a) touches=true;
+                }
+                if (!touches) {
+                    float nearest=1000;
+                    for (int y=0;y<surface->h;++y) for (int x=0;x<surface->w;++x) {
+                        Uint8 r{},g{},b{},a{};
+                        if (SDL_ReadSurfacePixel(surface,x,y,&r,&g,&b,&a) && a)
+                            nearest=std::min(nearest,std::hypot(x+.5F-pt->x,y+.5F-pt->y));
+                    }
+                    ADD_FAILURE() << "fitted=" << fitted << " point=" << pt->x << "," << pt->y << " nearest=" << nearest;
+                }
+            }
+        }
+        // A different profile may reuse the same numeric asset identity and revision.
+        art=UiGunsmithArt{};
+        ASSERT_TRUE(art.load(renderer,root/"gunsmith/v1"));
+        ASSERT_TRUE(art.loadHeldScalePilot(renderer,root/"gunsmith/held_scale_pilot_v1"));
+    }
+}
+
+TEST_F(AuthoredWeaponLayerTest, ShotIdFreezesWorldPointAndNearWallClipsTracerAndFlash)
+{
+    const auto root=std::filesystem::path(__FILE__).parent_path().parent_path()/"assets/vfx/player_muzzle_v43";
+    PlayerMuzzleVfx fx;
+    ASSERT_TRUE(fx.load(renderer,root));
+    const std::array<BallisticBlocker,1> wall{{{1,{{85,0},{8,192}}}}};
+    fx.accept({1,{60,92},{1,0}},{75,92},{40,92},3,42,wall);
+    fx.accept({1,{60,92},{1,0}},{126,100},{90,100},3,42,wall);
+    ASSERT_TRUE(fx.last());
+    EXPECT_EQ(fx.last()->muzzle.x,75.F);
+    EXPECT_EQ(fx.particleCount(),6U);
+    SDL_SetRenderDrawColor(renderer,0,0,0,0); SDL_RenderClear(renderer);
+    fx.draw(renderer,wall);
+    fx.tracer(renderer,{1,{60,92},{145,92},{1,0},TracerStyle::Weak,.42F,85,500},wall);
+    SDL_RenderPresent(renderer);
+    bool visible=false;
+    for (int y=0;y<surface->h;++y) for (int x=0;x<surface->w;++x) {
+        Uint8 r{},g{},b{},a{};
+        ASSERT_TRUE(SDL_ReadSurfacePixel(surface,x,y,&r,&g,&b,&a));
+        if (x>85) ASSERT_EQ(a,0U);
+        visible|=a!=0;
+    }
+    EXPECT_TRUE(visible);
+    fx.accept({2,{71,92},{1,0}},{102,92},{40,92},3,42,wall);
+    ASSERT_TRUE(fx.last()->blocked);
+    EXPECT_EQ(fx.particleCount(),6U);
+    for (ShotId id=3;id<90;++id) {
+        fx.advance(.05F);
+        fx.accept({id,{60,92},{1,0}},{75,92},{40,92},3,42,{});
+        EXPECT_LE(fx.particleCount(),96U);
+    }
+    fx.advance(.6F);
+    EXPECT_GT(fx.particleCount(),0U);
+    fx.advance(0);
+    EXPECT_GT(fx.particleCount(),0U);
+    fx.clear();
+    EXPECT_EQ(fx.particleCount(),0U);
+    EXPECT_FALSE(fx.last());
+}
+
+TEST_F(AuthoredWeaponLayerTest, BurstSmokeRisesInWorldAndPauseAndRedrawDoNotAdvanceIt)
+{
+    PlayerMuzzleVfx fx;
+    const auto root=std::filesystem::path(__FILE__).parent_path().parent_path()/"assets/vfx/player_muzzle_v43";
+    ASSERT_TRUE(fx.load(renderer,root));
+    for (ShotId id=1;id<=6;++id) {
+        fx.advance(.08F);
+        const Vec2 at{80.F+id*2,120};
+        fx.accept({id,at,{1,0}},at,at,3,12,{});
+    }
+    fx.advance(.7F); // Only the v4.3 suspended smoke remains.
+    ASSERT_GT(fx.particleCount(),0U);
+    const auto paint=[&]() {
+        SDL_SetRenderDrawColor(renderer,0,0,0,0);
+        EXPECT_TRUE(SDL_RenderClear(renderer));
+        fx.draw(renderer,{});
+        SDL_RenderPresent(renderer);
+        std::vector<Uint8> result;
+        for (int y=0;y<surface->h;++y) for (int x=0;x<surface->w;++x) {
+            Uint8 r{},g{},b{},a{};
+            SDL_ReadSurfacePixel(surface,x,y,&r,&g,&b,&a);
+            result.push_back(a);
+        }
+        return result;
+    };
+    const auto first=paint();
+    unsigned visible=0;
+    for (int y=0;y<surface->h;++y) for (int x=0;x<surface->w;++x) {
+        const auto alpha=first[y*surface->w+x];
+        EXPECT_LE(alpha,93); // 36 percent cap after the jet highlight.
+        if (alpha>5) {
+            ++visible;
+            EXPECT_LT(y,120);
+        }
+    }
+    EXPECT_GT(visible,9U);
+    fx.advance(0);
+    EXPECT_EQ(paint(),first);
+    fx.advance(4);
+    EXPECT_EQ(fx.particleCount(),0U);
+}
+
+TEST(PlayerShotFeedbackV44, KickPeaksAfterCaptureAndRecoversWithoutRepeatingShapes)
+{
+    PlayerMuzzleVfx fx;
+    std::array<bool,4> seen{};
+    const auto &definition = publishedContentRegistry().item(ItemDefinitionId{"item.weapon.awm"});
+    const auto stroke = visualWeaponRecoil(definition.visualRecoilFamily, *definition.weaponUse);
+    ASSERT_GT(stroke.backPixels, 6.F);
+    unsigned previous = 4;
+    for (ShotId id=1; id<=32; ++id) {
+        const Vec2 muzzle{82.F, 110.F};
+        fx.accept({id,muzzle,{1,0}},muzzle,{64,110},3,42,{},stroke);
+        const auto *shot = fx.last();
+        ASSERT_NE(shot,nullptr);
+        EXPECT_NE(shot->shape,previous);
+        previous = shot->shape;
+        seen.at(previous) = true;
+        EXPECT_EQ(fx.recoilOffset(42).backPixels,0.F);
+        fx.advance(stroke.peakSeconds);
+        EXPECT_NEAR(fx.recoilOffset(42).backPixels,stroke.backPixels,.01F);
+        EXPECT_EQ(fx.recoilOffset(43).backPixels,0.F);
+        EXPECT_EQ(fx.last()->muzzle.x,muzzle.x);
+        fx.advance(stroke.returnSeconds+.001F);
+        EXPECT_EQ(fx.recoilOffset(42).backPixels,0.F);
+    }
+    EXPECT_TRUE(std::all_of(seen.begin(),seen.end(),[](bool value){return value;}));
+}
+
+TEST(PlayerWeaponRecoilV45, BothHandsFollowTheGunWhileBodyAndFrozenMuzzleStayIndependent)
+{
+    const SDL_FRect bounds{20,30,128,96};
+    for (const auto aim : {SDL_FPoint{1,0}, SDL_FPoint{-1,0}, SDL_FPoint{.6F,-.8F}, SDL_FPoint{0,-1}}) {
+        AuthoredWeaponComposition base;
+        base.count = 4;
+        base.draws[0].part = Layer::Gun;
+        base.draws[0].position = {32,37};
+        base.draws[0].muzzleExit = SDL_FPoint{18,0};
+        base.draws[1].part = Layer::NearHand;
+        base.draws[1].position = {34,39};
+        base.draws[2].part = Layer::FarHand;
+        base.draws[2].position = {44,36};
+        base.draws[3].part = Layer::Body;
+        base.draws[3].position = {10,11};
+        auto kicked = base;
+        AuthoredWeaponLayer::applyRecoil(kicked,bounds,aim,5,7);
+        const auto &gun = kicked.draws[0];
+        EXPECT_NEAR(2*(gun.position.x-base.draws[0].position.x),-aim.x*5,.001F);
+        EXPECT_NEAR(1.5F*(gun.position.y-base.draws[0].position.y),-aim.y*5,.001F);
+        const float radians = -aim.x * 7 * std::numbers::pi_v<float> / 180;
+        for (auto hand : {1,2}) {
+            const float x = (base.draws[hand].position.x-base.draws[0].position.x)*2;
+            const float y = (base.draws[hand].position.y-base.draws[0].position.y)*1.5F;
+            EXPECT_NEAR(2*(kicked.draws[hand].position.x-gun.position.x),x*std::cos(radians)-y*std::sin(radians),.001F);
+            EXPECT_NEAR(1.5F*(kicked.draws[hand].position.y-gun.position.y),x*std::sin(radians)+y*std::cos(radians),.001F);
+            EXPECT_DOUBLE_EQ(kicked.draws[hand].angle,gun.angle);
+        }
+        EXPECT_FLOAT_EQ(kicked.draws[3].position.x,base.draws[3].position.x);
+        EXPECT_FLOAT_EQ(kicked.draws[3].position.y,base.draws[3].position.y);
+    }
+}
+
+TEST(PlayerWeaponRecoilV45, RecoilControlAndStabilityDriveSeparateAxesAndRapidPulsesStayBounded)
+{
+    const auto &definition = publishedContentRegistry().item(ItemDefinitionId{"item.weapon.mp5"});
+    auto use = *definition.weaponUse;
+    const auto base = visualWeaponRecoil(definition.visualRecoilFamily,use);
+    use.recoilControl += 10;
+    const auto controlled = visualWeaponRecoil(definition.visualRecoilFamily,use);
+    EXPECT_LT(controlled.backPixels,base.backPixels);
+    EXPECT_LT(controlled.liftDegrees,base.liftDegrees);
+    EXPECT_FLOAT_EQ(controlled.returnSeconds,base.returnSeconds);
+    use.stability += 10;
+    const auto stable = visualWeaponRecoil(definition.visualRecoilFamily,use);
+    EXPECT_LT(stable.returnSeconds,controlled.returnSeconds);
+    EXPECT_LT(stable.overlap,controlled.overlap);
+    EXPECT_FLOAT_EQ(stable.backPixels,controlled.backPixels);
+    PlayerMuzzleVfx fx;
+    for (ShotId id=1; id<=120; ++id) {
+        fx.accept({id,{20,0},{1,0}},{20,0},{0,0},2,17,{},stable);
+        fx.advance(.002F);
+        EXPECT_LE(fx.recoilOffset(17).backPixels,stable.backPixels*(1+stable.overlap));
+        EXPECT_LE(fx.recoilOffset(17).liftDegrees,stable.liftDegrees*(1+stable.overlap));
+        EXPECT_EQ(fx.recoilOffset(18).backPixels,0.F);
+    }
+    fx.advance(1);
+    EXPECT_EQ(fx.recoilOffset(17).backPixels,0.F);
+}

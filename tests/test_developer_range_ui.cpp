@@ -94,8 +94,7 @@ struct DeveloperRangeUiTestAccess {
         app.renderDeveloperRangePanel();
     }
     static void detach(App &app) {
-        app.raidVisibilityV6_.reset();
-        app.uiTextRenderer_.shutdown();
+        app.releaseRenderResources();
         app.renderer_ = nullptr;
     }
 };

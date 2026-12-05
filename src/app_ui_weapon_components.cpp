@@ -125,7 +125,8 @@ void App::refreshWeaponComponents(bool force) {
 WeaponComponentCommand App::weaponComponentCommand(AssetInstanceId choice) const
 {
     const auto installed = componentRows_.installed[static_cast<std::size_t>(componentSlot_)];
-    return {componentWeapon_, componentSlot_, choice == installed ? AssetInstanceId{} : choice};
+    return {componentWeapon_, componentSlot_, choice == installed ? AssetInstanceId{} : choice,
+            gameSession_.developerLightingPreset().has_value()};
 }
 const WeaponComponentPlan &App::weaponComponentPreview() {
     const auto &p = gameSession_.profile();

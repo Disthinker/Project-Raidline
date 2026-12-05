@@ -169,6 +169,8 @@ struct WeaponAcousticsDefinition
         const WeaponAcousticsDefinition &) = default;
 };
 
+// Rendering family is independent of the selected trigger mode.
+enum class WeaponRecoilFamily { Pistol, Compact, Rifle, Support, Precision, Sniper, Shotgun };
 enum class WeaponFireMode { SemiAutomatic, ThreeRoundBurst, Automatic };
 enum class WeaponOpticMode { None, Low, High };
 
@@ -582,6 +584,7 @@ struct ItemDefinition
     std::optional<FireZoneUseDefinition> fireZoneUse;
     std::optional<ProximityAlarmUseDefinition> alarmUse;
     bool compatibilityOnly{};
+    WeaponRecoilFamily visualRecoilFamily{WeaponRecoilFamily::Rifle};
 };
 
 [[nodiscard]] bool itemCanEquipInSlot(

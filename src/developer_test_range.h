@@ -15,6 +15,7 @@ inline constexpr std::array<Vec2, 3> kDeveloperRangePads{{{700, 420}, {1150, 420
 
 // Panel choices come from published capabilities, never UI names.
 [[nodiscard]] std::vector<ItemDefinitionId> developerRangeWeapons();
+[[nodiscard]] const std::vector<ItemDefinitionId>& muzzleCalibrationWeapons();
 [[nodiscard]] std::vector<ItemDefinitionId> developerRangeAmmunition(const ItemDefinitionId &weapon);
 [[nodiscard]] std::vector<ItemDefinitionId> developerRangeArmor();
 [[nodiscard]] std::vector<ItemDefinitionId> developerRangeSupplies();
