@@ -3,6 +3,7 @@
 #include "profile_container_presentation.h"
 #include "ui_item_context_presentation.h"
 #include "weapon_component_domain.h"
+#include "tactical_device_domain.h"
 
 // Rows identify actual asset instances. The UI maps a selected mounted instance
 // to the existing remove command only when building an explicit action.
@@ -20,6 +21,7 @@ struct UiWeaponComponentsProjection {
     std::array<bool,kUiComponentSlotCount> supported{};
     std::array<std::optional<SDL_FPoint>, kUiComponentSlotCount> mounts{};
     std::array<SDL_FRect, kUiComponentSlotCount> slotBoxes{};
+    std::vector<WeaponLightBinding> powerDevices;
     std::optional<WeaponUseDefinition> current;
 };
 [[nodiscard]] UiWeaponComponentsProjection projectUiWeaponComponents(
@@ -32,7 +34,7 @@ inline constexpr std::size_t kUiComponentPageSize = 6;
 
 enum class UiComponentControl {
     Weapon, Choice, Slot, WeaponPrevious, WeaponNext,
-    ChoicePrevious, ChoiceNext, Confirm, Back, WeaponSelector
+    ChoicePrevious, ChoiceNext, Confirm, Back, WeaponSelector, MoreAttributes
 };
 struct UiComponentHit {
     UiComponentControl control{};
@@ -42,10 +44,11 @@ struct UiComponentHit {
     bool operator==(const UiComponentHit &) const = default;
 };
 enum class UiComponentEventKind { Down, Up, Move, Wheel };
-inline constexpr SDL_FRect kUiComponentDiagram{92, 118, 814, 241};
-inline constexpr SDL_FRect kUiComponentPicture{247, 178, 504, 119};
-inline constexpr SDL_FRect kUiComponentChoices{92, 365, 814, 100};
-inline constexpr SDL_FRect kUiComponentWeaponList{92, 118, 238, 351};
+inline constexpr SDL_FRect kUiComponentDiagram{34, 108, 850, 362};
+inline constexpr SDL_FRect kUiComponentPicture{244, 204, 451, 181};
+inline constexpr SDL_FRect kUiComponentChoices{34, 493, 850, 157};
+inline constexpr SDL_FRect kUiComponentWeaponList{230, 75, 260, 352};
+inline constexpr SDL_FRect kUiComponentAttributes{930, 174, 300, 194};
 void layoutUiComponentSlots(UiWeaponComponentsProjection &);
 [[nodiscard]] std::string_view uiComponentActionLabel(AssetInstanceId installed, AssetInstanceId choice) noexcept;
 [[nodiscard]] SDL_FRect uiComponentWeaponRow(std::size_t) noexcept;
@@ -59,3 +62,4 @@ void layoutUiComponentSlots(UiWeaponComponentsProjection &);
     bool canSelectWeapon = false, bool weaponSelectorOpen = false);
 
 [[nodiscard]] std::string_view uiWeaponSlotLabel(WeaponComponentSlot, UiLanguage);
+[[nodiscard]] std::string_view uiModificationSlotLabel(WeaponComponentSlot, UiLanguage);

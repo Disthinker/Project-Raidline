@@ -146,6 +146,13 @@ WeaponComponentPlan prepare(ProfileState &candidate, const ContentRegistry &cont
             return reject(DomainErrorCode::IncompatibleEquipment, "INCOMPATIBLE COMPONENT");
     }
     plan.before = effectiveWeaponUse(candidate, content, command.weaponAssetId);
+    const auto noteConflict = [&](const WeaponComponentDefinition &cap, WeaponMountConflictReason reason) {
+        if (const auto slot = weaponComponentSlotFor(cap, weapon->definitionId)) {
+            const WeaponMountConflict conflict{*slot, reason};
+            if (std::find(plan.mountConflicts.begin(), plan.mountConflicts.end(), conflict) == plan.mountConflicts.end())
+                plan.mountConflicts.push_back(conflict);
+        }
+    };
     std::vector<AssetInstanceId> removed;
     for (const auto &[id, asset] : candidate.assets.records())
     {
@@ -177,6 +184,7 @@ WeaponComponentPlan prepare(ProfileState &candidate, const ContentRegistry &cont
             const auto *rule = cap.mountFor(weapon->definitionId);
             if ((rule && !prerequisitesMet(*rule, parts)) || (!rail && cap.requiresUnderbarrel) ||
                 (!lightMount && cap.requiresLightMount)) {
+                noteConflict(cap, WeaponMountConflictReason::MissingMount);
                 if (id == command.componentAssetId)
                     return reject(DomainErrorCode::IncompatibleEquipment, cap.requiresLightMount
                         ? "LIGHT MOUNT REQUIRED" : cap.requiresUnderbarrel ? "UNDERBARREL RAIL REQUIRED" : "MOUNT PREREQUISITE REQUIRED");
@@ -186,10 +194,16 @@ WeaponComponentPlan prepare(ProfileState &candidate, const ContentRegistry &cont
         if (removed.empty()) {
             for (const auto &part : parts) {
                 const auto *rule = content.item(part).weaponComponent->mountFor(weapon->definitionId);
-                if (rule && std::any_of(rule->excludes.begin(),rule->excludes.end(),
-                    [&](const auto &conflict){ return parts.contains(conflict); }))
-                    return reject(DomainErrorCode::IncompatibleEquipment,"CONFLICTING COMPONENT INSTALLED");
+                if (!rule) continue;
+                for (const auto &conflict : rule->excludes) {
+                    if (!parts.contains(conflict)) continue;
+                    noteConflict(*content.item(part).weaponComponent, WeaponMountConflictReason::IncompatiblePart);
+                    noteConflict(*content.item(conflict).weaponComponent, WeaponMountConflictReason::IncompatiblePart);
+                }
             }
+            if (std::any_of(plan.mountConflicts.begin(), plan.mountConflicts.end(), [](const auto &entry) {
+                return entry.reason == WeaponMountConflictReason::IncompatiblePart;
+            })) return reject(DomainErrorCode::IncompatibleEquipment, "CONFLICTING COMPONENT INSTALLED");
             break;
         }
         for (auto id : removed) {

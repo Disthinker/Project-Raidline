@@ -13,6 +13,13 @@ struct WeaponComponentReturn
     AssetInstanceId assetId{};
     StoredAssetLocation destination;
 };
+enum class WeaponMountConflictReason { MissingMount, IncompatiblePart };
+struct WeaponMountConflict
+{
+    WeaponComponentSlot slot{};
+    WeaponMountConflictReason reason{};
+    bool operator==(const WeaponMountConflict &) const = default;
+};
 struct WeaponComponentPlan
 {
     bool canCommit{};
@@ -22,6 +29,7 @@ struct WeaponComponentPlan
     WeaponUseDefinition before;
     WeaponUseDefinition after;
     std::vector<WeaponComponentReturn> returned;
+    std::vector<WeaponMountConflict> mountConflicts;
 };
 
 [[nodiscard]] bool weaponComponentAccessible(const ProfileState &, AssetInstanceId) noexcept;

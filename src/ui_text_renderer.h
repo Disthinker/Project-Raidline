@@ -23,6 +23,7 @@ public:
   void shutdown() noexcept;
   bool loadPixelFont(const std::filesystem::path &path);
   void setPixelStyle(bool enabled) { pixelStyle_ = enabled && pixelFont_ != nullptr; }
+  [[nodiscard]] bool pixelStyle() const noexcept { return pixelStyle_; }
   void setLanguage(UiLanguage language) noexcept;
   [[nodiscard]] UiLanguage language() const noexcept;
 
