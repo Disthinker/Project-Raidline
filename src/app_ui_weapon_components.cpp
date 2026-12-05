@@ -252,6 +252,7 @@ void App::handleWeaponComponentsEvent(Kind kind, Vec2 position, int delta) {
 namespace {
 using Slot = WeaponComponentSlot;
 using SlotIcon = std::array<std::string_view,8>;
+constexpr SDL_Color ink{231,225,215,255};
 
 // Neutral category silhouettes, independent of the mounted item's inventory art.
 constexpr std::array<SlotIcon,kUiComponentSlotCount> mountIcons{{
@@ -282,7 +283,7 @@ void App::renderWeaponComponents() {
     const auto *weapon = profile.assets.find(componentWeapon_);
     const std::span<const WeaponMountConflict> conflicts = preview ? std::span{preview->mountConflicts}
                                                                   : std::span<const WeaponMountConflict>{};
-    static constexpr SDL_Color ink{231,225,215,255}, muted{177,170,159,255}, accent{226,191,149,255};
+    constexpr SDL_Color muted{177,170,159,255}, accent{226,191,149,255};
     constexpr SDL_Color warning{235,140,122,255}, good{139,199,140,255}, border{87,75,68,255};
     constexpr SDL_Color panel{25,28,31,255}, card{32,35,38,255}, focus{58,46,40,255}, conflictFill{57,38,35,255};
 
