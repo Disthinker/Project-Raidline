@@ -123,8 +123,12 @@ WeaponComponentPlan prepare(ProfileState &candidate, const ContentRegistry &cont
     { plan.error = DomainErrorCode::InvalidProfile; plan.message = validation.message; return plan; }
     if (candidate.activeBaseDefense)
         return reject(DomainErrorCode::IllegalDestination, "MODIFICATION REQUIRES BASE");
+    const bool carriedOnly = candidate.pendingRaid.has_value() || command.carriedOnly;
+    const auto accessible = [&](AssetInstanceId id) {
+        return carriedOnly ? assetIsCarried(candidate, id) : weaponComponentAccessible(candidate, id);
+    };
     const auto *weapon = candidate.assets.find(command.weaponAssetId);
-    if (!weapon || !weaponComponentAccessible(candidate, command.weaponAssetId) || !content.item(weapon->definitionId).weaponUse)
+    if (!weapon || !accessible(command.weaponAssetId) || !content.item(weapon->definitionId).weaponUse)
         return reject(DomainErrorCode::MissingAsset, "SELECT AN ACCESSIBLE WEAPON");
     // Supported platform is derived from published capabilities, not a display label.
     bool platform = false;
@@ -137,7 +141,7 @@ WeaponComponentPlan prepare(ProfileState &candidate, const ContentRegistry &cont
     if (command.componentAssetId)
     {
         const auto *component = candidate.assets.find(command.componentAssetId);
-        if (!component || !weaponComponentAccessible(candidate, component->instanceId) ||
+        if (!component || !accessible(component->instanceId) ||
             !std::holds_alternative<StoredAssetLocation>(component->location))
             return reject(DomainErrorCode::MissingAsset, "SELECT A LOOSE COMPONENT");
         const auto &definition = content.item(component->definitionId).weaponComponent;
@@ -213,7 +217,7 @@ WeaponComponentPlan prepare(ProfileState &candidate, const ContentRegistry &cont
     }
     std::vector<ProfileContainerId> containers;
     if (freed) containers.push_back(freed->container);
-    if (!candidate.pendingRaid) containers.push_back(ProfileContainerId::stash());
+    if (!carriedOnly) containers.push_back(ProfileContainerId::stash());
     for (const auto equipment : {EquipmentSlotKind::Backpack, EquipmentSlotKind::ChestRig}) {
         const auto owner = equippedAsset(candidate, equipment);
         if (!owner) continue;
@@ -241,7 +245,7 @@ WeaponComponentPlan prepare(ProfileState &candidate, const ContentRegistry &cont
             if (placement) break;
             fit(container,std::nullopt);
         }
-        if (!placement) return reject(DomainErrorCode::Capacity, candidate.pendingRaid
+        if (!placement) return reject(DomainErrorCode::Capacity, carriedOnly
             ? "CARRIED SPACE REQUIRED FOR REMOVED COMPONENTS" : "STASH SPACE REQUIRED FOR ALL REMOVED COMPONENTS");
         const auto destination = *placement;
         asset.location = destination;

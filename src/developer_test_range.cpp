@@ -158,15 +158,44 @@ bool GameSession::developerRangeAtConsole() const noexcept
                       position.y - kDeveloperRangeConsole.y) <= 180.0F;
 }
 
+const std::vector<ItemDefinitionId>& muzzleCalibrationWeapons()
+{
+    static const auto weapons=[] {
+        std::vector<ItemDefinitionId> ids;
+        for (const auto &item : publishedContentRegistry().items())
+            if (item.weaponUse && !item.compatibleEquipmentSlots.empty() && !item.compatibleMagazineDefinitionIds.empty())
+                ids.push_back(item.definitionId);
+        return ids;
+    }();
+    return weapons;
+}
+
+bool GameSession::equipMuzzleCalibrationWeapon(const ItemDefinitionId &id)
+{
+    if (!developerRange_ || !developerLightingPreset_ || saveRepository_ || profileUiCommitPending()) return false;
+    const auto &content=publishedContentRegistry();
+    for (const auto &item : content.items())
+        if (item.ammunitionUse && content.ammunitionFitsWeapon(item.definitionId,id))
+            return replaceRangeLoadout(id,item.definitionId,std::nullopt,true);
+    return false;
+}
+
 bool GameSession::grantDeveloperRangeLoadout(const ItemDefinitionId &weaponId,
     const ItemDefinitionId &ammoId, const std::optional<ItemDefinitionId> &armorId)
 {
     if (profileUiCommitPending() || !developerRangeAtConsole()) return false;
+    return replaceRangeLoadout(weaponId,ammoId,armorId,false);
+}
+
+bool GameSession::replaceRangeLoadout(const ItemDefinitionId &weaponId, const ItemDefinitionId &ammoId,
+    const std::optional<ItemDefinitionId> &armorId, bool calibration)
+{
     const auto &content = publishedContentRegistry();
     try {
         const auto &weapon = content.item(weaponId);
         const auto &ammo = content.item(ammoId);
-        if (!weapon.weaponUse || weapon.compatibilityOnly || !weapon.visualAssetsPublished ||
+        if (!weapon.weaponUse || weapon.compatibleEquipmentSlots.empty() || weapon.compatibleMagazineDefinitionIds.empty() ||
+            (!calibration && (weapon.compatibilityOnly || !weapon.visualAssetsPublished)) ||
             !ammo.ammunitionUse || !content.ammunitionFitsWeapon(ammoId, weaponId)) return false;
         ProfileState candidate = profile_;
         // Replace the disposable loadout atomically; preserve the session's ID high-water mark.
@@ -189,6 +218,11 @@ bool GameSession::grantDeveloperRangeLoadout(const ItemDefinitionId &weaponId,
             static_cast<void>(equip(*armorId, EquipmentSlotKind::BodyArmor));
         }
         if (!addSupply(candidate, ammo) || !addSupply(candidate, content.item(alpha_content::medkit))) return false;
+        if (calibration) {
+            // Give loose parts; installation always goes through the ordinary gunsmith.
+            for (const auto &part : content.items())
+                if (weaponComponentSlotFor(part,weaponId)) addSupply(candidate,part);
+        }
         ++candidate.revision;
         if (!validateProfileState(candidate, content).valid) return false;
         raidActionState_.cancel();

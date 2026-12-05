@@ -114,6 +114,7 @@ struct ShotPresentationSnapshot
     Vec2 direction{};
     TracerStyle tracerStyle{TracerStyle::Weak};
     float tracerOpacity{0.42F};
+    float travelled{}, maximumDistance{};
 };
 
 [[nodiscard]]

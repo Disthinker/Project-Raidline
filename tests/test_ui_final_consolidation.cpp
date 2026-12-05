@@ -84,11 +84,8 @@ struct UiFinalConsolidationTestAccess {
     a.renderer_=r; a.settingsPath_=path; ASSERT_TRUE(a.uiTextRenderer_.initialize(r)); a.uiTextRenderer_.setRasterScale(scale);
   }
   static void detach(App &a) {
-    a.indoorInformationLayer_.reset();a.indoorShadowMask_.reset();
-    a.raidVisibilityV6_.reset();
-    a.backgroundTexture_.reset();a.playerAtlas_.reset(); a.scavengerIdleTexture_.reset();a.scavengerMoveTexture_.reset();a.enemyMoveHorizontalTexture_.reset();
-    for(auto &texture:a.worldItemTextures_)texture.reset();for(auto &texture:a.inventoryItemTextures_)texture.reset();
-    a.uiTextRenderer_.shutdown(); a.renderer_=nullptr;
+      a.releaseRenderResources();
+      a.renderer_ = nullptr;
   }
 };
 namespace {

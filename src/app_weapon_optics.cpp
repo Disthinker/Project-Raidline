@@ -161,7 +161,12 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
     if (!selectFullTarget(renderer_, target) ||
         !SDL_SetTextureBlendMode(composite, SDL_BLENDMODE_NONE) ||
         !drawUiWeaponOpticLens(renderer_, composite, view)) return false;
-    return high || drawOwnAvatar();
+    if (!high && !drawOwnAvatar()) return false;
+    if (lightingConsoleEnabled_ && muzzleCross_) {
+        if (!selectFullTarget(renderer_, target)) return false;
+        renderMuzzleCross(&view);
+    }
+    return true;
 }
 
 void App::renderRaidOpticActivity()

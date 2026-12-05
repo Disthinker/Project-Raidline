@@ -151,7 +151,7 @@ void App::handleLightingConsoleClick(MousePosition position)
     if (!action || !lightingConsoleEnabled_) return;
     auto preset = gameSession_.developerLightingPreset();
     if (!preset && *action != A::Day && *action != A::Night &&
-        *action != A::DarkRoom && *action != A::Close) return;
+        *action != A::DarkRoom && *action != A::MuzzleCross && *action != A::Close) return;
     switch (*action) {
     case A::Close:
         developerRangePanelOpen_ = false;
@@ -165,6 +165,21 @@ void App::handleLightingConsoleClick(MousePosition position)
     case A::Door:
         uiMessage_ = gameSession_.toggleDeveloperLightingDoor() ? "" : "门口被占用，请移开后再试";
         return;
+    case A::MuzzleCross:
+        muzzleCross_ = !muzzleCross_;
+        return;
+    case A::PreviousGun:
+    case A::NextGun: {
+        const auto &weapons=muzzleCalibrationWeapons();
+        if (weapons.empty()) return;
+        const auto step=*action==A::NextGun ? 1U : weapons.size()-1;
+        const auto index=(muzzleWeaponIndex_+step)%weapons.size();
+        if (gameSession_.equipMuzzleCalibrationWeapon(weapons[index])) {
+            muzzleWeaponIndex_=index;
+            uiMessage_=publishedContentRegistry().item(weapons[index]).displayName;
+        } else uiMessage_="无法发放该测试配装";
+        return;
+    }
     case A::Observation:
         lightingConsoleObservation_ = !lightingConsoleObservation_;
         return;
@@ -188,6 +203,12 @@ void App::handleLightingConsoleClick(MousePosition position)
     }
     lightingConsoleAmbient_ = *preset == DeveloperLightingPreset::Day ? 0.94F :
         *preset == DeveloperLightingPreset::Night ? 0.25F : 0.07F;
+    muzzleVfx_.clear();
+    gunsmithArt_.invalidateProfileCache();
+    currentMuzzle_.reset();
+    const auto &weapons=muzzleCalibrationWeapons();
+    const auto starter=std::find(weapons.begin(),weapons.end(),ItemDefinitionId{"item.weapon.rifle_5_45_service"});
+    muzzleWeaponIndex_=starter==weapons.end()?0:static_cast<std::size_t>(starter-weapons.begin());
     lightingConsoleObservation_ = lightingConsoleBlockers_ = false;
     pendingRelativeAimMotion_ = {};
     worldAimPointerAnchor_ = raidWorldToScreen(gameSession_.world().weaponAimWorldPosition(),
@@ -228,16 +249,27 @@ void App::renderLightingConsole()
     button(A::Observation, lightingConsoleObservation_ && active ? "观察线：开" : "观察线：关", active, active && lightingConsoleObservation_);
     button(A::Blockers, lightingConsoleBlockers_ && active ? "遮挡框：开" : "遮挡框：关", active, active && lightingConsoleBlockers_);
     button(A::Door, active && !gameSession_.developerLightingDoorOpen() ? "打开门扇" : "关闭门扇", active);
+    button(A::MuzzleCross, muzzleCross_ ? "枪口十字点：开" : "枪口十字点：关", true, muzzleCross_);
+    button(A::PreviousGun, "上一把枪", active);
+    button(A::NextGun, "下一把枪", active);
     const std::string_view hint = !uiMessage_.empty() ? std::string_view{uiMessage_} :
+        muzzleCross_ ? "青色＋ 当前枪口   ·   橙色× 上次击发" :
         active ? "U 开关手电   ·   右键瞄准   ·   F8 返回调试台" :
                  "选择场景即可携带手电、低倍镜和照明弹进入。";
-    uiFinalText(renderer_, uiTextRenderer_, {376,453,528,60}, hint, 15, 2, muted);
+    uiFinalText(renderer_, uiTextRenderer_, {376,474,528,28}, hint, 15, 2, muted);
     if (active) {
         const auto exposure = raidVisibilityV6_.exposure(kDeveloperVisibilityProbe);
         const auto numbers = fmt::format("补给箱清晰 {}%  ·  显露 {}%  ·  半径 {:.0f} / {:.0f}",
             std::lround(exposure.sharpness*100),std::lround(exposure.coverage*100),
             raidVisibilityV6_.radius(),raidVisibilityV6_.forwardRadius());
-        uiFinalText(renderer_, uiTextRenderer_, {376,504,528,32}, numbers, 15, 1, muted);
+        bool missingMuzzleArt=false;
+        if (muzzleCross_) {
+            const auto &parts=gunsmithArt_.mountedParts(gameSession_.profile(),publishedContentRegistry(),
+                                                       playerWeaponPose_.frame().weaponId);
+            missingMuzzleArt=std::any_of(parts.begin(),parts.end(),[](const auto &p){return p.slot=="muzzle";});
+        }
+        uiFinalText(renderer_, uiTextRenderer_, {376,504,528,32},
+            missingMuzzleArt ? "消音器缺少侧视图，十字点标记当前可见枪口" : numbers, 15, 1, muted);
     }
     button(A::Exit, "返回主菜单", active);
     button(A::Reset, "重置当前场景", active);

@@ -217,6 +217,7 @@ public:
     [[nodiscard]] bool developerRangeAtConsole() const noexcept;
     [[nodiscard]] bool grantDeveloperRangeLoadout(const ItemDefinitionId &weapon,
         const ItemDefinitionId &ammunition, const std::optional<ItemDefinitionId> &armor);
+    [[nodiscard]] bool equipMuzzleCalibrationWeapon(const ItemDefinitionId&);
     [[nodiscard]] bool grantDeveloperRangeItem(const ItemDefinitionId &item);
     [[nodiscard]] bool resetDeveloperRangeEnemies(const EnemyCombatDefinitionId &enemy,
         std::size_t pad, std::size_t count);
@@ -433,6 +434,7 @@ public:
     [[nodiscard]] std::optional<AssetInstanceId>
     activeAlphaWeapon() const noexcept;
 
+    [[nodiscard]] WeaponUseDefinition equippedWeaponUse(AssetInstanceId weapon) const;
     [[nodiscard]] std::optional<DeveloperWeaponTuningSnapshot>
     developerWeaponTuning() const;
     [[nodiscard]] bool adjustDeveloperWeaponTuning(
@@ -685,6 +687,7 @@ private:
     bool processGrenadeExplosion(std::optional<IncomingDamageCommand> *dailyDamage=nullptr);
     friend struct NoiseDecoyUiTestAccess;
     friend struct BaseDailyCheckpointTestAccess;
+    bool replaceRangeLoadout(const ItemDefinitionId&,const ItemDefinitionId&,const std::optional<ItemDefinitionId>&, bool calibration);
     bool developerRange_{};
     std::optional<DeveloperLightingPreset> developerLightingPreset_;
     ProfileState profile_;

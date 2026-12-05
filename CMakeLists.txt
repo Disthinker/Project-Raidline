@@ -530,6 +530,7 @@ add_library(raidline_sdl_client STATIC
     src/raid_urban_wildlife_art.cpp
     src/authored_weapon_layer.h
     src/authored_weapon_layer.cpp
+    src/player_muzzle_vfx.cpp
     src/app_throwable.cpp
     src/app_raid_smoke.cpp
     src/app_raid_barrels.cpp

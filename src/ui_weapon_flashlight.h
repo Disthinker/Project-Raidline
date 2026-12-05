@@ -5,6 +5,8 @@
 #include <span>
 #include <vector>
 
+class UiRaidVisibilityV6;
+
 struct UiFlashlightAim
 {
     Vec2 origin, direction;
@@ -29,3 +31,7 @@ class UiWeaponFlashlight
     std::vector<SDL_Vertex> vertices_;
     std::vector<int> indices_;
 };
+
+// World-space light on existing receivers. Visibility is sampled read-only.
+void drawUiMuzzleLight(SDL_Renderer *, Vec2 source, Vec2 direction, float radius, float intensity,
+                       std::span<const Rect> walls, const UiRaidVisibilityV6 *visibility);

@@ -1059,6 +1059,7 @@
     },
     {
       "id": "item.weapon.pistol_basic",
+      "visual_recoil_family": "pistol",
       "compatibility_only": true,
       "display_name": "Pistol",
       "category": "weapon",
@@ -1101,6 +1102,7 @@
     },
     {
       "id": "item.weapon.rifle_basic",
+      "visual_recoil_family": "rifle",
       "compatibility_only": true,
       "display_name": "Rifle",
       "category": "weapon",
@@ -1343,6 +1345,7 @@
     },
     {
       "id": "item.weapon.carbine_5_45_compact",
+      "visual_recoil_family": "compact",
       "compatibility_only": true,
       "display_name": "Compact 5.45 Carbine",
       "category": "weapon",
@@ -1362,6 +1365,7 @@
     },
     {
       "id": "item.weapon.rifle_5_45_service",
+      "visual_recoil_family": "rifle",
       "compatibility_only": true,
       "display_name": "Service 5.45 Rifle",
       "category": "weapon",
@@ -1381,6 +1385,7 @@
     },
     {
       "id": "item.weapon.dmr_7_62x51_service",
+      "visual_recoil_family": "precision",
       "compatibility_only": true,
       "display_name": "7.62 Precision Rifle",
       "category": "weapon",
@@ -1400,6 +1405,7 @@
     },
     {
       "id": "item.weapon.lmg_7_62x51_service",
+      "visual_recoil_family": "support",
       "compatibility_only": true,
       "display_name": "7.62 Support Machine Gun",
       "category": "weapon",
@@ -2279,6 +2285,7 @@
     },
     {
       "id": "item.weapon.g17",
+      "visual_recoil_family": "pistol",
       "display_name": "G17",
       "category": "weapon",
       "inventory": {
@@ -2341,6 +2348,7 @@
     },
     {
       "id": "item.weapon.mp5",
+      "visual_recoil_family": "compact",
       "display_name": "MP5",
       "category": "weapon",
       "inventory": {
@@ -2406,6 +2414,7 @@
     },
     {
       "id": "item.weapon.pkm",
+      "visual_recoil_family": "support",
       "display_name": "PKM",
       "category": "weapon",
       "inventory": {
@@ -2467,6 +2476,7 @@
     },
     {
       "id": "item.weapon.awm",
+      "visual_recoil_family": "sniper",
       "display_name": "AWM",
       "category": "weapon",
       "inventory": {
@@ -2529,6 +2539,7 @@
     },
     {
       "id": "item.weapon.m14",
+      "visual_recoil_family": "precision",
       "display_name": "M14",
       "category": "weapon",
       "inventory": {
@@ -2591,6 +2602,7 @@
     },
     {
       "id": "item.weapon.akm",
+      "visual_recoil_family": "rifle",
       "display_name": "AKM",
       "category": "weapon",
       "inventory": {
@@ -2654,6 +2666,7 @@
     },
     {
       "id": "item.weapon.s12k",
+      "visual_recoil_family": "shotgun",
       "display_name": "S12K",
       "category": "weapon",
       "inventory": {
@@ -2716,6 +2729,7 @@
     },
     {
       "id": "item.weapon.m4a1",
+      "visual_recoil_family": "rifle",
       "display_name": "M4A1",
       "category": "weapon",
       "inventory": {
