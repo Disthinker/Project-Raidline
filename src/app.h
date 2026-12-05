@@ -986,6 +986,9 @@ private:
     std::size_t componentChoicePage_{};
     bool componentActionSelected_{};
     std::optional<UiComponentHit> componentPress_;
+    bool componentSecondaryAttributes_{};
+    Vec2 componentPointer_{-1,-1};
+    Uint64 componentSlotSelectedAt_{};
     int componentDetailScroll_{};
     UiWeaponComponentsProjection componentRows_;
     std::optional<ProfileRevision> componentRowsRevision_;

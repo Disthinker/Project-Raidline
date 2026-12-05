@@ -64,73 +64,26 @@ UiWeaponComponentsProjection projectUiWeaponComponents(const ProfileState &p, co
     if (mountedChoice) result.choices.insert(result.choices.begin(), std::move(*mountedChoice));
     return result;
 }
-namespace {
-enum class MountEdge { Top, Bottom, Left, Right, Count };
-
-MountEdge preferredEdge(WeaponComponentSlot slot, const std::optional<SDL_FPoint> &anchor)
-{
-    const float centerX = kUiComponentPicture.x + kUiComponentPicture.w / 2;
-    switch (slot) {
-    case WeaponComponentSlot::Barrel:
-    case WeaponComponentSlot::Muzzle:
-    case WeaponComponentSlot::Stock:
-        if (anchor) return anchor->x < centerX ? MountEdge::Left : MountEdge::Right;
-        return slot == WeaponComponentSlot::Stock ? MountEdge::Left : MountEdge::Right;
-    case WeaponComponentSlot::Grip:
-    case WeaponComponentSlot::Magazine:
-    case WeaponComponentSlot::RearGrip:
-        return MountEdge::Bottom;
-    case WeaponComponentSlot::Optic:
-    case WeaponComponentSlot::Tactical:
-        return MountEdge::Top;
-    default:
-        if (!anchor) return MountEdge::Top;
-        const float dx = (anchor->x - centerX) / (kUiComponentPicture.w / 2);
-        const float dy = (anchor->y - kUiComponentPicture.y) / (kUiComponentPicture.h / 2) - 1;
-        if (std::abs(dx) > std::abs(dy)) return dx < 0 ? MountEdge::Left : MountEdge::Right;
-        return dy < 0 ? MountEdge::Top : MountEdge::Bottom;
-    }
-}
-}
-
 void layoutUiComponentSlots(UiWeaponComponentsProjection &rows)
 {
-    rows.slotBoxes = {};
-    std::array<std::vector<std::size_t>, static_cast<std::size_t>(MountEdge::Count)> bands;
-    for (std::size_t i = 0; i < rows.supported.size(); ++i) {
-        if (rows.supported[i]) {
-            const auto edge = preferredEdge(static_cast<WeaponComponentSlot>(i), rows.mounts[i]);
-            bands[static_cast<std::size_t>(edge)].push_back(i);
-        }
-    }
-    constexpr float width = 108, height = 50, gap = 8;
-    constexpr float left = kUiComponentDiagram.x + 12;
-    constexpr float right = kUiComponentDiagram.x + kUiComponentDiagram.w - 12;
-    for (std::size_t band = 0; band < bands.size(); ++band) {
-        auto &slots = bands[band];
-        if (slots.empty()) continue;
-        const bool horizontal = band < static_cast<std::size_t>(MountEdge::Left);
-        const auto position = [&](std::size_t i) {
-            if (rows.mounts[i]) return horizontal ? rows.mounts[i]->x : rows.mounts[i]->y;
-            // Uncalibrated mounts still get a reachable card, without an invented anchor.
-            return horizontal ? (left + right) / 2 : 238.0F;
-        };
-        std::stable_sort(slots.begin(), slots.end(),
-            [&](std::size_t a, std::size_t b) { return position(a) < position(b); });
-        const float start = horizontal ? left : 175;
-        const float end = horizontal ? right : 299;
-        const float extent = std::min(horizontal ? width : height,
-            (end - start - gap * static_cast<float>(slots.size() - 1)) / static_cast<float>(slots.size()));
-        float next = start;
-        for (std::size_t n = 0; n < slots.size(); ++n) {
-            const float available = end - extent - (extent + gap) * static_cast<float>(slots.size() - n - 1);
-            const auto i = slots[n];
-            const float along = std::clamp(position(i) - extent / 2, next, std::max(next, available));
-            if (horizontal) rows.slotBoxes[i] = {along, band == 0 ? 122.0F : 303.0F, extent, height};
-            else rows.slotBoxes[i] = {band == 2 ? left : right - width, along, width, extent};
-            next = along + extent + gap;
-        }
-    }
+    // Reserve positions by mount so compatible options can appear without shifting neighbouring cards.
+    constexpr std::array<SDL_FRect,kUiComponentSlotCount> seats{{
+        {710,204,174,60}, // barrel
+        {238,122,205,60}, // handguard
+        {448,401,177,60}, // front grip
+        {38,204,190,60},  // light
+        {710,342,174,58}, // muzzle
+        {475,122,205,60}, // optic
+        {38,342,190,58},  // stock
+        {252,401,177,60}, // magazine
+        {38,401,190,60},  // rear grip
+        {38,273,190,60},  // special
+        {710,273,174,60}, // tactical
+        {644,401,177,60}, // auxiliary light
+        {710,122,174,60}  // laser
+    }};
+    for (std::size_t i=0; i<seats.size(); ++i)
+        rows.slotBoxes[i]=rows.supported[i] ? seats[i] : SDL_FRect{};
 }
 
 std::string_view uiComponentActionLabel(AssetInstanceId installed, AssetInstanceId choice) noexcept
@@ -139,23 +92,24 @@ std::string_view uiComponentActionLabel(AssetInstanceId installed, AssetInstance
     return installed && choice ? "Replace part" : "Confirm installation";
 }
 
-SDL_FRect uiComponentWeaponRow(std::size_t i) noexcept { return {102, 126 + 51.0F * i, 218, 46}; }
-SDL_FRect uiComponentChoiceRow(std::size_t i) noexcept { return {102 + 133.0F * i, 371, 125, 61}; }
+SDL_FRect uiComponentWeaponRow(std::size_t i) noexcept { return {242, 85 + 51.0F * i, 235, 46}; }
+SDL_FRect uiComponentChoiceRow(std::size_t i) noexcept { return {48 + 138.0F * i, 535, 128, 63}; }
 SDL_FRect uiComponentSlot(std::size_t i, const UiWeaponComponentsProjection &rows) noexcept
 {
     return i < rows.slotBoxes.size() ? rows.slotBoxes[i] : SDL_FRect{};
 }
-SDL_FRect uiComponentDetails() noexcept { return {928, 118, 252, 347}; }
+SDL_FRect uiComponentDetails() noexcept { return {929, 421, 299, 134}; }
 SDL_FRect uiComponentControl(UiComponentControl c) noexcept
 {
     switch (c) {
-    case UiComponentControl::WeaponPrevious: return {102, 435, 54, 28};
-    case UiComponentControl::WeaponNext: return {266, 435, 54, 28};
-    case UiComponentControl::ChoicePrevious: return {102, 438, 68, 27};
-    case UiComponentControl::ChoiceNext: return {819, 438, 68, 27};
-    case UiComponentControl::Confirm: return {932, 606, 244, 37};
-    case UiComponentControl::Back: return {1014, 71, 166, 32};
-    case UiComponentControl::WeaponSelector: return {326, 71, 220, 32};
+    case UiComponentControl::WeaponPrevious: return {242, 395, 54, 27};
+    case UiComponentControl::WeaponNext: return {423, 395, 54, 27};
+    case UiComponentControl::ChoicePrevious: return {48, 611, 58, 27};
+    case UiComponentControl::ChoiceNext: return {808, 611, 58, 27};
+    case UiComponentControl::Confirm: return {931, 604, 297, 40};
+    case UiComponentControl::Back: return {1041, 16, 205, 42};
+    case UiComponentControl::WeaponSelector: return {230, 20, 248, 38};
+    case UiComponentControl::MoreAttributes: return {930, 376, 298, 28};
     default: return {};
     }
 }
@@ -190,6 +144,8 @@ std::optional<UiComponentHit> hitUiWeaponComponents(Vec2 p, const UiWeaponCompon
     }
     for (std::size_t i = 0; i < kUiComponentSlotCount; ++i)
         if (rows.supported[i] && uiContains(uiComponentSlot(i, rows), p)) return UiComponentHit{Control::Slot, i};
+    if (rows.current && uiContains(uiComponentControl(Control::MoreAttributes), p))
+        return UiComponentHit{Control::MoreAttributes};
     if (command && uiContains(uiComponentControl(Control::Confirm), p)) return UiComponentHit{Control::Confirm, 0, 0, command};
     return std::nullopt;
 }
@@ -213,5 +169,18 @@ std::string_view uiWeaponSlotLabel(WeaponComponentSlot slot, UiLanguage language
         if (key == "tactical") return language == UiLanguage::English ? "TACTICAL" : "战术配件";
         return key;
     }
+    }
+}
+
+
+std::string_view uiModificationSlotLabel(WeaponComponentSlot slot, UiLanguage language)
+{
+    switch (slot) {
+    case WeaponComponentSlot::Tactical:
+    case WeaponComponentSlot::AuxiliaryLight:
+    case WeaponComponentSlot::Laser:
+        return language == UiLanguage::English ? "TACTICAL" : "战术";
+    default:
+        return uiWeaponSlotLabel(slot,language);
     }
 }

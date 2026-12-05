@@ -232,6 +232,8 @@ TEST_F(UiWeaponComponentsTest, RestoreListsEveryCascadingPartAndReturnsAllWithOr
     install(rail); install(grip);
     A::open(*app, find(rifle)); slot(WeaponComponentSlot::Handguard); selectInstalled();
     ASSERT_TRUE(A::preview(*app)->canCommit); ASSERT_EQ(A::preview(*app)->returned.size(), 2);
+    EXPECT_EQ(A::preview(*app)->mountConflicts,
+              (std::vector<WeaponMountConflict>{{WeaponComponentSlot::Grip, WeaponMountConflictReason::MissingMount}}));
     const auto returned = A::preview(*app)->returned;
     draw("cascade"); control(Control::Confirm);
     for (const auto &r : returned) EXPECT_EQ(std::get<StoredAssetLocation>(profile().assets.find(r.assetId)->location), r.destination);
@@ -250,7 +252,7 @@ TEST_F(UiWeaponComponentsTest, MoveOutsideAndBackCancelsPress) {
 }
 TEST_F(UiWeaponComponentsTest, WheelCancelsPressAndInvisibleSelection) {
     select(find(barrel)); const auto before = profileStateFingerprint(profile()); const auto p = center(uiComponentControl(Control::Confirm));
-    pointer(p, true); A::frame(*app); wheel({500, 400}, 1); pointer(p, false); A::frame(*app);
+    pointer(p, true); A::frame(*app); wheel(center(kUiComponentChoices), 1); pointer(p, false); A::frame(*app);
     EXPECT_FALSE(A::action(*app)); EXPECT_EQ(profileStateFingerprint(profile()), before);
 }
 TEST_F(UiWeaponComponentsTest, FocusLossCancelsArmedConfirmationAcrossFrames) {
@@ -412,6 +414,8 @@ TEST_F(UiWeaponComponentsTest, EmptyWeaponListIsReadableAndDoesNotSendEmptyComma
 }
 
 TEST_F(UiWeaponComponentsTest, EverySlotIncludingOpticHasItsOwnHitTargetAndKeepsBrowsingReadOnly) {
+    for (auto slot : {WeaponComponentSlot::Tactical, WeaponComponentSlot::AuxiliaryLight, WeaponComponentSlot::Laser})
+        EXPECT_EQ(uiModificationSlotLabel(slot, UiLanguage::SimplifiedChinese), "战术");
     const auto before = profileStateFingerprint(profile());
     const auto &rows = A::rows(*app);
     ASSERT_EQ(rows.installed.size(), kUiComponentSlotCount);
@@ -701,7 +705,7 @@ TEST_F(UiWeaponComponentsTest, InventoryMountOpensPickerAndMouseMotionPreviewsWi
     const auto pos = std::find_if(rows.choices.begin(), rows.choices.end(), [id](const auto& r) { return r.id == id; });
     ASSERT_NE(pos, rows.choices.end());
     const auto target = uiComponentChoiceRow(static_cast<std::size_t>(pos - rows.choices.begin()) % kUiComponentPageSize);
-    EXPECT_LT(target.y + target.h, 481.0F);
+    EXPECT_LE(target.y + target.h, kUiComponentChoices.y + kUiComponentChoices.h);
     const auto motion = [&](Vec2 point) {
         SDL_Event e{}; e.type = SDL_EVENT_MOUSE_MOTION;
         e.motion.x = point.x; e.motion.y = point.y; ASSERT_TRUE(SDL_PushEvent(&e));
