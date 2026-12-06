@@ -1,5 +1,7 @@
 #include "app.h"
+#include "weapon_ammo_domain.h"
 #include "raid_camera.h"
+#include "developer_test_range.h"
 #include "player_transition.h"
 #include "test_temp_directory.h"
 #include "save_repository.h"
@@ -16,12 +18,59 @@
 #include <memory>
 #include <set>
 #include <thread>
+#include <utility>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 
 struct RaidLightConeVisibilityUiTestAccess
 {
+    static bool loadMuzzleTrial(App &a) {
+        a.lightingConsoleEnabled_=true;
+        return a.loadTextures();
+    }
+    static void muzzleTick(App &a,const GameplayInput &input,float dt) {
+        a.gameFlow_.update(input,dt);
+        a.samplePlayerWeaponPose(input,dt);
+    }
+    static void muzzleConsole(App &a,MousePosition at) { a.handleLightingConsoleClick(at); }
+    static void lightReceivers(App &a, float ambient) {
+        a.renderMuzzleLighting(ambient,a.gameSession_.world().weaponLightWalls(),&a.raidVisibilityV6_);
+    }
+    static PlayerMuzzleVfx exchangeShotEffects(App &a, PlayerMuzzleVfx replacement = {}) {
+        return std::exchange(a.muzzleVfx_, std::move(replacement));
+    }
+    static void sampleMuzzleOnly(App &a,const GameplayInput &input) {a.samplePlayerWeaponPose(input,0);}
+    static bool muzzleMarkersEnabled(const App &a) {return a.muzzleCross_ && a.lightingConsoleEnabled_;}
+    static auto currentMuzzle(const App &a) {return a.currentMuzzle_;}
+    static auto lastMuzzle(const App &a) {return a.muzzleVfx_.last();}
+    static auto recoil(const App &a, AssetInstanceId weapon) { return a.muzzleVfx_.recoilOffset(weapon); }
+    static void rangePart(App &a, AssetInstanceId weapon, WeaponComponentSlot slot, AssetInstanceId part) {
+        a.windowHasInputFocus_ = true;
+        a.inventoryOverlayState_.openPlayerInventory();
+        ASSERT_TRUE(a.openWeaponComponentsUi(weapon));
+        a.inventoryWeaponComponentsOpen_ = true;
+        const auto click = [&](SDL_FRect box) {
+            const Vec2 at{box.x + box.w/2, box.y + box.h/2};
+            a.handleWeaponComponentsEvent(UiComponentEventKind::Down, at);
+            a.handleWeaponComponentsEvent(UiComponentEventKind::Up, at);
+        };
+        const auto index = static_cast<std::size_t>(slot);
+        ASSERT_TRUE(a.componentRows_.supported[index]);
+        click(uiComponentSlot(index,a.componentRows_));
+        const auto &choices = a.componentRows_.choices;
+        const auto found = std::find_if(choices.begin(),choices.end(),[&](const auto &row) {return row.id == part;});
+        ASSERT_NE(found,choices.end());
+        const auto i = static_cast<std::size_t>(found - choices.begin());
+        ASSERT_LT(i,kUiComponentPageSize);
+        click(uiComponentChoiceRow(i));
+        ASSERT_TRUE(a.componentActionSelected_);
+        ASSERT_TRUE(a.weaponComponentPreview().canCommit) << a.weaponComponentPreview().message;
+        click(uiComponentControl(UiComponentControl::Confirm));
+        a.consumeProfileUiCompletions();
+        a.closeWeaponComponentsUi();
+        a.closeInventory();
+    }
     static void feedbackWorld(App &a)
     {
         RaidWorldConfig c;
@@ -217,16 +266,8 @@ struct RaidLightConeVisibilityUiTestAccess
             SDL_SetTextureAlphaMod(a.enemyMoveHorizontalTexture_.get(), alpha));
     }
     static Vec2 camera(App &a) { return a.raidWorldCameraOffset(); }
-    static void detach(App &a)
-    {
-        a.frontierSurfaceArt_ = FrontierSurfaceArt{};
-        a.frontierRoadArt_ = FrontierRoadArt{};
-        a.largeRaidScene_.reset();
-        a.indoorInformationLayer_.reset();
-        a.indoorShadowMask_.reset();
-        a.enemyMoveHorizontalTexture_.reset();
-        a.playerAtlas_.reset();
-        a.uiTextRenderer_.shutdown();
+    static void detach(App &a) {
+        a.releaseRenderResources();
         a.renderer_ = nullptr;
     }
     static void sprites(App &a)
@@ -1785,3 +1826,343 @@ INSTANTIATE_TEST_SUITE_P(Frontier, BirdEncounterWalkTest, testing::Values(
     BirdWalkCase{11560031984868847711ULL, true}, BirdWalkCase{11560031984868847711ULL, false},
     BirdWalkCase{319U, true}, BirdWalkCase{927U, false}));
 } // namespace
+
+#ifndef NDEBUG
+class PlayerMuzzleConsoleIntegrationTest : public ::testing::Test {
+protected:
+    raidline::test::TemporaryDirectory temporary;
+    std::filesystem::path path;
+    std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> target{nullptr,SDL_DestroySurface};
+    std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> renderer{nullptr,SDL_DestroyRenderer};
+    std::unique_ptr<App> app;
+    void SetUp() override {
+        temporary.claim("raidline-muzzle-console-", "app");
+        path = temporary.path() / "test-profiles" / "lighting-console-v6";
+        std::filesystem::create_directories(path);
+        ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
+        target.reset(SDL_CreateSurface(1280,720,SDL_PIXELFORMAT_RGBA32));
+        ASSERT_TRUE(target);
+        renderer.reset(SDL_CreateSoftwareRenderer(target.get()));
+        ASSERT_TRUE(renderer);
+        app = std::make_unique<App>();
+        ASSERT_TRUE(A::attach(*app,renderer.get()));
+        ASSERT_TRUE(A::loadMuzzleTrial(*app)) << SDL_GetError();
+        A::flow(*app).configurePersistence(path);
+    }
+    void TearDown() override {
+        EXPECT_FALSE(std::filesystem::exists(path/"profile.json"));
+        app.reset();
+        renderer.reset();
+        target.reset();
+        SDL_Quit();
+    }
+};
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, F8PresetFreezesOnlyAcceptedShotsAndClearsBothMarkersOnReset)
+{
+    A::muzzleConsole(*app,{400,448}); // same buttons used by F8
+    ASSERT_TRUE(A::muzzleMarkersEnabled(*app));
+    A::muzzleConsole(*app,{820,220});
+    ASSERT_TRUE(A::flow(*app).gameSession().developerLightingPreset()==DeveloperLightingPreset::DarkRoom);
+    GameplayInput input;
+    input.aimWorldPosition={1120,650};
+    A::muzzleTick(*app,input,.016F);
+    ASSERT_TRUE(A::currentMuzzle(*app));
+    ASSERT_FALSE(A::lastMuzzle(*app));
+    auto &session=A::flow(*app).gameSession();
+    const auto weapon=*session.activeAlphaWeapon();
+    const auto mag=*installedMagazine(session.profile(),weapon);
+    const auto before=session.profile().assets.find(mag)->magazineRounds.size();
+    input.fireJustPressed=true;
+    A::muzzleTick(*app,input,.016F);
+    ASSERT_LT(session.profile().assets.find(mag)->magazineRounds.size(),before);
+    ASSERT_TRUE(A::lastMuzzle(*app));
+    const auto frozen=*A::lastMuzzle(*app);
+    EXPECT_FLOAT_EQ(frozen.muzzle.x,A::currentMuzzle(*app)->x);
+    EXPECT_FLOAT_EQ(frozen.muzzle.y,A::currentMuzzle(*app)->y);
+    input.fireJustPressed=false;
+    input.aimWorldPosition={240,630};
+    for (int i=0;i<30;++i) A::muzzleTick(*app,input,.016F);
+    const auto live=*A::currentMuzzle(*app);
+    EXPECT_GT(std::hypot(live.x-frozen.muzzle.x,live.y-frozen.muzzle.y),8.F);
+    ASSERT_TRUE(A::lastMuzzle(*app));
+    EXPECT_EQ(A::lastMuzzle(*app)->id,frozen.id);
+    EXPECT_FLOAT_EQ(A::lastMuzzle(*app)->muzzle.x,frozen.muzzle.x);
+    const auto hasMarker=[&](Vec2 pixel,bool current) {
+        for (int dy=-4;dy<=4;++dy) for (int dx=-4;dx<=4;++dx) {
+            Uint8 r{},g{},b{},alpha{};
+            if (!SDL_ReadSurfacePixel(target.get(),int(std::round(pixel.x))+dx,int(std::round(pixel.y))+dy,&r,&g,&b,&alpha)) continue;
+            if (current ? (r<130 && g>190 && b>170) : (r>205 && g>125 && g<220 && b<115)) return true;
+        }
+        return false;
+    };
+    A::scene(*app);
+    ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+    const Vec2 camera = ordinaryOpticTestCamera(session.world());
+    EXPECT_TRUE(hasMarker(raidWorldToScreen(live, camera), true));
+    EXPECT_TRUE(hasMarker(raidWorldToScreen(frozen.muzzle, camera), false));
+    for (const auto mode : {WeaponOpticMode::Low,WeaponOpticMode::High}) {
+        auto &world=const_cast<GameplayWorld&>(session.world());
+        const auto center=opticTestPlayerCenter(world);
+        const auto anchor=raidWorldToScreen({center.x-43,center.y},ordinaryOpticTestCamera(world));
+        prepareTestOptic(session,mode,anchor);
+        auto aim=opticTestInput(world,anchor);
+        const auto check=[&] {
+            ASSERT_TRUE(world.weaponOpticView());
+            const auto &view=*world.weaponOpticView();
+            A::sampleMuzzleOnly(*app,aim);
+            ASSERT_TRUE(A::currentMuzzle(*app));
+            ASSERT_TRUE(A::paintOptic(*app,view));
+            SDL_RenderPresent(renderer.get());
+            EXPECT_TRUE(hasMarker(view.worldToScreen(*A::currentMuzzle(*app)),true)) << static_cast<int>(mode);
+            EXPECT_TRUE(hasMarker(view.worldToScreen(frozen.muzzle),false)) << static_cast<int>(mode);
+            EXPECT_EQ(A::lastMuzzle(*app)->id,frozen.id);
+        };
+        for (int i=0;i<48;++i) {
+            world.update(aim,1.F/60);
+            if (i==4 || i==47) check();
+        }
+        aim.aimDownSights=false;
+        for (int i=0;i<48;++i) {
+            world.update(aim,1.F/60);
+            if (i==3) check();
+        }
+    }
+    A::muzzleConsole(*app,{620,570});
+    ASSERT_FALSE(A::lastMuzzle(*app));
+    for (int lane=0;lane<3;++lane) {
+        A::muzzleConsole(*app,{620,570});
+        auto &world=const_cast<GameplayWorld&>(session.world());
+        if (lane==1) ASSERT_TRUE(session.toggleDeveloperLightingDoor());
+        ASSERT_EQ(session.developerLightingDoorOpen(),lane!=1);
+        const float y=lane==0 ? 500.F : 640.F;
+        const float half=world.player().size()*.5F;
+        ASSERT_TRUE(const_cast<Player&>(world.player()).setPosition({800-half,y-half}));
+        GameplayInput shot;
+        shot.aimWorldPosition={910,y};
+        for (int i=0;i<35;++i) A::muzzleTick(*app,shot,1.F/60);
+        shot.fireJustPressed=true;
+        bool struck=false;
+        for (int i=0;i<4;++i) {
+            A::muzzleTick(*app,shot,1.F/60);
+            shot.fireJustPressed=false;
+            if (i == 0 && lane > 0) {
+                ASSERT_TRUE(A::lastMuzzle(*app));
+                EXPECT_FALSE(A::lastMuzzle(*app)->blocked);
+                // Paired frames use identical terrain, camera, visibility and simulation time.
+                // Probe the floor on both sides, the door face (floor when open),
+                // and the fixed wall immediately above the opening.
+                const std::array<Vec2,4> receivers{{{842,y+22},{866,y+21},{910,y+21},{866,574}}};
+                const auto camera = ordinaryOpticTestCamera(world);
+                for (auto mode : {WeaponOpticMode::None, WeaponOpticMode::Low, WeaponOpticMode::High}) {
+                    const auto optics = weaponOpticProjection(mode,opticTestPlayerCenter(world),
+                        world.raidSpaceWorldSize(),kOpticTestWindow,raidWorldToScreen(*shot.aimWorldPosition,camera));
+                    const auto paint = [&] {
+                        if (mode == WeaponOpticMode::None) A::scene(*app);
+                        else EXPECT_TRUE(A::paintOptic(*app,optics));
+                        EXPECT_TRUE(SDL_RenderPresent(renderer.get()));
+                        const auto redAt = [&](Vec2 point) {
+                            const auto pixel = mode == WeaponOpticMode::None ? raidWorldToScreen(point,camera)
+                                                                             : optics.worldToScreen(point);
+                            Uint8 r{},g{},b{},a{};
+                            EXPECT_TRUE(SDL_ReadSurfacePixel(target.get(),int(pixel.x),int(pixel.y),&r,&g,&b,&a));
+                            return int(r);
+                        };
+                        std::array<int,4> samples{};
+                        for (std::size_t j=0; j<3; ++j) samples[j]=redAt(receivers[j]);
+                        // The lit wall face occupies only a few texels. Average along
+                        // the same interior column of that face in all projections.
+                        for (int dy=-8; dy<=4; ++dy) samples[3]+=redAt({receivers[3].x,receivers[3].y+dy});
+                        samples[3]/=13;
+                        return samples;
+                    };
+                    const auto lit = paint();
+                    auto saved = A::exchangeShotEffects(*app);
+                    const auto unlit = paint();
+                    A::exchangeShotEffects(*app,std::move(saved));
+                    SCOPED_TRACE(std::to_string(lane)+" optic "+std::to_string(int(mode)));
+                    EXPECT_GT(lit[0],unlit[0]+2);
+                    EXPECT_GT(lit[1],unlit[1]+2);
+                    EXPECT_GT(lit[3],unlit[3]+2);
+                    const auto key = (lane == 1 ? std::string{"closed"} : std::string{"open"}) + "_view_" + std::to_string(int(mode));
+                    RecordProperty(key, std::to_string(lit[0]-unlit[0]) + "," + std::to_string(lit[1]-unlit[1]) +
+                        "," + std::to_string(lit[2]-unlit[2]) + "," + std::to_string(lit[3]-unlit[3]));
+                    if (lane==1) EXPECT_EQ(lit[2],unlit[2]);
+                    else EXPECT_GT(lit[2],unlit[2]+2);
+                }
+            }
+            if (lane == 2 && i == 0) {
+                const auto drawPulse = [&](float ambient) {
+                    SDL_SetRenderDrawColor(renderer.get(),32,40,48,255);
+                    SDL_RenderClear(renderer.get());
+                    A::lightReceivers(*app,ambient);
+                    SDL_FlushRenderer(renderer.get());
+                    Uint8 red{},green{},blue{},alpha{};
+                    SDL_ReadSurfacePixel(target.get(),842,662,&red,&green,&blue,&alpha);
+                    return int(red);
+                };
+                const auto dark = drawPulse(.07F), day = drawPulse(.94F);
+                EXPECT_GT(dark,day);
+                EXPECT_GT(day,32);
+                std::array<double,48> samples{};
+                for (auto &ms : samples) {
+                    const auto start = std::chrono::steady_clock::now();
+                    A::lightReceivers(*app,.07F);
+                    SDL_FlushRenderer(renderer.get());
+                    ms = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+                }
+                std::sort(samples.begin(),samples.end());
+                std::cout << "F8 muzzle pulse, software renderer, P95 ms " << samples[45]
+                          << ", receiver red dark/day " << dark << "/" << day << "\n";
+            }
+            for (const auto &hit:world.hitResultsLastUpdate()) {
+                if (hit.targetKind!=HitTargetKind::Obstacle) continue;
+                struck=true;
+                EXPECT_LE(hit.position.x,kDeveloperLightingDoor.position.x+1);
+                ASSERT_TRUE(A::lastMuzzle(*app));
+                EXPECT_EQ(hit.shotId,A::lastMuzzle(*app)->id);
+            }
+        }
+        EXPECT_EQ(struck,lane!=2);
+        if (lane == 2) {
+            const auto receiverRed = [&] {
+                SDL_SetRenderDrawColor(renderer.get(),32,40,48,255);
+                SDL_RenderClear(renderer.get());
+                A::lightReceivers(*app,.07F);
+                SDL_FlushRenderer(renderer.get());
+                Uint8 r{},g{},b{},a{};
+                SDL_ReadSurfacePixel(target.get(),842,662,&r,&g,&b,&a);
+                return int(r);
+            };
+            const auto fading = receiverRed(); // 50 ms after capture.
+            EXPECT_GT(fading,32);
+            A::muzzleTick(*app,shot,.020F);
+            EXPECT_EQ(receiverRed(),32); // The same shot has fully decayed.
+        }
+    }
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, RecoilFollowsEquippedGunAndInstalledPartAtNormalSpeed)
+{
+    constexpr float dt = 1.F / 60;
+    A::muzzleConsole(*app, {820,220});
+    auto &session = A::flow(*app).gameSession();
+    const auto &content = publishedContentRegistry();
+    std::map<std::string, WeaponRecoilStroke> strokes;
+    for (const std::string model : {"g17", "awm", "mp5", "pkm"}) {
+        SCOPED_TRACE(model);
+        const ItemDefinitionId id{"item.weapon." + model};
+        ASSERT_TRUE(session.equipMuzzleCalibrationWeapon(id));
+        ASSERT_TRUE(session.activeAlphaWeapon());
+        const auto weapon = *session.activeAlphaWeapon();
+        const bool continuous = model == "mp5" || model == "pkm";
+        GameplayInput input;
+        input.aimWorldPosition = {1120,650};
+        for (int i=0; i<36; ++i) A::muzzleTick(*app,input,dt);
+        if (continuous) {
+            for (int i=0; i<3 && queryWeaponFireMode(session.profile(),content,weapon) != WeaponFireMode::Automatic; ++i) {
+                input.cycleFireModeJustPressed = true;
+                A::muzzleTick(*app,input,dt);
+                input.cycleFireModeJustPressed = false;
+                A::muzzleTick(*app,input,dt);
+            }
+            ASSERT_EQ(queryWeaponFireMode(session.profile(),content,weapon),WeaponFireMode::Automatic);
+        }
+        const auto mag = *installedMagazine(session.profile(),weapon);
+        const auto rounds = [&] { return session.profile().assets.find(mag)->magazineRounds.size(); };
+        const auto before = rounds();
+        float peakBack = 0, peakLift = 0;
+        for (int frame=0; frame<120; ++frame) {
+            input.fireJustPressed = frame == 0;
+            input.firePressed = frame == 0 || continuous;
+            A::muzzleTick(*app,input,dt);
+            const auto offset = A::recoil(*app,weapon);
+            peakBack = std::max(peakBack, offset.backPixels);
+            peakLift = std::max(peakLift, offset.liftDegrees);
+        }
+        const auto fired = before - rounds();
+        if (continuous) EXPECT_GT(fired,8U);
+        else EXPECT_EQ(fired,1U);
+        ASSERT_TRUE(A::lastMuzzle(*app));
+        ASSERT_EQ(A::lastMuzzle(*app)->weapon,weapon);
+        const auto stroke = A::lastMuzzle(*app)->recoil;
+        strokes.emplace(model,stroke);
+        EXPECT_GT(peakBack,.75F*stroke.backPixels);
+        EXPECT_LE(peakBack,stroke.backPixels*(1.F+stroke.overlap));
+        EXPECT_LE(peakLift,stroke.liftDegrees*(1.F+stroke.overlap));
+        RecordProperty(model, std::to_string(fired)+" shots, "+std::to_string(peakBack)+" px, "+
+                       std::to_string(peakLift)+" degrees, return "+std::to_string(stroke.returnSeconds)+" s");
+        input.fireJustPressed = input.firePressed = false;
+        for (int i=0; i<45; ++i) A::muzzleTick(*app,input,dt);
+        EXPECT_FLOAT_EQ(A::recoil(*app,weapon).backPixels,0.F);
+
+        if (model == "g17") {
+            const auto &records = session.profile().assets.records();
+            const auto found = std::find_if(records.begin(),records.end(),[](const auto &row) {
+                return row.second.definitionId == ItemDefinitionId{"item.component.x_comp_grip"};
+            });
+            ASSERT_NE(found,records.end());
+            const auto part = found->first;
+            const auto beforeStability = session.equippedWeaponUse(weapon).stability;
+            for (const bool install : {true,false}) {
+                ASSERT_NO_FATAL_FAILURE(A::rangePart(*app,weapon,WeaponComponentSlot::RearGrip,part));
+                EXPECT_EQ(session.equippedWeaponUse(weapon).stability,beforeStability+(install ? 4 : 0));
+                if (!install) EXPECT_TRUE(assetIsCarried(session.profile(),part));
+                for (int i=0; i<35; ++i) A::muzzleTick(*app,input,dt);
+                const auto last = A::lastMuzzle(*app)->id;
+                input.fireJustPressed = true;
+                A::muzzleTick(*app,input,dt);
+                input.fireJustPressed = false;
+                ASSERT_GT(A::lastMuzzle(*app)->id,last);
+                const auto &changed = A::lastMuzzle(*app)->recoil;
+                EXPECT_FLOAT_EQ(changed.backPixels,stroke.backPixels);
+                if (install) EXPECT_LT(changed.returnSeconds,stroke.returnSeconds);
+                else EXPECT_FLOAT_EQ(changed.returnSeconds,stroke.returnSeconds);
+            }
+        }
+    }
+    EXPECT_GT(strokes.at("g17").liftDegrees,2.F*strokes.at("mp5").liftDegrees);
+    EXPECT_GT(strokes.at("awm").backPixels,2.F*strokes.at("pkm").backPixels);
+    EXPECT_GT(strokes.at("awm").returnSeconds,1.5F*strokes.at("g17").returnSeconds);
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, F8RailAndVerticalGripReduceDisplacementAndReturnTime)
+{
+    A::muzzleConsole(*app,{820,220});
+    auto &session = A::flow(*app).gameSession();
+    ASSERT_TRUE(session.equipMuzzleCalibrationWeapon(ItemDefinitionId{"item.weapon.rifle_5_45_service"}));
+    const auto weapon = *session.activeAlphaWeapon();
+    const auto find = [&](std::string_view name) -> AssetInstanceId {
+        for (const auto &[id,asset]:session.profile().assets.records())
+            if (asset.definitionId.value()==name) return id;
+        return 0;
+    };
+    const auto rail = find("item.component.rail_handguard");
+    const auto grip = find("item.component.vertical_grip");
+    ASSERT_NE(rail,0U);
+    ASSERT_NE(grip,0U);
+    ASSERT_NO_FATAL_FAILURE(A::rangePart(*app,weapon,WeaponComponentSlot::Handguard,rail));
+    const auto fire = [&] {
+        GameplayInput input;
+        input.aimWorldPosition = {1120,650};
+        for (int i=0; i<40; ++i) A::muzzleTick(*app,input,1.F/60);
+        input.fireJustPressed = true;
+        A::muzzleTick(*app,input,1.F/60);
+    };
+    fire();
+    ASSERT_TRUE(A::lastMuzzle(*app));
+    const auto before = *A::lastMuzzle(*app);
+    ASSERT_NO_FATAL_FAILURE(A::rangePart(*app,weapon,WeaponComponentSlot::Grip,grip));
+    fire();
+    ASSERT_GT(A::lastMuzzle(*app)->id,before.id);
+    const auto after = *A::lastMuzzle(*app);
+    EXPECT_LT(after.recoil.backPixels,before.recoil.backPixels);
+    EXPECT_LT(after.recoil.liftDegrees,before.recoil.liftDegrees);
+    EXPECT_LT(after.recoil.returnSeconds,before.recoil.returnSeconds);
+    ASSERT_NO_FATAL_FAILURE(A::rangePart(*app,weapon,WeaponComponentSlot::Grip,grip));
+    fire();
+    ASSERT_GT(A::lastMuzzle(*app)->id,after.id);
+    EXPECT_FLOAT_EQ(A::lastMuzzle(*app)->recoil.backPixels,before.recoil.backPixels);
+    EXPECT_FLOAT_EQ(A::lastMuzzle(*app)->recoil.returnSeconds,before.recoil.returnSeconds);
+}
+#endif

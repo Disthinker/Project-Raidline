@@ -38,6 +38,7 @@
 #include "frontier_surface_art.h"
 #include "raid_urban_wildlife_art.h"
 #include "authored_weapon_layer.h"
+#include "player_muzzle_vfx.h"
 #include "authored_weapon_pose.h"
 #include "ui_text_renderer.h"
 #include "ui_field_canvas.h"
@@ -167,6 +168,8 @@ struct BaseOperationNotice
     BaseFacilityKind facility{BaseFacilityKind::Storage};
     float remainingSeconds{};
 };
+
+struct UiWeaponOpticView;
 
 class App
 {
@@ -726,6 +729,15 @@ private:
     AuthoredWeaponLayer playerWeaponLayer_;
     AuthoredWeaponPoseClock playerWeaponPose_;
     AuthoredWeaponComposition playerWeaponDraw_;
+    PlayerMuzzleVfx muzzleVfx_;
+    std::optional<Vec2> currentMuzzle_;
+    std::string muzzleSpace_;
+    bool muzzleCross_{};
+    std::size_t muzzleWeaponIndex_{};
+    std::optional<AuthoredGunSprite> heldPlayerSprite();
+    void samplePlayerMuzzle(float dt);
+    std::span<const BallisticBlocker> muzzleBlockers() const;
+    void renderMuzzleCross(const UiWeaponOpticView *view = nullptr);
     GameFlowState poseScene_{GameFlowState::MainMenu};
     bool poseSampled_{};
     Texture scavengerIdleTexture_;
@@ -1148,6 +1160,7 @@ private:
     void renderPlayer();
     void renderShotPresentations();
     void renderShotFeedbackPresentations();
+    void renderMuzzleLighting(float ambient, std::span<const Rect> walls, const UiRaidVisibilityV6 *visibility);
     [[nodiscard]] Vec2 raidWorldCameraOffset() const noexcept;
     [[nodiscard]] Vec2 raidWorldScreenShakePixels() const noexcept;
     void renderAimCrosshair();
@@ -1173,5 +1186,6 @@ private:
     void renderStashOverlay();
     void renderDebugText();
 
+    void releaseRenderResources();
     void shutdown();
 };

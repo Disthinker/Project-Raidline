@@ -1,4 +1,5 @@
 #include "ui_weapon_flashlight.h"
+#include "ui_raid_visibility_v6.h"
 
 #include <algorithm>
 #include <array>
@@ -200,8 +201,23 @@ DistanceInterval groundWindow(const Beam &b, Vec2 ray)
     return w;
 }
 
+struct MuzzleLight {
+    float intensity;
+    const UiRaidVisibilityV6 *visibility;
+
+    SDL_FColor sample(const Beam &beam, Vec2 ray, float d, Vec2 normal, bool wall) const {
+        // Test the free-space side of a receiver, including the final ground vertex.
+        const Vec2 probe = at(beam.lamp, ray, std::max(0.F, d * beam.scale - 1.F));
+        const float coverage = visibility ? visibility->exposure(probe).coverage : 1.F;
+        const float falloff = square(std::max(0.F, 1.F - d / range));
+        const float incidence = wall ? std::max(0.F, dot(ray, normal)) : 1.F;
+        const float lobe = .65F + .35F * std::max(0.F, dot(ray, beam.forward));
+        return {1.F, .79F, .44F, intensity * falloff * incidence * lobe * coverage};
+    }
+};
+
 void buildMesh(const Beam &beam, std::span<const Rect> walls, std::vector<SDL_Vertex> &vertices,
-               std::vector<int> &indices)
+               std::vector<int> &indices, const MuzzleLight *pulse = nullptr)
 {
     vertices.clear();
     indices.clear();
@@ -210,9 +226,9 @@ void buildMesh(const Beam &beam, std::span<const Rect> walls, std::vector<SDL_Ve
     // triangle can never bridge the discontinuity between a door and its gap.
     const float heading = std::atan2(beam.forward.y, beam.forward.x);
     std::vector<float> angles;
-    for (int degree = -180; degree <= 180; degree += 4)
+    for (int degree = -180; degree <= 180; degree += pulse ? 9 : 4)
         angles.push_back(degree * rad);
-    for (int degree = -20; degree <= 20; ++degree)
+    for (int degree = -20; !pulse && degree <= 20; ++degree)
         angles.push_back(degree * rad);
     for (const auto &wall : walls)
         for (float x : {wall.position.x, wall.position.x + wall.size.x})
@@ -222,7 +238,7 @@ void buildMesh(const Beam &beam, std::span<const Rect> walls, std::vector<SDL_Ve
     std::sort(angles.begin(), angles.end());
     const auto direction = [&](float a) { return Vec2{std::cos(heading + a), std::sin(heading + a)}; };
     // Finer spacing near the emitter resolves a short, narrow core.
-    const auto &radii = []() -> const std::vector<float> & {
+    const auto &beamRadii = []() -> const std::vector<float> & {
         static const std::vector<float> values = [] {
             std::vector<float> v{0};
             while (v.back() < range)
@@ -231,6 +247,9 @@ void buildMesh(const Beam &beam, std::span<const Rect> walls, std::vector<SDL_Ve
         }();
         return values;
     }();
+    constexpr std::array<float, 9> flashRadii{0, 12, 32, 56, 90, 134, 188, 240, range};
+    const std::span<const float> radii = pulse ? std::span<const float>{flashRadii}
+                                               : std::span<const float>{beamRadii};
     for (std::size_t i = 1; i < angles.size(); ++i)
     {
         if (angles[i] - angles[i - 1] < 1e-6f)
@@ -280,7 +299,8 @@ void buildMesh(const Beam &beam, std::span<const Rect> walls, std::vector<SDL_Ve
             previous = next;
             hasPrevious = true;
         };
-        const auto left = groundWindow(beam, rays[0]), right = groundWindow(beam, rays[1]);
+        const auto left = pulse ? DistanceInterval{} : groundWindow(beam, rays[0]);
+        const auto right = pulse ? DistanceInterval{} : groundWindow(beam, rays[1]);
         const float lo = std::min(left.begin, right.begin), hi = std::max(left.end, right.end);
         const auto start = std::lower_bound(radii.begin() + 1, radii.end(), lo) - 1;
         const auto last = std::min(radii.end() - 1, std::lower_bound(radii.begin(), radii.end(), hi));
@@ -292,7 +312,8 @@ void buildMesh(const Beam &beam, std::span<const Rect> walls, std::vector<SDL_Ve
             {
                 const float d = std::min(ends[j], radius);
                 const auto p = at(beam.lamp, rays[j], d * beam.scale);
-                row[j] = {{p.x, p.y}, irradiance(beam, rays[j], d, 0, {}, false), {}};
+                row[j] = {{p.x, p.y}, pulse ? pulse->sample(beam, rays[j], d, {}, false)
+                    : irradiance(beam, rays[j], d, 0, {}, false), {}};
             }
             strip(row);
             if (radius >= std::max(ends[0], ends[1]))
@@ -303,20 +324,45 @@ void buildMesh(const Beam &beam, std::span<const Rect> walls, std::vector<SDL_Ve
         // Project a short vertical receiver strip into the actual top-down wall
         // footprint. The front-face light and ground light share the emitter.
         hasPrevious = false;
-        for (int slice = 0; slice <= 8; ++slice)
+        // Pulse irradiance is constant over the short lit face strip.
+        const int faceSlices = pulse ? 1 : 8;
+        for (int slice = 0; slice <= faceSlices; ++slice)
         {
-            const float h = slice / 8.f;
+            const float h = static_cast<float>(slice) / faceSlices;
             std::array<SDL_Vertex, 2> row;
             for (int j = 0; j < 2; ++j)
             {
                 const auto p = at(beam.lamp, rays[j], (ends[j] + h * faceThickness[j]) * beam.scale);
                 row[j] = {{p.x, p.y},
-                          irradiance(beam, rays[j], ends[j], h * height * 1.65f, first.normal, true),
+                          pulse ? pulse->sample(beam, rays[j], ends[j], first.normal, true)
+                                : irradiance(beam, rays[j], ends[j], h * height * 1.65f, first.normal, true),
                           {}};
             }
             strip(row);
         }
     }
+}
+void collectNearby(Vec2 center, float radius, std::span<const Rect> blockers, std::vector<Rect> &nearby)
+{
+    nearby.clear();
+    for (const Rect &r : blockers)
+    {
+        const float x = std::clamp(center.x, r.position.x, r.position.x + r.size.x) - center.x;
+        const float y = std::clamp(center.y, r.position.y, r.position.y + r.size.y) - center.y;
+        if (x * x + y * y <= square(radius))
+            nearby.push_back(r);
+    }
+}
+void drawLightMesh(SDL_Renderer *renderer, const std::vector<SDL_Vertex> &vertices, const std::vector<int> &indices)
+{
+    if (indices.empty())
+        return;
+    SDL_BlendMode original{};
+    SDL_GetRenderDrawBlendMode(renderer, &original);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(renderer, nullptr, vertices.data(), static_cast<int>(vertices.size()),
+                       indices.data(), static_cast<int>(indices.size()));
+    SDL_SetRenderDrawBlendMode(renderer, original);
 }
 } // namespace
 
@@ -341,14 +387,7 @@ void UiWeaponFlashlight::draw(SDL_Renderer *renderer, Vec2 center, Vec2 aim, Vec
 {
     if (!renderer || !(reach > 0.f))
         return;
-    nearby_.clear();
-    for (const Rect &r : blockers)
-    {
-        const float x = std::clamp(center.x, r.position.x, r.position.x + r.size.x) - center.x;
-        const float y = std::clamp(center.y, r.position.y, r.position.y + r.size.y) - center.y;
-        if (x * x + y * y <= square(reach * 1.03f))
-            nearby_.push_back(r);
-    }
+    collectNearby(center, reach * 1.03f, blockers, nearby_);
     const bool unchanged =
         reach_ == reach && same(center, center_) && same(aim, aim_) && same(facing, facing_) &&
         std::equal(nearby_.begin(), nearby_.end(), walls_.begin(), walls_.end(),
@@ -362,12 +401,19 @@ void UiWeaponFlashlight::draw(SDL_Renderer *renderer, Vec2 center, Vec2 aim, Vec
         walls_.swap(nearby_);
         buildMesh(makeBeam(center, aim, facing, reach, walls_), walls_, vertices_, indices_);
     }
-    if (indices_.empty())
-        return;
-    SDL_BlendMode original{};
-    SDL_GetRenderDrawBlendMode(renderer, &original);
-    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    SDL_RenderGeometry(renderer, nullptr, vertices_.data(), static_cast<int>(vertices_.size()),
-                       indices_.data(), static_cast<int>(indices_.size()));
-    SDL_SetRenderDrawBlendMode(renderer, original);
+    drawLightMesh(renderer, vertices_, indices_);
+}
+
+void drawUiMuzzleLight(SDL_Renderer *renderer, Vec2 source, Vec2 direction, float radius, float intensity,
+                       std::span<const Rect> walls, const UiRaidVisibilityV6 *visibility)
+{
+    if (!renderer || intensity <= 0.F || radius <= 0.F) return;
+    const Beam beam{source, direction, radius / range, 0.F, {}};
+    const MuzzleLight light{intensity, visibility};
+    std::vector<Rect> nearby;
+    collectNearby(source, radius, walls, nearby);
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    buildMesh(beam, nearby, vertices, indices, &light);
+    drawLightMesh(renderer, vertices, indices);
 }

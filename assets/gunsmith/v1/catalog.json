@@ -110,6 +110,7 @@
           "hideWhen": []
         }
       ],
+      "muzzleExit": [64.5, 17.5],
       "body": "guns/akm/r_body.png",
       "alternate": {
         "canvas": [
@@ -215,6 +216,7 @@
             "hideWhen": []
           }
         ],
+        "muzzleExit": [31.5, 17.5],
         "body": "guns/akm/l_body.png"
       },
       "supportedSlots": [
@@ -272,6 +274,7 @@
         }
       },
       "baseLayers": [],
+      "muzzleExit": [65.5, 21],
       "body": "guns/awm/r_body.png",
       "supportedSlots": [
         "optic",
@@ -356,6 +359,7 @@
           ]
         }
       ],
+      "muzzleExit": [46.5, 17],
       "body": "guns/g17/r_body.png",
       "alternate": {
         "canvas": [
@@ -432,6 +436,7 @@
             ]
           }
         ],
+        "muzzleExit": [49.5, 17],
         "body": "guns/g17/l_body.png"
       },
       "supportedSlots": [
@@ -493,6 +498,7 @@
         }
       },
       "baseLayers": [],
+      "muzzleExit": [72.5, 17.5],
       "body": "guns/m14/r_body.png",
       "alternate": {
         "canvas": [
@@ -544,6 +550,7 @@
           }
         },
         "baseLayers": [],
+        "muzzleExit": [23.5, 17.5],
         "body": "guns/m14/l_body.png"
       },
       "supportedSlots": [
@@ -595,6 +602,7 @@
             }
           },
           "baseLayers": [],
+          "muzzleExit": [72.5, 18.5],
           "body": "guns/m14_frame/r_body.png",
           "supportedSlots": [
             "special",
@@ -704,6 +712,7 @@
           "hideWhen": []
         }
       ],
+      "muzzleExit": [67.5, 16.5],
       "body": "guns/m4a1/r_body.png",
       "supportedSlots": [
         "optic",
@@ -771,6 +780,7 @@
           "hideWhen": []
         }
       ],
+      "muzzleExit": [54.5, 17],
       "body": "guns/mp5/r_body.png",
       "supportedSlots": [
         "optic",
@@ -837,6 +847,7 @@
           ]
         }
       ],
+      "muzzleExit": [80.5, 21],
       "body": "guns/pkm/r_body.png",
       "supportedSlots": [
         "magazine"
@@ -918,6 +929,7 @@
           "hideWhen": []
         }
       ],
+      "muzzleExit": [66.5, 19],
       "body": "guns/s12k/r_body.png",
       "supportedSlots": [
         "optic",

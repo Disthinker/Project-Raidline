@@ -6,6 +6,7 @@ struct WeaponComponentCommand
     AssetInstanceId weaponAssetId{};
     WeaponComponentSlot slot{WeaponComponentSlot::Barrel};
     AssetInstanceId componentAssetId{}; // zero restores the default structure
+    bool carriedOnly{}; // For disposable range sessions without a pending raid save.
     friend bool operator==(const WeaponComponentCommand &, const WeaponComponentCommand &) = default;
 };
 struct WeaponComponentReturn

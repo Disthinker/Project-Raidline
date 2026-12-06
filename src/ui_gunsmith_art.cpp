@@ -67,6 +67,7 @@ bool UiGunsmithArt::load(SDL_Renderer* renderer, const std::filesystem::path& ro
         const auto view = [&](const nlohmann::json& src, SDL_FPoint defaultSize) {
             View v;
             v.body = image(src.at("body"));
+            if (src.contains("muzzleExit")) v.muzzleExit = point(src.at("muzzleExit"));
             v.size = src.contains("canvas") ? point(src.at("canvas")) : defaultSize;
             if (v.size.x <= 0 || v.size.y <= 0) throw std::runtime_error("invalid gunsmith canvas");
             for (const auto& [slot,pos] : src.at("anchors").items()) v.anchors.emplace(slot, point(pos));
@@ -116,13 +117,14 @@ bool UiGunsmithArt::loadHeldScalePilot(SDL_Renderer* renderer, const std::filesy
 {
     struct Model {
         const char *name;
-        float width, height;
+        float width, height, muzzleRow;
     };
     constexpr std::array models{
-        Model{"g17",37,25}, Model{"mp5",84,34}, Model{"akm",100,29},
-        Model{"awm",131,16}, Model{"pkm",131,29}
+        Model{"g17",37,25,9.5F}, Model{"mp5",84,34,14}, Model{"akm",100,29,13},
+        Model{"awm",131,16,8.5F}, Model{"pkm",131,29,13}
     };
     heldScalePilot_.clear();
+    pilotMuzzles_.clear();
     for (const auto &model : models) {
         std::array<Texture,2> directions;
         for (int left = 0; left < 2; ++left) {
@@ -138,8 +140,12 @@ bool UiGunsmithArt::loadHeldScalePilot(SDL_Renderer* renderer, const std::filesy
             SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_NEAREST);
             directions[left] = std::move(texture);
         }
-        if (directions[0].valid() && directions[1].valid())
-            heldScalePilot_.emplace(std::string("item.weapon.") + model.name, std::move(directions));
+        if (directions[0].valid() && directions[1].valid()) {
+            const auto id = std::string("item.weapon.") + model.name;
+            pilotMuzzles_[id] = {SDL_FPoint{model.width - 0.5F, model.muzzleRow - 6},
+                                 SDL_FPoint{0.5F, model.muzzleRow - 6}};
+            heldScalePilot_.emplace(id, std::move(directions));
+        }
     }
     return heldScalePilot_.size() == models.size();
 }
@@ -219,6 +225,7 @@ const UiGunsmithArt::Sprite* UiGunsmithArt::sprite(SDL_Renderer* renderer, const
             assembly.anchors.at("grip_far") = {bodyBox.x + x*sx, bodyBox.y + support->y*sy};
         }
         if (parts.empty()) {
+            assembly.muzzleExit = pilotMuzzles_.at(gun->first)[left];
             const auto *texture = preview.get();
             assembly.layers = {{&preview, {-artwork.x, -artwork.y,
                 static_cast<float>(texture->w), static_cast<float>(texture->h)}, 0, false}};
@@ -234,6 +241,10 @@ const UiGunsmithArt::Sprite* UiGunsmithArt::sprite(SDL_Renderer* renderer, const
         for (auto &layer : assembly.layers) {
             layer.rect.x -= leftEdge;
             layer.rect.y -= topEdge;
+        }
+        if (assembly.muzzleExit) {
+            assembly.muzzleExit->x -= leftEdge;
+            assembly.muzzleExit->y -= topEdge;
         }
         for (auto &[name, point] : assembly.anchors) {
             point.x -= leftEdge;
@@ -271,7 +282,7 @@ const UiGunsmithArt::Sprite* UiGunsmithArt::sprite(SDL_Renderer* renderer, const
     }
     // Keep native texels at an integer sampling boundary after rotation.
     const auto region = native || visible.w <= 0 || visible.h <= 0 ? canvas : visible;
-    entry.emplace(Sprite{std::move(target), region, std::move(assembly.anchors), premultiplied, native});
+    entry.emplace(Sprite{std::move(target), region, std::move(assembly.anchors), premultiplied, native, assembly.muzzleExit});
     return &*entry;
 }
 
@@ -327,6 +338,8 @@ UiGunsmithArt::Assembly UiGunsmithArt::assemble(const Variant &body, const View 
     }
     for (const auto& [slot,pt] : view.anchors)
         out.anchors.emplace(slot, SDL_FPoint{screenX(pt.x,0), bodyBox.y + pt.y*sy});
+    if (view.muzzleExit)
+        out.muzzleExit = SDL_FPoint{screenX(view.muzzleExit->x, 0), bodyBox.y + view.muzzleExit->y * sy};
     for (const auto& mount : installed) {
         if (std::find(body.hiddenParts.begin(), body.hiddenParts.end(), mount.definition) != body.hiddenParts.end()) continue;
         const auto part = parts_.find(mount.definition);

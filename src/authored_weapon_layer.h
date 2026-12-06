@@ -22,6 +22,7 @@ struct AuthoredSpriteDraw
     SDL_FPoint pivot{};    // local pivot inside the source rectangle
     double angle{};
     bool attached{};
+    std::optional<SDL_FPoint> muzzleExit; // Local pixel center in this source cell
 };
 
 struct AuthoredGunSprite {
@@ -30,6 +31,7 @@ struct AuthoredGunSprite {
     // Native texture coordinates, including the source rectangle's offset.
     std::optional<SDL_FPoint> nearGrip, farGrip;
     bool nativeWorldPixels{};
+    std::optional<SDL_FPoint> muzzleExit;
 };
 
 struct AuthoredWeaponComposition
@@ -48,6 +50,10 @@ public:
     bool load(SDL_Renderer *, const std::filesystem::path &assetRoot);
     [[nodiscard]] bool valid() const noexcept { return static_cast<bool>(data_); }
     [[nodiscard]] AuthoredWeaponComposition compose(const AuthoredWeaponPoseFrame &) const;
+    static void applyRecoil(AuthoredWeaponComposition &, const SDL_FRect &bounds,
+                            SDL_FPoint direction, float backPixels, float liftDegrees);
+    [[nodiscard]] static std::optional<SDL_FPoint> muzzlePoint(const SDL_FRect &, const AuthoredWeaponComposition &,
+                                                              const AuthoredGunSprite *replacement);
     void draw(SDL_Renderer *, const SDL_FRect &bodyBounds, const AuthoredWeaponComposition &,
               const AuthoredGunSprite *replacement = nullptr) const;
 private:

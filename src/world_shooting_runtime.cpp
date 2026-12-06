@@ -595,7 +595,7 @@ WorldShootingAdvance WorldShootingRuntime::advanceShots(
                 flight.tracerOpacity(),
                 flight.tracerLifetimeSeconds(),
                 flight.tracerLifetimeSeconds(),
-                0.0F};
+                0.0F, flight.distanceTravelled(), flight.maximumDistance()};
             const auto existing = std::find_if(
                 tracerPresentations_.begin(),
                 tracerPresentations_.end(),
@@ -654,6 +654,7 @@ WorldShootingAdvance WorldShootingRuntime::advanceShots(
             hit.position.y - flight->origin().y);
         const float visibleLength = std::min(
             flight->tracerLength(), hitDistance);
+        tracer->travelled = hitDistance;
         tracer->end = hit.position;
         tracer->start = {
             hit.position.x - flight->direction().x * visibleLength,
@@ -858,7 +859,7 @@ WorldShootingRuntime::shotPresentationSnapshots() const
             tracer.end,
             tracer.direction,
             tracer.style,
-            tracer.opacity * std::sqrt(lifetimeRatio) * flicker});
+            tracer.opacity * std::sqrt(lifetimeRatio) * flicker, tracer.travelled, tracer.maximumDistance});
     }
     return snapshots;
 }

@@ -18,6 +18,15 @@ pipeline:
   acceptance_report: art/reviews/batch_reports/phase1_week13_16_acceptance.md
 
 production_packages:
+  - id: player_muzzle_v43
+    status: local_candidate_pending_gameplay_acceptance
+    scope: accepted_player_shot_visuals
+    plan: RL-VFX-MUZZLE-INTEGRATION-v1
+    source: RL-VFX-MATERIAL-HITS-v4.3
+    parameters_sha256: 8d8ce6e263d9151f60918b0070efddeeee4db53551e2b821d1208581dd091c8a
+    root: assets/vfx/player_muzzle_v43
+    smoke: original v4 atlas, 12 frames by 3 rows
+    flash: v4.4 authored asymmetric muzzle flames, 3 frames by 8 rows, shared muzzle origin
   - id: held_scale_pilot_v1
     status: local_candidate_pending_gameplay_acceptance
     scope: human_player_held_only_five_weapon_pilot

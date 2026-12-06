@@ -260,3 +260,28 @@ TEST(DeveloperLightingRangeTest, PresetsRestoreRealLoadoutClockGeometryAndEffect
     EXPECT_FALSE(flow.enterLightingRange(DeveloperLightingPreset::Night));
 }
 #endif
+
+TEST(DeveloperRangeTest, MuzzleStationEquipsEveryHeldDefinitionOnlyInAnIsolatedLightingScene)
+{
+    GameSession range;
+    ASSERT_TRUE(range.startDeveloperRange());
+    EXPECT_FALSE(range.equipMuzzleCalibrationWeapon(alpha_content::rifle));
+    GameSession calibration;
+    ASSERT_TRUE(calibration.startDeveloperRange(DeveloperLightingPreset::Night));
+    ASSERT_EQ(muzzleCalibrationWeapons().size(),14U);
+    for (const auto &id : muzzleCalibrationWeapons()) {
+        SCOPED_TRACE(std::string{id.value()});
+        ASSERT_TRUE(calibration.equipMuzzleCalibrationWeapon(id));
+        const auto equipped=calibration.activeAlphaWeapon();
+        ASSERT_TRUE(equipped);
+        const auto &profile=calibration.profile();
+        ASSERT_EQ(profile.assets.find(*equipped)->definitionId,id);
+        ASSERT_TRUE(profile.assets.find(*equipped)->chamberedRound);
+        EXPECT_TRUE(validateProfileState(profile,content()).valid);
+        if (id.value()=="item.weapon.rifle_5_45_service" || id.value()=="item.weapon.m14") {
+            const auto expected=id.value()=="item.weapon.m14" ? "item.component.m14_tactical_frame" : "item.component.suppressor_5_45";
+            EXPECT_TRUE(std::any_of(profile.assets.records().begin(),profile.assets.records().end(),
+                [&](const auto &row){return row.second.definitionId.value()==expected;}));
+        }
+    }
+}

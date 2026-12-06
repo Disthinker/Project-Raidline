@@ -1700,6 +1700,7 @@ bool App::loadTextures()
     if (!gunsmithArt_.load(renderer_, std::filesystem::u8path(assetRoot) / "gunsmith/v1"))
         return false;
     gunsmithArt_.loadHeldScalePilot(renderer_, std::filesystem::u8path(assetRoot) / "gunsmith/held_scale_pilot_v1");
+    if (!muzzleVfx_.load(renderer_, std::filesystem::u8path(assetRoot) / "vfx/player_muzzle_v43")) return false;
     AuthoredWeaponLayer playerWeaponLayer;
     if (!playerWeaponLayer.load(renderer_, std::filesystem::u8path(assetRoot)))
     {
@@ -6100,11 +6101,15 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         playerWeaponPose_ = {};
         playerWeaponDraw_ = {};
         poseScene_ = scene;
+        muzzleVfx_.clear();
+        currentMuzzle_.reset();
+        muzzleSpace_.clear();
     }
     if (playerWeaponLayer_.valid() && (scene == GameFlowState::Base || scene == GameFlowState::Raid))
     {
         playerWeaponPose_.update(gameSession_.authoredWeaponPoseInput(input), deltaTime);
         playerWeaponDraw_ = playerWeaponLayer_.compose(playerWeaponPose_.frame());
+        samplePlayerMuzzle(deltaTime);
     }
 }
 
@@ -9005,85 +9010,11 @@ void App::renderStorageCabinet()
 
 void App::renderShotPresentations()
 {
-    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-
-    const std::vector<ShotPresentationSnapshot> shots =
-        gameFlow_.state() == GameFlowState::Base
-        ? gameFlow_.baseWorld().shotPresentationSnapshots()
-        : gameSession_.world().shotPresentationSnapshots();
-    for (
-        const ShotPresentationSnapshot &shot :
-        shots)
-    {
-        if (shot.tracerStyle == TracerStyle::None)
-        {
-            continue;
-        }
-        const Vec2 travelled{
-            shot.end.x - shot.start.x,
-            shot.end.y - shot.start.y};
-        const float trailLength = std::hypot(travelled.x, travelled.y);
-        if (trailLength <= 0.0001F)
-        {
-            continue;
-        }
-
-        const Uint8 opacity = static_cast<Uint8>(std::clamp(
-            std::lround(shot.tracerOpacity * 255.0F),
-            0L,
-            255L));
-        const Vec2 normal{
-            -travelled.y / trailLength,
-            travelled.x / trailLength};
-        const auto drawLine = [&](Vec2 start, Vec2 end,
-                                  Uint8 red, Uint8 green, Uint8 blue,
-                                  float alphaScale)
-        {
-            SDL_SetRenderDrawColor(
-                renderer_,
-                red,
-                green,
-                blue,
-                static_cast<Uint8>(std::clamp(
-                    std::lround(
-                        static_cast<float>(opacity) * alphaScale),
-                    0L,
-                    255L)));
-            SDL_RenderLine(renderer_, start.x, start.y, end.x, end.y);
-        };
-        const auto drawOffsetLine = [&drawLine, &normal, &shot](
-            float offset,
-            Uint8 red,
-            Uint8 green,
-            Uint8 blue,
-            float alphaScale)
-        {
-            const Vec2 shiftedStart{
-                shot.start.x + normal.x * offset,
-                shot.start.y + normal.y * offset};
-            const Vec2 shiftedEnd{
-                shot.end.x + normal.x * offset,
-                shot.end.y + normal.y * offset};
-            drawLine(
-                shiftedStart,
-                shiftedEnd,
-                red,
-                green,
-                blue,
-                alphaScale);
-        };
-
-        // One continuous, uniformly thick five-pixel streak: bright yellow
-        // edges around a white-hot center. Flicker is already encoded in the
-        // read-only opacity projection; this remains collision-free rendering.
-        drawOffsetLine(-2.0F, 255, 205, 48, 0.68F);
-        drawOffsetLine(2.0F, 255, 205, 48, 0.68F);
-        drawOffsetLine(-1.0F, 255, 238, 150, 0.88F);
-        drawOffsetLine(1.0F, 255, 238, 150, 0.88F);
-        drawOffsetLine(0.0F, 255, 255, 244, 1.00F);
-    }
-
-    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+    const auto shots = gameFlow_.state() == GameFlowState::Base
+        ? gameFlow_.baseWorld().shotPresentationSnapshots() : gameSession_.world().shotPresentationSnapshots();
+    SDL_SetRenderDrawBlendMode(renderer_,SDL_BLENDMODE_BLEND);
+    for (const auto &shot : shots) muzzleVfx_.tracer(renderer_,shot,muzzleBlockers());
+    SDL_SetRenderDrawBlendMode(renderer_,SDL_BLENDMODE_NONE);
 }
 
 Vec2 App::raidWorldCameraOffset() const noexcept
@@ -9222,136 +9153,97 @@ Vec2 App::raidWorldScreenShakePixels() const noexcept
 
 void App::renderShotFeedbackPresentations()
 {
-    constexpr int kLightSegments{20};
-    constexpr float kTau{6.28318530718F};
-    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    muzzleVfx_.draw(renderer_,muzzleBlockers());
+}
 
-    const std::vector<ShotFeedbackPresentationSnapshot> shots =
-        gameFlow_.state() == GameFlowState::Base
-        ? gameFlow_.baseWorld().shotFeedbackPresentationSnapshots()
-        : gameSession_.world().shotFeedbackPresentationSnapshots();
-    for (const ShotFeedbackPresentationSnapshot &shot : shots)
-    {
-        const Vec2 normal{-shot.direction.y, shot.direction.x};
-
-        if (shot.muzzleFlashIntensity > 0.0F)
-        {
-            // A low-alpha radial gradient briefly warms the area around the
-            // player. Transparent outer vertices keep its boundary soft and
-            // avoid a harsh full-screen flash.
-            std::array<SDL_Vertex, kLightSegments + 1> vertices{};
-            std::array<int, kLightSegments * 3> indices{};
-            const Vec2 lightCenter{
-                shot.origin.x - shot.direction.x * 12.0F,
-                shot.origin.y - shot.direction.y * 12.0F};
-            vertices[0] = SDL_Vertex{
-                SDL_FPoint{lightCenter.x, lightCenter.y},
-                SDL_FColor{
-                    1.0F,
-                    0.76F,
-                    0.32F,
-                    0.10F * shot.muzzleFlashIntensity},
-                SDL_FPoint{}};
-            constexpr float kSoftLightRadius{92.0F};
-            for (int index{}; index < kLightSegments; ++index)
-            {
-                const float angle = kTau * static_cast<float>(index) /
-                    static_cast<float>(kLightSegments);
-                vertices[static_cast<std::size_t>(index) + 1U] = SDL_Vertex{
-                    SDL_FPoint{
-                        lightCenter.x + std::cos(angle) * kSoftLightRadius,
-                        lightCenter.y + std::sin(angle) * kSoftLightRadius},
-                    SDL_FColor{1.0F, 0.72F, 0.24F, 0.0F},
-                    SDL_FPoint{}};
-                indices[static_cast<std::size_t>(index) * 3U] = 0;
-                indices[static_cast<std::size_t>(index) * 3U + 1U] =
-                    index + 1;
-                indices[static_cast<std::size_t>(index) * 3U + 2U] =
-                    (index + 1) % kLightSegments + 1;
-            }
-            static_cast<void>(SDL_RenderGeometry(
-                renderer_,
-                nullptr,
-                vertices.data(),
-                static_cast<int>(vertices.size()),
-                indices.data(),
-                static_cast<int>(indices.size())));
-
-            const float length =
-                10.0F + 10.0F * shot.muzzleFlashIntensity;
-            const Vec2 tip{
-                shot.origin.x + shot.direction.x * length,
-                shot.origin.y + shot.direction.y * length};
-            const Uint8 flashAlpha = static_cast<Uint8>(std::clamp(
-                std::lround(255.0F * shot.muzzleFlashIntensity),
-                0L,
-                255L));
-            const auto drawFlashLine = [&](float offset, float lengthScale,
-                                           Uint8 red, Uint8 green, Uint8 blue,
-                                           float alphaScale)
-            {
-                SDL_SetRenderDrawColor(
-                    renderer_,
-                    red,
-                    green,
-                    blue,
-                    static_cast<Uint8>(std::clamp(
-                        std::lround(
-                            static_cast<float>(flashAlpha) * alphaScale),
-                        0L,
-                        255L)));
-                SDL_RenderLine(
-                    renderer_,
-                    shot.origin.x + normal.x * offset,
-                    shot.origin.y + normal.y * offset,
-                    shot.origin.x +
-                        (tip.x - shot.origin.x) * lengthScale -
-                        normal.x * offset * 0.35F,
-                    shot.origin.y +
-                        (tip.y - shot.origin.y) * lengthScale -
-                        normal.y * offset * 0.35F);
-            };
-            drawFlashLine(-2.0F, 0.72F, 255, 177, 42, 0.72F);
-            drawFlashLine(2.0F, 0.72F, 255, 177, 42, 0.72F);
-            drawFlashLine(-1.0F, 0.90F, 255, 230, 126, 0.90F);
-            drawFlashLine(1.0F, 0.90F, 255, 230, 126, 0.90F);
-            drawFlashLine(0.0F, 1.0F, 255, 255, 238, 1.0F);
-        }
-
-        if (shot.smokeOpacity > 0.0F)
-        {
-            const float lateralSign =
-                (shot.shotId % 2U == 0U) ? 1.0F : -1.0F;
-            for (int puff{}; puff < 3; ++puff)
-            {
-                const float puffOffset = static_cast<float>(puff);
-                const float forward =
-                    5.0F + shot.smokeProgress * 20.0F + puffOffset * 3.5F;
-                const float lateral = lateralSign *
-                    (2.0F + shot.smokeProgress * 5.0F + puffOffset * 1.5F);
-                const float size =
-                    3.0F + shot.smokeProgress * 8.0F + puffOffset * 1.2F;
-                const SDL_FRect cloud{
-                    shot.origin.x + shot.direction.x * forward +
-                        normal.x * lateral - size * 0.5F,
-                    shot.origin.y + shot.direction.y * forward +
-                        normal.y * lateral - size * 0.5F,
-                    size,
-                    size};
-                const float opacityScale = 0.74F - puffOffset * 0.16F;
-                const Uint8 alpha = static_cast<Uint8>(std::clamp(
-                    std::lround(
-                        shot.smokeOpacity * opacityScale * 255.0F),
-                    0L,
-                    255L));
-                SDL_SetRenderDrawColor(
-                    renderer_, 174, 178, 170, alpha);
-                SDL_RenderFillRect(renderer_, &cloud);
-            }
-        }
+void App::renderMuzzleLighting(float ambient, std::span<const Rect> walls, const UiRaidVisibilityV6 *visibility)
+{
+    // Geometry and colour are derived from the shot accepted by the simulation.
+    // The world clock is shared by normal view and optics, including pause.
+    for (const auto &shot : muzzleVfx_.shots()) {
+        if (shot.blocked || shot.age >= .068F) continue;
+        const float t = std::clamp((shot.age - .016F) / .052F, 0.F, 1.F);
+        const float pulse = (1.F - t*t*(3.F - 2.F*t)) * std::lerp(.70F, .16F, std::clamp(ambient, 0.F, 1.F));
+        drawUiMuzzleLight(renderer_, shot.muzzle, shot.direction, shot.scale >= 3.F ? 166.F : 124.F,
+                          pulse, walls, visibility);
     }
+}
 
+std::span<const BallisticBlocker> App::muzzleBlockers() const
+{
+    if (gameFlow_.state()==GameFlowState::Base) return gameFlow_.baseWorld().shotVisualBlockers();
+    return gameSession_.world().ballisticBlockers();
+}
+
+void App::samplePlayerMuzzle(float dt)
+{
+    const bool base = gameFlow_.state()==GameFlowState::Base;
+    const auto &home=gameFlow_.baseWorld();
+    const auto &world=gameSession_.world();
+    const std::string_view space=base ? std::string_view(home.siteDefinitionId()) : world.activeRaidSpaceId().value();
+    if (space!=muzzleSpace_) {
+        muzzleVfx_.clear();
+        muzzleSpace_=space;
+    }
+    muzzleVfx_.advance(dt);
+    const Vec2 position=base ? home.playerPosition() : world.player().position();
+    const Vec2 size=base ? home.playerSize() : Vec2{world.player().size(),world.player().size()};
+    muzzleVfx_.trackMovement(position, dt);
+    const auto &pose = playerWeaponPose_.frame();
+    // Compose from the authored frame each update. The kick starts *after* shot capture.
+    const auto bounds = playerAvatarBounds(position, size);
+    const auto recoil = muzzleVfx_.recoilOffset(pose.weaponId);
+    AuthoredWeaponLayer::applyRecoil(playerWeaponDraw_, bounds, {pose.aimDirection.x, pose.aimDirection.y},
+                                     recoil.backPixels, recoil.liftDegrees);
+    const auto replacement=heldPlayerSprite();
+    const auto muzzle=AuthoredWeaponLayer::muzzlePoint(playerAvatarBounds(position,size),
+        playerWeaponDraw_,replacement ? &*replacement : nullptr);
+    currentMuzzle_.reset();
+    if (muzzle) currentMuzzle_=Vec2{muzzle->x,muzzle->y};
+    if (dt<=0) return;
+    const auto events=base ? home.shotFeedbackPresentationSnapshots() : world.shotFeedbackPresentationSnapshots();
+    for (const auto &event : events) {
+        // Legacy simulated worlds have no Profile weapon or held sprite.
+        // Keep their own presentation origin; F8 only labels an actual held image.
+        if (!currentMuzzle_ && (base || world.isAlphaRaidWorld())) continue;
+        const auto *previous = muzzleVfx_.last();
+        if (!event.shotId || (previous && event.shotId <= previous->id)) continue;
+        WeaponRecoilStroke stroke{};
+        if (const auto *asset = gameSession_.profile().assets.find(pose.weaponId)) {
+            const auto &definition = publishedContentRegistry().item(asset->definitionId);
+            if (definition.weaponUse)
+                stroke = visualWeaponRecoil(definition.visualRecoilFamily, gameSession_.equippedWeaponUse(pose.weaponId));
+        }
+        muzzleVfx_.accept(event,currentMuzzle_.value_or(event.origin),
+            {position.x+size.x*.5F,position.y+size.y*.5F},pose.gun==AuthoredGunKind::Rifle ? 3.F : 2.F,
+            pose.weaponId,muzzleBlockers(),stroke);
+    }
+    for (const auto &hit : base ? home.hitResultsLastUpdate() : world.hitResultsLastUpdate()) muzzleVfx_.hit(hit);
+}
+
+void App::renderMuzzleCross(const UiWeaponOpticView *view)
+{
+    if (!lightingConsoleEnabled_ || !muzzleCross_) return;
+    SDL_BlendMode previousBlend;
+    SDL_GetRenderDrawBlendMode(renderer_, &previousBlend);
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+    const auto draw = [&](Vec2 world, bool frozen) {
+        if (view && !view->includes(world)) return;
+        const Vec2 point = view ? view->projection.worldToScreen(world) : world;
+        const float x = std::round(point.x), y = std::round(point.y);
+        if (frozen) SDL_SetRenderDrawColor(renderer_,255,184,62,255);
+        else SDL_SetRenderDrawColor(renderer_,68,245,231,255);
+        for (int offset=-4; offset<=4; ++offset) {
+            const float delta = static_cast<float>(offset);
+            const SDL_FRect a{x + delta, y + (frozen ? delta : 0.F), 1.F, 1.F};
+            const SDL_FRect b{x + (frozen ? -delta : 0.F), y + delta, 1.F, 1.F};
+            SDL_RenderFillRect(renderer_, &a);
+            SDL_RenderFillRect(renderer_, &b);
+        }
+    };
+    if (const auto *shot = muzzleVfx_.last()) draw(shot->muzzle, true);
+    if (currentMuzzle_) draw(*currentMuzzle_, false);
+    SDL_SetRenderDrawBlendMode(renderer_, previousBlend);
 }
 
 void App::renderBallisticBlockers(bool terrainOnly, std::optional<Rect> worldView, bool useVisibilityField)
@@ -10227,24 +10119,30 @@ void App::renderGroundItems()
     }
 }
 
+std::optional<AuthoredGunSprite> App::heldPlayerSprite()
+{
+    const auto& pose = playerWeaponPose_.frame();
+    std::optional<AuthoredGunSprite> replacement;
+    if (pose.weaponId) {
+        if (const auto* sprite = gunsmithArt_.sprite(renderer_, gameSession_.profile(), publishedContentRegistry(),
+                                                   pose.weaponId, pose.motion.left, true)) {
+            const auto grip = [&](const char* name) -> std::optional<SDL_FPoint> {
+                const auto it = sprite->anchors.find(name);
+                if (it == sprite->anchors.end()) return std::nullopt;
+                return it->second;
+            };
+            replacement = AuthoredGunSprite{sprite->texture.get(), sprite->content, grip("grip_near"), grip("grip_far"),
+                sprite->nativeWorldPixels, sprite->muzzleExit};
+        }
+    }
+    return replacement;
+}
+
 void App::renderPlayerAvatar(Vec2 position, Vec2 bodySize, PlayerMotionFrame frame)
 {
     if (playerWeaponDraw_.count)
     {
-        const auto& pose = playerWeaponPose_.frame();
-        std::optional<AuthoredGunSprite> replacement;
-        if (pose.weaponId) {
-            if (const auto* sprite = gunsmithArt_.sprite(renderer_, gameSession_.profile(), publishedContentRegistry(),
-                                                       pose.weaponId, pose.motion.left, true)) {
-                const auto grip = [&](const char* name) -> std::optional<SDL_FPoint> {
-                    const auto it = sprite->anchors.find(name);
-                    if (it == sprite->anchors.end()) return std::nullopt;
-                    return it->second;
-                };
-                replacement = AuthoredGunSprite{sprite->texture.get(), sprite->content, grip("grip_near"), grip("grip_far"),
-                    sprite->nativeWorldPixels};
-            }
-        }
+        const auto replacement = heldPlayerSprite();
         playerWeaponLayer_.draw(renderer_, playerAvatarBounds(position, bodySize), playerWeaponDraw_,
                                 replacement ? &*replacement : nullptr);
         return;
@@ -11034,6 +10932,7 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
             world.playerFacingDirection(), brightness, world.weaponLightReach(), geometry.allBlockerBounds());
         raidVisibilityV6_.prepare(field, geometry, observation.smoke, brightness, visible,
                                   observation.geometryRevision, observation.spaceId.value());
+        renderMuzzleLighting(brightness, world.weaponLightWalls(), &raidVisibilityV6_);
         raidVisibilityV6_.drawVeil(renderer_);
     }
     else if (!terrainOnly)
@@ -11299,6 +11198,7 @@ void App::renderBaseWorld()
     else if (!baseConstructionPanelOpen_ && !basePlacementState_ && !baseFixedFacilityPlacementState_)
         renderBaseLandmarks(sceneBounds, true);
 
+    renderMuzzleCross();
     static_cast<void>(SDL_SetRenderViewport(renderer_, nullptr));
     static_cast<void>(SDL_SetRenderScale(renderer_, 1.0F, 1.0F));
 
@@ -15340,7 +15240,10 @@ void App::renderRaidTerrainLighting(Rect visible, bool fieldPrepared)
                              world.thrownIlluminationGlareSeconds());
     if (useRaidVisibilityV6()) {
         if (!fieldPrepared) prepareRaidVisibilityV6(visible);
+        renderMuzzleLighting(raidTerrainBrightness(), world.weaponLightWalls(), &raidVisibilityV6_);
         raidVisibilityV6_.drawVeil(renderer_);
+    } else {
+        renderMuzzleLighting(raidTerrainBrightness(), world.weaponLightWalls(), nullptr);
     }
     if (trial) renderLightingConsoleDiagnostics();
 }
@@ -15600,6 +15503,8 @@ void App::renderUnscopedRaidWorld()
         !pauseMenu_.isOpen())
         renderFieldIntelligenceContact();
 
+    renderMuzzleCross();
+
     // Crosshair and every UI/modal layer stay in stable screen coordinates;
     // screen shake therefore cannot alter aiming or inventory interaction.
     if (worldIsTranslated)
@@ -15763,18 +15668,8 @@ void App::render()
         renderer_);
 }
 
-void App::shutdown()
+void App::releaseRenderResources()
 {
-    if (window_ != nullptr)
-    {
-        static_cast<void>(
-            SDL_SetWindowRelativeMouseMode(window_, false));
-    }
-    relativeMouseModeActive_ = false;
-    static_cast<void>(SDL_ShowCursor());
-    gameAudio_.shutdown();
-    systemCursorHidden_ = false;
-
     // 所有 SDL_Texture 必须在 Renderer 之前释放。
     for (
         Texture &texture :
@@ -15800,6 +15695,7 @@ void App::shutdown()
     raidVisibilityV6_.reset();
     playerWeaponDraw_ = {};
     playerWeaponLayer_ = {};
+    muzzleVfx_ = {};
     catalogWeaponIcons_.clear();
     catalogWorldIcons_.clear();
     playerAtlas_.reset();
@@ -15813,6 +15709,21 @@ void App::shutdown()
     frontierRoadArt_ = FrontierRoadArt{};
     backgroundTexture_.reset();
     uiTextRenderer_.shutdown();
+}
+
+void App::shutdown()
+{
+    if (window_ != nullptr)
+    {
+        static_cast<void>(
+            SDL_SetWindowRelativeMouseMode(window_, false));
+    }
+    relativeMouseModeActive_ = false;
+    static_cast<void>(SDL_ShowCursor());
+    gameAudio_.shutdown();
+    systemCursorHidden_ = false;
+
+    releaseRenderResources();
 
     SDL_DestroyRenderer(
         renderer_);
