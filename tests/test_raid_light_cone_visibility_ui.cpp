@@ -59,6 +59,13 @@ struct RaidLightConeVisibilityUiTestAccess
     static bool muzzleMarkersEnabled(const App &a) {return a.muzzleCross_ && a.lightingConsoleEnabled_;}
     static auto currentMuzzle(const App &a) {return a.currentMuzzle_;}
     static auto lastMuzzle(const App &a) {return a.muzzleVfx_.last();}
+    static const PlayerMuzzleVfx &smoke(const App &a) {return a.muzzleVfx_;}
+    static void seedSpaceSmoke(App &a,Vec2 at) {
+        a.samplePlayerMuzzle(0.F);
+        a.muzzleVfx_.accept({1,at,{1,0}},at,at,3,12,{});
+    }
+    static void syncMuzzleSpace(App &a) {a.samplePlayerMuzzle(0.F);}
+    static auto smokeWind(const App &a) {return a.lightingConsoleSmokeWind_;}
     static auto recoil(const App &a, AssetInstanceId weapon) { return a.muzzleVfx_.recoilOffset(weapon); }
     static void rangePart(App &a, AssetInstanceId weapon, WeaponComponentSlot slot, AssetInstanceId part) {
         a.windowHasInputFocus_ = true;
@@ -1467,6 +1474,8 @@ TEST_F(RaidLightConeVisibilityUiTest, DoorCancelsLowOpticAndRestoresOrdinaryObse
         openTestOptic(session(), WeaponOpticMode::Low, kOpticRightAim);
         ASSERT_TRUE(world.weaponOpticView());
         const auto before = world.weaponOpticView()->worldToScreen(world.weaponAimWorldPosition());
+        A::seedSpaceSmoke(*app,opticTestPlayerCenter(world));
+        ASSERT_GT(A::smoke(*app).particleCount(),0U);
         paint();
 
         auto input = opticTestInput(world, kOpticRightAim);
@@ -1474,6 +1483,8 @@ TEST_F(RaidLightConeVisibilityUiTest, DoorCancelsLowOpticAndRestoresOrdinaryObse
         world.update(input, 0.0F);
         ASSERT_TRUE(world.spaceTransitionedLastUpdate());
         ASSERT_TRUE(world.inOutdoorRaidSpace());
+        A::syncMuzzleSpace(*app);
+        EXPECT_EQ(A::smoke(*app).particleCount(),0U);
         EXPECT_FALSE(world.weaponOpticView());
         const auto after = raidWorldToScreen(world.weaponAimWorldPosition(),
                                              ordinaryOpticTestCamera(world));
@@ -2055,6 +2066,47 @@ TEST_F(PlayerMuzzleConsoleIntegrationTest, F8PresetFreezesOnlyAcceptedShotsAndCl
             EXPECT_EQ(receiverRed(),32); // The same shot has fully decayed.
         }
     }
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, F8WindChangesLiveSmokeAndKeepsBurstThroughOpticsAndPause)
+{
+    constexpr float dt=1.F/60;
+    A::muzzleConsole(*app,{400,220});
+    ASSERT_FALSE(A::smokeWind(*app));
+    A::muzzleConsole(*app,{820,270});
+    EXPECT_EQ(A::smokeWind(*app),0.F);
+    A::muzzleConsole(*app,{820,270});
+    EXPECT_EQ(A::smokeWind(*app),48.F);
+    auto &world=A::flow(*app).gameSession().world();
+    GameplayInput input;
+    input.aimWorldPosition={780,650};
+    for(int i=0;i<36;++i) A::muzzleTick(*app,input,dt);
+    input.fireJustPressed=input.firePressed=true;
+    for(int i=0;i<96;++i) {
+        A::muzzleTick(*app,input,dt);
+        input.fireJustPressed=false;
+    }
+    ASSERT_TRUE(A::lastMuzzle(*app));
+    EXPECT_GT(A::lastMuzzle(*app)->id,4U);
+    input.firePressed=false;
+    input.aimWorldPosition={550,400};
+    input.moveLeft=true;
+    for(int i=0;i<22;++i) A::muzzleTick(*app,input,dt);
+    const auto &smoke=A::smoke(*app);
+    const auto count=smoke.particleCount();
+    ASSERT_GT(smoke.trailingSmokeCount(),0U);
+    A::muzzleConsole(*app,{820,270});
+    EXPECT_FALSE(A::smokeWind(*app));
+    EXPECT_EQ(smoke.particleCount(),count);
+    const auto center=opticTestPlayerCenter(world);
+    const auto clip=weaponOpticProjection(WeaponOpticMode::Low,center,world.raidSpaceWorldSize(),
+                                             kOpticTestWindow,raidWorldToScreen(center,ordinaryOpticTestCamera(world)));
+    ASSERT_TRUE(A::paintOptic(*app,clip));
+    A::sampleMuzzleOnly(*app,input);
+    EXPECT_EQ(smoke.particleCount(),count);
+    A::muzzleConsole(*app,{820,220});
+    EXPECT_EQ(smoke.particleCount(),0U);
+    EXPECT_FALSE(A::lastMuzzle(*app));
 }
 
 TEST_F(PlayerMuzzleConsoleIntegrationTest, RecoilFollowsEquippedGunAndInstalledPartAtNormalSpeed)

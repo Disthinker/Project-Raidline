@@ -600,7 +600,7 @@ TEST_F(AuthoredWeaponLayerTest, BurstSmokeRisesInWorldAndPauseAndRedrawDoNotAdva
         const Vec2 at{80.F+id*2,120};
         fx.accept({id,at,{1,0}},at,at,3,12,{});
     }
-    fx.advance(.7F); // Only the v4.3 suspended smoke remains.
+    fx.advance(.7F); // Only the suspended tail remains.
     ASSERT_GT(fx.particleCount(),0U);
     const auto paint=[&]() {
         SDL_SetRenderDrawColor(renderer,0,0,0,0);
@@ -616,19 +616,143 @@ TEST_F(AuthoredWeaponLayerTest, BurstSmokeRisesInWorldAndPauseAndRedrawDoNotAdva
         return result;
     };
     const auto first=paint();
-    unsigned visible=0;
+    unsigned visible=0,aboveMuzzle=0;
     for (int y=0;y<surface->h;++y) for (int x=0;x<surface->w;++x) {
         const auto alpha=first[y*surface->w+x];
         EXPECT_LE(alpha,93); // 36 percent cap after the jet highlight.
         if (alpha>5) {
             ++visible;
-            EXPECT_LT(y,120);
+            aboveMuzzle+=y<120 ? 1U : 0U;
         }
     }
     EXPECT_GT(visible,9U);
+    // Expanded edges and curls may now overlap the muzzle line.
+    EXPECT_GT(aboveMuzzle,visible/2);
+    RecordProperty("smoke_pixels_above_muzzle",aboveMuzzle);
+    RecordProperty("visible_smoke_pixels",visible);
     fx.advance(0);
     EXPECT_EQ(paint(),first);
     fx.advance(4);
+    EXPECT_EQ(fx.particleCount(),0U);
+}
+
+TEST_F(AuthoredWeaponLayerTest, DynamicMuzzleSmokeDriftsAfterFiringAndMatchesAllThreeFrameRates)
+{
+    const auto root=std::filesystem::path(__FILE__).parent_path().parent_path()/"assets/vfx/player_muzzle_v43";
+    const auto paint=[&](PlayerMuzzleVfx &fx,std::span<const BallisticBlocker> walls) {
+        SDL_SetRenderDrawColor(renderer,0,0,0,0);
+        EXPECT_TRUE(SDL_RenderClear(renderer));
+        fx.draw(renderer,walls);
+        EXPECT_TRUE(SDL_RenderPresent(renderer));
+        std::vector<Uint8> alpha;
+        for (int y=0;y<surface->h;++y) for (int x=0;x<surface->w;++x) {
+            Uint8 r{},g{},b{},a{};
+            EXPECT_TRUE(SDL_ReadSurfacePixel(surface,x,y,&r,&g,&b,&a));
+            alpha.push_back(a);
+        }
+        return alpha;
+    };
+    const auto centroid=[&](const auto &pixels) {
+        double xSum=0, mass=0;
+        for (std::size_t index=0;index<pixels.size();++index) {
+            mass+=pixels[index];
+            xSum+=(index%surface->w)*pixels[index];
+        }
+        EXPECT_GT(mass,0);
+        return mass>0 ? xSum/mass : 0.0;
+    };
+    const auto replay=[&](PlayerMuzzleVfx &fx,int fps,float wind) {
+        constexpr Vec2 muzzle{72,128};
+        const auto dt=1.F/static_cast<float>(fps);
+        ShotId id=1;
+        for(int i=0;i<fps*3/2;++i) {
+            if(i<fps*6/10 && i%(fps/10)==0)
+                fx.accept({id++,muzzle,{1,0}},muzzle,muzzle,3,12,{});
+            fx.advance(dt,i<fps*6/10 ? 0.F : wind);
+        }
+    };
+    PlayerMuzzleVfx still,wind;
+    ASSERT_TRUE(still.load(renderer,root));
+    ASSERT_TRUE(wind.load(renderer,root));
+    replay(still,60,0);
+    replay(wind,60,48);
+    const auto stillPixels=paint(still,{});
+    const auto windPixels=paint(wind,{});
+    EXPECT_GT(centroid(windPixels)-centroid(stillPixels),22.0);
+    RecordProperty("wind_centroid_shift",centroid(windPixels)-centroid(stillPixels));
+    for(int fps : {30,120}) {
+        PlayerMuzzleVfx same;
+        ASSERT_TRUE(same.load(renderer,root));
+        replay(same,fps,48);
+        EXPECT_EQ(same.particleCount(),wind.particleCount());
+        EXPECT_EQ(paint(same,{}),windPixels) << fps;
+    }
+
+    // Turning or walking the shooter during the pause can't move old smoke.
+    wind.trackMovement({216,170},0);
+    wind.advance(0.F,0.F);
+    EXPECT_EQ(paint(wind,{}),windPixels);
+    const std::array walls{BallisticBlocker{1,{{100,0},{8,192}}}};
+    const auto clipped=paint(wind,walls);
+    for (int y=0;y<surface->h;++y) for(int x=100;x<surface->w;++x)
+        EXPECT_EQ(clipped[y*surface->w+x],0);
+    wind.clear();
+    EXPECT_EQ(wind.particleCount(),0U);
+}
+
+TEST_F(AuthoredWeaponLayerTest, OldSmokeCannotAppearBehindDoorOnTheFrameItOpens)
+{
+    PlayerMuzzleVfx stopped,unconstrained;
+    const auto root=std::filesystem::path(__FILE__).parent_path().parent_path()/"assets/vfx/player_muzzle_v43";
+    ASSERT_TRUE(stopped.load(renderer,root));
+    ASSERT_TRUE(unconstrained.load(renderer,root));
+    const std::array wall{BallisticBlocker{1,{{101,0},{12,192}}}};
+    const auto closed=RaidSpaceBlockerIndex::build({256,192},wall);
+    ASSERT_TRUE(closed);
+    constexpr Vec2 at{74,130};
+    for(ShotId id=1;id<=6;++id) {
+        stopped.advance(.1F,48.F,&*closed);
+        unconstrained.advance(.1F,48.F);
+        stopped.accept({id,at,{1,0}},at,at,3,12,wall);
+        unconstrained.accept({id,at,{1,0}},at,at,3,12,{});
+    }
+    stopped.advance(.74F,48.F,&*closed);
+    unconstrained.advance(.74F,48.F);
+    const auto paint=[&](PlayerMuzzleVfx &fx,std::span<const BallisticBlocker> walls) {
+        SDL_SetRenderDrawColor(renderer,0,0,0,0);
+        EXPECT_TRUE(SDL_RenderClear(renderer));
+        fx.draw(renderer,walls);
+        EXPECT_TRUE(SDL_RenderPresent(renderer));
+        int visible=0;
+        for(int y=0;y<surface->h;++y) for(int x=145;x<surface->w;++x) {
+            Uint8 r{},g{},b{},a{};
+            EXPECT_TRUE(SDL_ReadSurfacePixel(surface,x,y,&r,&g,&b,&a));
+            visible+=a>2 ? 1 : 0;
+        }
+        return visible;
+    };
+    EXPECT_EQ(paint(stopped,wall),0);
+    ASSERT_GT(paint(unconstrained,{}),25);
+    EXPECT_LT(paint(stopped,{}),paint(unconstrained,{})/5);
+}
+
+TEST(PlayerMuzzleSmokeTest, RetainsCappedQuietTailAndClearsItAtEndOfLife)
+{
+    PlayerMuzzleVfx fx;
+    constexpr Vec2 at{70,108};
+    std::size_t maxTail=0;
+    for(ShotId id=1;id<=1600;++id) {
+        fx.advance(.032F,15.F);
+        fx.accept({id,at,{1,0}},at,at,3,12,{});
+        maxTail=std::max(maxTail,fx.trailingSmokeCount());
+        EXPECT_LE(fx.trailingSmokeCount(),36U);
+        EXPECT_LE(fx.particleCount(),96U);
+    }
+    EXPECT_EQ(maxTail,36U);
+    fx.advance(2.74F,48.F);
+    EXPECT_GT(fx.trailingSmokeCount(),0U);
+    EXPECT_EQ(fx.trailingSmokeCount(),fx.particleCount());
+    fx.advance(.52F,48.F);
     EXPECT_EQ(fx.particleCount(),0U);
 }
 

@@ -5,6 +5,8 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <limits>
+#include "raid_space_spatial_index.h"
 
 namespace {
 constexpr float pi = std::numbers::pi_v<float>;
@@ -25,6 +27,50 @@ Vec2 limit(Vec2 from, Vec2 to, std::span<const BallisticBlocker> walls) {
             to = {x, y};
     }
     return to;
+}
+
+void constrainSmoke(muzzle_smoke::Motion &motion,Vec2 start,Vec2 muzzle,
+                    const RaidSpaceBlockerIndex &walls,std::vector<std::size_t> &candidates) {
+    if (walls.hasLineOfSight(start,motion.ground)) return;
+    const Vec2 end=motion.ground;
+    constexpr float margin=.04F;
+    const Vec2 minimum{std::min(start.x,end.x)-margin,std::min(start.y,end.y)-margin};
+    walls.queryCandidateIndices({minimum,{std::abs(end.x-start.x)+2*margin,
+        std::abs(end.y-start.y)+2*margin}},candidates);
+    const Rect *first=nullptr;
+    Vec2 contact{};
+    float nearest=std::numeric_limits<float>::infinity();
+    for (const auto index : candidates) {
+        const auto &block=walls.blockerBounds(index);
+        const SDL_FRect box{block.position.x,block.position.y,block.size.x,block.size.y};
+        float x=start.x,y=start.y,x1=end.x,y1=end.y;
+        if (!SDL_GetRectAndLineIntersectionFloat(&box,&x,&y,&x1,&y1)) continue;
+        const float distanceSquared=(x-start.x)*(x-start.x)+(y-start.y)*(y-start.y);
+        if (distanceSquared >= nearest) continue;
+        nearest=distanceSquared;
+        contact={x,y};
+        first=&block;
+    }
+    if (!first) return;
+    const float left=first->position.x, right=left+first->size.x;
+    const float top=first->position.y, bottom=top+first->size.y;
+    std::array distances{std::abs(contact.x-left),std::abs(contact.x-right),
+                         std::abs(contact.y-top),std::abs(contact.y-bottom)};
+    if (start.x>left && start.x<right && start.y>top && start.y<bottom) {
+        // When a door closes around an existing puff, favor its source side.
+        const std::array sourceSide{left-muzzle.x,muzzle.x-right,top-muzzle.y,muzzle.y-bottom};
+        const auto outside=std::ranges::max_element(sourceSide);
+        if (*outside>0.F)
+            distances[static_cast<std::size_t>(outside-sourceSide.begin())]=-1.F;
+    }
+    const auto face=std::ranges::min_element(distances)-distances.begin();
+    switch (face) {
+    case 0: contact.x=left-margin; motion.velocity.x=std::min(0.F,motion.velocity.x); break;
+    case 1: contact.x=right+margin; motion.velocity.x=std::max(0.F,motion.velocity.x); break;
+    case 2: contact.y=top-margin; motion.velocity.y=std::min(0.F,motion.velocity.y); break;
+    default: contact.y=bottom+margin; motion.velocity.y=std::max(0.F,motion.velocity.y); break;
+    }
+    motion.ground=contact;
 }
 
 // Keep a sprite on the source side of nearby walls, including rotated atlas quads.
@@ -89,6 +135,8 @@ bool PlayerMuzzleVfx::load(SDL_Renderer *renderer, const std::filesystem::path &
            flash_.get()->h == 640;
 }
 void PlayerMuzzleVfx::clear() {
+    smokeStep_ = 0;
+    smokeRemainder_ = 0;
     shots_.clear();
     groups_.clear();
     particles_.clear();
@@ -96,18 +144,38 @@ void PlayerMuzzleVfx::clear() {
     previousPosition_.reset();
     inheritedDrift_ = {};
 }
-void PlayerMuzzleVfx::advance(float dt) {
-    if (!(dt > 0))
+void PlayerMuzzleVfx::advance(float dt,float smokeWind,const RaidSpaceBlockerIndex *walls) {
+    if (!(dt > 0) || !std::isfinite(dt))
         return;
-    for (auto &s : shots_)
-        s.age += dt;
-    for (auto &p : particles_)
-        p.age += dt;
-    for (auto &g : groups_)
-        g.age += dt;
+    for (auto &s : shots_) s.age += dt;
+    for (auto &g : groups_) g.age += dt;
+
+    // Match the 120 Hz reference and keep residual time across display frames.
+    constexpr double stepSeconds=1.0/120.0;
+    if (dt>=4.F) particles_.clear();
+    const double elapsed=smokeRemainder_+std::min(4.0,static_cast<double>(dt));
+    const auto steps=static_cast<std::uint64_t>(elapsed/stepSeconds);
+    smokeRemainder_=elapsed-static_cast<double>(steps)*stepSeconds;
+    std::vector<std::size_t> candidates;
+    for (std::uint64_t step=0;step<steps && !particles_.empty();++step) {
+        const float clock=static_cast<float>((smokeStep_+step+1)*stepSeconds);
+        for (auto &p : particles_) {
+            p.age+=static_cast<float>(stepSeconds);
+            if (p.age<=0.F || p.age>=p.life) continue;
+            const auto from=p.motion.ground;
+            muzzle_smoke::advance(p,clock,smokeWind,static_cast<float>(stepSeconds));
+            if (walls && walls->blockerCount())
+                constrainSmoke(p.motion,from,p.muzzle,*walls,candidates);
+        }
+        std::erase_if(particles_,[](const Particle &p) { return p.age>=p.life; });
+    }
+    smokeStep_+=steps;
     std::erase_if(shots_, [](const Shot &s) { return s.age > 3.5F; });
-    std::erase_if(particles_, [](const Particle &p) { return p.age >= p.life; });
     std::erase_if(groups_, [](const Group &g) { return g.age > lifetimes[std::min(g.count, 4U) - 1]; });
+}
+
+size_t PlayerMuzzleVfx::trailingSmokeCount() const {
+    return static_cast<size_t>(std::ranges::count_if(particles_,&Particle::lingering));
 }
 void PlayerMuzzleVfx::trackMovement(Vec2 position, float dt) {
     if (dt <= 0) return;
@@ -224,16 +292,15 @@ void PlayerMuzzleVfx::accept(const ShotFeedbackPresentationSnapshot &event, Vec2
         p.group = group->id;
         p.muzzle = muzzle;
         p.direction = dir;
-        p.age = -delays[i];
+        p.age = -delays[i] - static_cast<float>(smokeRemainder_);
         p.drift = inheritedDrift_;
         p.row = plume ? int(uniform(0, 1.999F)) : 2;
         p.highlight = i == 0;
-        constexpr std::array<float, 4> referenceLife{.195F, .260F, .330F, .390F};
         const float fraction = i == 1 ? 1.F : uniform(.66F, .89F);
         p.life = lifetimes[stage] * fraction * uniform(.91F, 1.09F) - delays[i];
-        p.motionLife = referenceLife[stage] * fraction - delays[i];
-        p.curl = plume ? uniform(4, 8.5F) : uniform(6, 13);
-        p.curlRate = (i % 2 ? 1 : -1) * uniform(10, 26);
+        // Keep the reviewed per-shot random stream after removing legacy orbit parameters.
+        static_cast<void>(plume ? uniform(4,8.5F) : uniform(6,13));
+        static_cast<void>(uniform(10,26));
         p.jitter = uniform(-13, 13);
         p.size = scale * mass[stage] * (plume ? uniform(13, 17) : uniform(7, 11));
         p.forward = i == 0 ? uniform(680, 865) : uniform(365, 730);
@@ -242,6 +309,9 @@ void PlayerMuzzleVfx::accept(const ShotFeedbackPresentationSnapshot &event, Vec2
         p.phase = uniform(-pi, pi);
         p.spin = uniform(-240, 240);
         p.density = density[stage] * (plume ? uniform(.40F, .53F) : uniform(.20F, .30F));
+        p.size /= mass[stage];
+        p.density /= density[stage];
+        muzzle_smoke::launch(p);
         particles_.push_back(p);
     }
     const int wisps = group->count >= 4 ? 2 : 1;
@@ -250,7 +320,7 @@ void PlayerMuzzleVfx::accept(const ShotFeedbackPresentationSnapshot &event, Vec2
             p.group = group->id;
             p.muzzle = muzzle;
             p.direction = dir;
-            p.age = -uniform(.080F, .115F);
+            p.age = -uniform(.080F, .115F) - static_cast<float>(smokeRemainder_);
             p.life = group->count >= 4 ? uniform(2.75F, 3.1F) : uniform(.85F, 1.35F);
             p.size = scale * uniform(12, 16);
             p.row = int(uniform(0, 2.999F));
@@ -258,16 +328,21 @@ void PlayerMuzzleVfx::accept(const ShotFeedbackPresentationSnapshot &event, Vec2
             p.lingering = true;
             p.lift = uniform(22, 32);
             p.phase = uniform(-pi, pi);
-            p.curlRate = uniform(-.76F, .76F);
-            p.riseRadius = uniform(15, 23);
-            p.fadeRadius = uniform(27, 43);
-            p.density = uniform(.14F, .22F) * (.7F + .1F * stage);
+            static_cast<void>(uniform(-.76F,.76F));
+            static_cast<void>(uniform(15,23));
+            static_cast<void>(uniform(27,43));
+            static_cast<void>(uniform(.14F,.22F));
+            p.density = (1.08F + .16F*std::sin(p.phase)) / wisps;
+            muzzle_smoke::launch(p);
             particles_.push_back(p);
         }
-    const auto lingering = [](const Particle &p) { return p.lingering; };
-    while (particles_.size() > 96 || std::count_if(particles_.begin(), particles_.end(), lingering) > 18) {
-        auto it = std::find_if(particles_.begin(), particles_.end(), lingering);
-        particles_.erase(it == particles_.end() ? particles_.begin() : it);
+    while (particles_.size()>96 || trailingSmokeCount()>muzzle_smoke::tailCapacity) {
+        const bool tailOverBudget=trailingSmokeCount()>muzzle_smoke::tailCapacity;
+        const auto cost=[&](const Particle &p) {
+            if (!p.lingering) return tailOverBudget ? 3.F : 2.F;
+            return p.age < .18F ? 2.F : muzzle_smoke::appearance(p).alpha;
+        };
+        particles_.erase(std::ranges::min_element(particles_,{},cost));
     }
 }
 
@@ -285,19 +360,23 @@ void PlayerMuzzleVfx::draw(SDL_Renderer *r, std::span<const BallisticBlocker> wa
         return;
     // Composite smoke density once before applying the v4.3 opacity ceiling.
     // The local target follows the particles, independently of camera and lens scale.
-    float left = particles_.front().muzzle.x, right = left, top = particles_.front().muzzle.y, bottom = top;
-    float highlight = 0;
-    for (const auto &p : particles_) {
-        left = std::min(left, p.muzzle.x);
-        right = std::max(right, p.muzzle.x);
-        top = std::min(top, p.muzzle.y);
-        bottom = std::max(bottom, p.muzzle.y);
+    constexpr auto infinity=std::numeric_limits<float>::infinity();
+    float left=infinity, right=-infinity, top=infinity, bottom=-infinity, highlight=0;
+    std::array<muzzle_smoke::Sprite,96> sprites;
+    for (std::size_t i=0;i<particles_.size();++i) {
+        const auto &p=particles_[i];
+        if (p.age <= 0 || p.age >= p.life) continue;
+        const auto at = p.motion.projected();
+        const auto &sprite = sprites[i]=muzzle_smoke::appearance(p);
+        const float radius = .5F*std::hypot(sprite.width,sprite.height) + 2.F;
+        left=std::min(left,at.x-radius); right=std::max(right,at.x+radius);
+        top=std::min(top,at.y-radius); bottom=std::max(bottom,at.y+radius);
         if (p.highlight)
-            highlight = std::max(highlight, smooth(p.age / .010F) * (1 - smooth((p.age - .018F) / .037F)));
+            highlight=std::max(highlight,smooth(p.age/.010F)*(1-smooth((p.age-.018F)/.037F)));
     }
-    const Vec2 offset{std::floor(left) - 160, std::floor(top) - 160};
-    const int widthNeeded = int(std::ceil(right) - offset.x) + 160,
-              heightNeeded = int(std::ceil(bottom) - offset.y) + 160;
+    if (!std::isfinite(left)) return;
+    const Vec2 offset{std::floor(left),std::floor(top)};
+    const int widthNeeded=int(std::ceil(right)-offset.x), heightNeeded=int(std::ceil(bottom)-offset.y);
     if (!smokeComposite_.valid() || smokeComposite_.get()->w < widthNeeded ||
         smokeComposite_.get()->h < heightNeeded) {
         const int w = (widthNeeded + 63) / 64 * 64, h = (heightNeeded + 63) / 64 * 64;
@@ -316,50 +395,11 @@ void PlayerMuzzleVfx::draw(SDL_Renderer *r, std::span<const BallisticBlocker> wa
     SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
     SDL_RenderClear(r);
     const float cap = std::lerp(.36F, .47F, highlight);
-    for (const auto &p : particles_) {
-        const auto age = p.age;
-        if (age <= 0 || age >= p.life)
-            continue;
-        const float progress = age / p.life;
-        const auto dir = p.direction;
-        Vec2 at = p.muzzle;
-        float width{}, height{}, angle{}, alpha{}, textureProgress = progress;
-        if (p.lingering) {
-            const float rise = -std::expm1(-1.55F * age);
-            const float radius = p.riseRadius * rise + p.fadeRadius * progress * progress;
-            const float heading = p.phase + p.curlRate * age;
-            const float forward = 10 * (1 - std::exp(-16 * age));
-            at.x += forward * dir.x + radius * std::cos(heading);
-            at.y += forward * dir.y - p.lift * rise + radius * std::sin(heading) * .46F;
-            height = p.size * (.74F + .39F * rise + .17F * progress) *
-                     (1 - .19F * smooth((progress - .49F) / .51F));
-            width = height * 1.12F;
-            angle = 19 * std::sin(1.4F * age + p.phase);
-            alpha = p.density * smooth(age / .26F) * (1 - smooth((progress - .60F) / .40F));
-        } else {
-            const float jet = .035F * (1 - std::exp(-age / .035F)), late = std::max(0.F, age - .020F);
-            const float curl = p.curl * (1 - std::exp(-8 * late)), phase = p.phase + late * p.curlRate;
-            const float along = p.forward * jet + 43 * late + curl * (std::cos(phase) - std::cos(p.phase));
-            const float side = p.lateral * (jet + .25F * late) + curl * std::sin(phase);
-            at.x += along * dir.x - side * dir.y;
-            at.y += along * dir.y + side * dir.x - p.lift * late * (1 - std::exp(-10 * late));
-            const float rollEnd = .78F * p.motionLife;
-            textureProgress =
-                age <= rollEnd ? age / p.motionLife : .78F + .22F * (age - rollEnd) / (p.life - rollEnd);
-            const float size = p.size * (.84F + .43F * smooth(age / p.motionLife)),
-                        squash = std::exp(-age / .032F);
-            width = size * (1 + .53F * squash);
-            height = size * (1 - .29F * squash);
-            angle = std::atan2(dir.y, dir.x) * 180 / pi + p.jitter + p.spin * (jet + .85F * late);
-            const float jetLight =
-                p.highlight ? smooth(age / .010F) * (1 - smooth((age - .018F) / .037F)) : 0;
-            alpha = p.density * (1 + .60F * jetLight) * smooth(age / (p.highlight ? .010F : .018F)) *
-                    (1 - smooth((progress - .23F) / .77F));
-        }
-        const float carry = -std::expm1(-4.F * age) / 4.F;
-        const float breeze = .009F * p.muzzle.x + .006F * p.muzzle.y;
-        at.x += p.drift.x * carry + 4.F * (std::sin(breeze + age * .8F) - std::sin(breeze));
-        at.y += p.drift.y * carry + 1.3F * (std::cos(breeze) - std::cos(breeze + age));
+    for (std::size_t i=0;i<particles_.size();++i) {
+        const auto &p=particles_[i];
+        if (p.age <= 0 || p.age >= p.life) continue;
+        const auto at = p.motion.projected();
+        const auto [width,height,angle,alpha,textureProgress] = sprites[i];
         const int frame = std::clamp(int(textureProgress * 12), 0, 11);
         stamp(r, smoke_.get(), {float(frame * 40), float(p.row * 40), 40, 40},
               {at.x - width / 2, at.y - height / 2, width, height}, {width / 2, height / 2}, angle,

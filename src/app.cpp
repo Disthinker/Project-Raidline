@@ -9195,7 +9195,12 @@ void App::samplePlayerMuzzle(float dt)
         muzzleVfx_.clear();
         muzzleSpace_=space;
     }
-    muzzleVfx_.advance(dt);
+    // Base scenes render their outside yard. Raid interiors use still air.
+    const float sceneWind = (base || world.inOutdoorRaidSpace()) ? 15.F : 0.F;
+    const float smokeWind = !base && lightingConsoleEnabled_ && gameSession_.developerLightingPreset()
+        ? lightingConsoleSmokeWind_.value_or(sceneWind) : sceneWind;
+    const auto &smokeGeometry = base ? home.playerEffectsGeometry() : world.raidPresentationBlockers();
+    muzzleVfx_.advance(dt,smokeWind,&smokeGeometry);
     const Vec2 position=base ? home.playerPosition() : world.player().position();
     const Vec2 size=base ? home.playerSize() : Vec2{world.player().size(),world.player().size()};
     muzzleVfx_.trackMovement(position, dt);

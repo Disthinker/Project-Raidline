@@ -67,7 +67,7 @@ TEST(DeveloperRuntimePanelTest, OutsideAndMissingRowsDoNothing)
 
 TEST(DeveloperRuntimePanelTest, LightingCommandsHaveSeparateTargetsInsideModal)
 {
-    EXPECT_FALSE(lightingConsoleActionAt({820, 260}));
+    EXPECT_FALSE(lightingConsoleActionAt({730, 260}));
     for (int i = 0; i <= static_cast<int>(LightingConsoleAction::Close); ++i) {
         const auto action = static_cast<LightingConsoleAction>(i);
         const auto button = lightingConsoleButton(action);

@@ -29,7 +29,7 @@ inline std::optional<RangePanelAction> rangePanelActionAt(DeveloperPanelPoint po
 }
 
 enum class LightingConsoleAction {
-    Day, Night, DarkRoom, Impact, ImpactLarge, Reset, Dim, Brighten, Observation, Blockers, Door, MuzzleCross, PreviousGun, NextGun, Exit, Close
+    Day, Night, DarkRoom, Impact, ImpactLarge, SmokeWind, Reset, Dim, Brighten, Observation, Blockers, Door, MuzzleCross, PreviousGun, NextGun, Exit, Close
 };
 
 inline constexpr DeveloperPanelRect lightingConsoleMenuButton{352, 584, 576, 44};
@@ -44,6 +44,7 @@ inline constexpr DeveloperPanelRect lightingConsoleButton(LightingConsoleAction 
     case A::DarkRoom:    return {736, 205, 168, 44};
     case A::Impact:      return {376, 254, 168, 32};
     case A::ImpactLarge: return {556, 254, 168, 32};
+    case A::SmokeWind:   return {736, 254, 168, 32};
     case A::Dim:         return {664, 292, 112, 42};
     case A::Brighten:    return {788, 292, 116, 42};
     case A::Observation: return {376, 383, 168, 44};
