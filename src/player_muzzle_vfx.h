@@ -1,11 +1,13 @@
 #pragma once
 #include "shot_feedback_presentation.h"
 #include "texture.h"
+#include "muzzle_smoke_motion.h"
 #include <span>
 #include <optional>
 #include <vector>
 
 struct BallisticBlocker;
+class RaidSpaceBlockerIndex;
 enum class WeaponRecoilFamily;
 struct WeaponUseDefinition;
 
@@ -31,7 +33,7 @@ public:
     };
     bool load(SDL_Renderer*, const std::filesystem::path&);
     void clear();
-    void advance(float dt);
+    void advance(float dt, float smokeWind = 0.F, const RaidSpaceBlockerIndex *walls = nullptr);
     void trackMovement(Vec2 position, float dt);
     [[nodiscard]] WeaponRecoilOffset recoilOffset(std::uint64_t weapon) const;
     void accept(const ShotFeedbackPresentationSnapshot&, Vec2 muzzle, Vec2 observer, float scale,
@@ -41,14 +43,18 @@ public:
     [[nodiscard]] const Shot* last() const { return last_ ? &*last_ : nullptr; }
     [[nodiscard]] const Shot* find(ShotId) const;
     [[nodiscard]] size_t particleCount() const { return particles_.size(); }
+    [[nodiscard]] size_t trailingSmokeCount() const;
     void draw(SDL_Renderer*, std::span<const BallisticBlocker>) const;
     void tracer(SDL_Renderer*, const ShotPresentationSnapshot&, std::span<const BallisticBlocker>) const;
 private:
+    std::uint64_t smokeStep_{};
+    double smokeRemainder_{};
     struct Particle {
+        muzzle_smoke::Motion motion;
         ShotId group{};
         Vec2 muzzle{}, direction{};
         float age{}, life{}, size{}, forward{}, lateral{}, lift{}, phase{}, spin{}, density{};
-        float riseRadius{}, fadeRadius{}, motionLife{}, curl{}, curlRate{}, jitter{};
+        float jitter{};
         Vec2 drift{};
         int row{};
         bool lingering{}, highlight{};

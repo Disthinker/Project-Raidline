@@ -156,6 +156,11 @@ void App::handleLightingConsoleClick(MousePosition position)
     case A::Close:
         developerRangePanelOpen_ = false;
         return;
+    case A::SmokeWind:
+        if (!lightingConsoleSmokeWind_) lightingConsoleSmokeWind_ = 0.F;
+        else if (*lightingConsoleSmokeWind_ == 0.F) lightingConsoleSmokeWind_ = 48.F;
+        else lightingConsoleSmokeWind_.reset();
+        return;
     case A::Dim:
         lightingConsoleAmbient_ = std::max(0.02F, lightingConsoleAmbient_ - 0.1F);
         return;
@@ -189,6 +194,7 @@ void App::handleLightingConsoleClick(MousePosition position)
     case A::Exit:
         if (gameFlow_.leaveDeveloperRange()) {
             raidBloodVfx_.clear();
+            lightingConsoleSmokeWind_.reset();
             developerRangePanelOpen_ = false;
             uiMessage_.clear();
         }
@@ -247,6 +253,9 @@ void App::renderLightingConsole()
     button(A::ImpactLarge, "命中与血迹 · 大型", true, preset == DeveloperLightingPreset::ImpactLarge);
 
     const bool active = preset.has_value();
+    const std::string_view windLabel = !lightingConsoleSmokeWind_ ? "枪烟：场景风" :
+        *lightingConsoleSmokeWind_ == 0.F ? "枪烟：静风" : "枪烟：横风 48";
+    button(A::SmokeWind, windLabel, active, lightingConsoleSmokeWind_.has_value());
     const std::string brightness = active ? fmt::format("环境亮度   {}%", std::lround(lightingConsoleAmbient_*100)) : "环境亮度";
     uiFinalText(renderer_, uiTextRenderer_, {376,300,272,30}, brightness, 17);
     button(A::Dim, "调暗", active && lightingConsoleAmbient_ > 0.02F);

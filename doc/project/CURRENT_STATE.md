@@ -1,3 +1,7 @@
+# 动态枪烟 B 版 · 人工验收通过
+
+桌面 **Project Raidline Debug** 候选为 `020ebcce837d`。枪烟随风在原地继续漂散，墙和关闭的门会挡住烟粒子。F8 可切换静风和横风。Windows Debug 定向回归 74/74 通过。用户已验收并要求提交合并。[试玩与验证](../exec-plans/active/dynamic-smoke-v1.md)
+
 # 爆头血效与喷溅绘制 v5.4 · 验收通过
 
 桌面 **Project Raidline Debug** 已切换至候选 `f3b71cdfa095`。F8 大、小型目标可复验爆头、前景血滴和三连发留痕。Windows Debug 本地定向回归 283/283 通过，用户已验收并要求提交合并。[任务记录](../exec-plans/active/material-hits-v52.md)

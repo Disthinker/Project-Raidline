@@ -699,6 +699,7 @@ private:
     bool lightingConsoleObservation_{};
     bool lightingConsoleBlockers_{};
     float lightingConsoleAmbient_{0.25F};
+    std::optional<float> lightingConsoleSmokeWind_;
     bool routeLightingConsoleEvent(const SDL_Event &event);
     void renderLightingConsole();
     void renderLightingConsoleDiagnostics();
