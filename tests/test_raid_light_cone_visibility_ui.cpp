@@ -60,6 +60,8 @@ struct RaidLightConeVisibilityUiTestAccess
     static auto currentMuzzle(const App &a) {return a.currentMuzzle_;}
     static auto lastMuzzle(const App &a) {return a.muzzleVfx_.last();}
     static const PlayerMuzzleVfx &smoke(const App &a) {return a.muzzleVfx_;}
+    static auto& decorativeSmoke(App &a) {return a.decorativeSmoke_;}
+    static void paintLightingPanel(App &a) {a.renderLightingConsole();}
     static void seedSpaceSmoke(App &a,Vec2 at) {
         a.samplePlayerMuzzle(0.F);
         a.muzzleVfx_.accept({1,at,{1,0}},at,at,3,12,{});
@@ -1476,6 +1478,7 @@ TEST_F(RaidLightConeVisibilityUiTest, DoorCancelsLowOpticAndRestoresOrdinaryObse
         const auto before = world.weaponOpticView()->worldToScreen(world.weaponAimWorldPosition());
         A::seedSpaceSmoke(*app,opticTestPlayerCenter(world));
         ASSERT_GT(A::smoke(*app).particleCount(),0U);
+        A::decorativeSmoke(*app).setTipEnabled(true);
         paint();
 
         auto input = opticTestInput(world, kOpticRightAim);
@@ -1485,6 +1488,7 @@ TEST_F(RaidLightConeVisibilityUiTest, DoorCancelsLowOpticAndRestoresOrdinaryObse
         ASSERT_TRUE(world.inOutdoorRaidSpace());
         A::syncMuzzleSpace(*app);
         EXPECT_EQ(A::smoke(*app).particleCount(),0U);
+        EXPECT_FALSE(A::decorativeSmoke(*app).tipEnabled());
         EXPECT_FALSE(world.weaponOpticView());
         const auto after = raidWorldToScreen(world.weaponAimWorldPosition(),
                                              ordinaryOpticTestCamera(world));
@@ -2107,6 +2111,55 @@ TEST_F(PlayerMuzzleConsoleIntegrationTest, F8WindChangesLiveSmokeAndKeepsBurstTh
     A::muzzleConsole(*app,{820,220});
     EXPECT_EQ(smoke.particleCount(),0U);
     EXPECT_FALSE(A::lastMuzzle(*app));
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, F8DecorativeSmokeUsesBothWorldViewsAndClearsOnReset)
+{
+    A::muzzleConsole(*app,{400,220});
+    const auto pixels = [&] {
+        EXPECT_TRUE(SDL_RenderPresent(renderer.get()));
+        const auto* data=static_cast<const Uint8*>(target->pixels);
+        return std::vector<Uint8>{data,data+target->pitch*target->h};
+    };
+    auto& smoke=A::decorativeSmoke(*app);
+    for (const float x : {400.F,620.F,820.F}) {
+        SCOPED_TRACE(x);
+        A::muzzleConsole(*app,{620,570});
+        auto& world=A::flow(*app).gameSession().world();
+        const auto center=opticTestPlayerCenter(world);
+        GameplayInput input;
+        input.aimWorldPosition={center.x+190.F,center.y-16.F};
+        A::muzzleTick(*app,input,1.F/60);
+        A::muzzleConsole(*app,{x,490});
+        EXPECT_EQ(smoke.tipEnabled(),x==400.F);
+        for (int i=0;i<24;++i) A::muzzleTick(*app,input,1.F/60);
+        A::scene(*app);
+        const auto ordinary=pixels();
+        const auto projection=weaponOpticProjection(WeaponOpticMode::Low,center,world.raidSpaceWorldSize(),
+            kOpticTestWindow,raidWorldToScreen(center,ordinaryOpticTestCamera(world)));
+        ASSERT_TRUE(A::paintOptic(*app,projection));
+        const auto scoped=pixels();
+        A::sampleMuzzleOnly(*app,input);
+        ASSERT_TRUE(A::paintOptic(*app,projection));
+        EXPECT_EQ(pixels(),scoped);
+
+        smoke.clear();
+        A::scene(*app);
+        EXPECT_NE(pixels(),ordinary);
+        ASSERT_TRUE(A::paintOptic(*app,projection));
+        EXPECT_NE(pixels(),scoped);
+    }
+    A::muzzleConsole(*app,{400,490});
+    ASSERT_TRUE(smoke.tipEnabled());
+    A::muzzleConsole(*app,{820,220});
+    EXPECT_FALSE(smoke.tipEnabled());
+    if (const auto* output=std::getenv("RAIDLINE_DECORATIVE_SMOKE_FRAMES")) {
+        A::scene(*app);
+        A::paintLightingPanel(*app);
+        ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+        const auto screenshot=std::filesystem::path(output).parent_path()/"f8-controls.bmp";
+        ASSERT_TRUE(SDL_SaveBMP(target.get(),screenshot.string().c_str()));
+    }
 }
 
 TEST_F(PlayerMuzzleConsoleIntegrationTest, RecoilFollowsEquippedGunAndInstalledPartAtNormalSpeed)

@@ -39,6 +39,7 @@
 #include "raid_urban_wildlife_art.h"
 #include "authored_weapon_layer.h"
 #include "player_muzzle_vfx.h"
+#include "player_decorative_smoke.h"
 #include "raid_blood_vfx.h"
 #include "authored_weapon_pose.h"
 #include "ui_text_renderer.h"
@@ -732,6 +733,7 @@ private:
     AuthoredWeaponPoseClock playerWeaponPose_;
     AuthoredWeaponComposition playerWeaponDraw_;
     PlayerMuzzleVfx muzzleVfx_;
+    PlayerDecorativeSmoke decorativeSmoke_;
     RaidBloodVfx raidBloodVfx_;
     std::optional<Vec2> currentMuzzle_;
     std::string muzzleSpace_;
@@ -740,6 +742,8 @@ private:
     std::optional<AuthoredGunSprite> heldPlayerSprite();
     void samplePlayerMuzzle(float dt);
     std::span<const BallisticBlocker> muzzleBlockers() const;
+    const RaidSpaceBlockerIndex& playerSmokeGeometry() const;
+    DecorativeSmokeSockets developerSmokeSockets() const;
     void renderMuzzleCross(const UiWeaponOpticView *view = nullptr);
     GameFlowState poseScene_{GameFlowState::MainMenu};
     bool poseSampled_{};

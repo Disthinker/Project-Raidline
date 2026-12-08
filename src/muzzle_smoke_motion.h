@@ -3,6 +3,10 @@
 #include <algorithm>
 #include <cmath>
 
+#include <vector>
+
+class RaidSpaceBlockerIndex;
+
 namespace muzzle_smoke {
 constexpr float jetDrag = 27.F;
 constexpr float airDrag = 2.9F;
@@ -14,6 +18,10 @@ struct Motion {
     float height{}, rise{}, rotation{};
     Vec2 projected() const { return {ground.x, ground.y - projection * height}; }
 };
+
+// Shared near-side sweep for smoke in the active space.
+void constrain(Motion&, Vec2 previous, Vec2 origin, const RaidSpaceBlockerIndex&,
+               std::vector<std::size_t>& scratch);
 
 // Curl of three smooth stream functions. Frequencies are in inverse world
 // units. The same world coordinates and clock give every puff the same air.

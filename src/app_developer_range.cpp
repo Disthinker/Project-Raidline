@@ -1,9 +1,11 @@
 #include "app.h"
 #include "developer_range_panel.h"
+#include "authored_player_sprite.h"
 #include "developer_test_range.h"
 #include <fmt/format.h>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace {
 constexpr std::array<std::size_t, 3> counts{1, 3, 5};
@@ -144,6 +146,18 @@ bool App::routeLightingConsoleEvent(const SDL_Event &event)
     return true;
 }
 
+DecorativeSmokeSockets App::developerSmokeSockets() const
+{
+    const auto& player=gameSession_.world().player();
+    const auto bounds=playerAvatarBounds(player.position(),{player.size(),player.size()});
+    const bool left=playerWeaponPose_.frame().motion.left;
+    const auto socket=[&](float x,float y) {
+        return DecorativeSmokeSocket{{bounds.x+(left ? bounds.w-x : x),bounds.y+y},0.F,
+                                     left ? std::numbers::pi_v<float>+.12F : -.12F};
+    };
+    return {socket(76.F,66.F),socket(62.F,38.F)};
+}
+
 void App::handleLightingConsoleClick(MousePosition position)
 {
     using A = LightingConsoleAction;
@@ -160,6 +174,18 @@ void App::handleLightingConsoleClick(MousePosition position)
         if (!lightingConsoleSmokeWind_) lightingConsoleSmokeWind_ = 0.F;
         else if (*lightingConsoleSmokeWind_ == 0.F) lightingConsoleSmokeWind_ = 48.F;
         else lightingConsoleSmokeWind_.reset();
+        return;
+    case A::TipSmoke:
+        decorativeSmoke_.setTipEnabled(!decorativeSmoke_.tipEnabled());
+        developerRangePanelOpen_=false;
+        return;
+    case A::ExhaleSmoke:
+        decorativeSmoke_.exhale(developerSmokeSockets().mouth);
+        developerRangePanelOpen_=false;
+        return;
+    case A::SmokeRing:
+        decorativeSmoke_.blowRing(developerSmokeSockets().mouth);
+        developerRangePanelOpen_=false;
         return;
     case A::Dim:
         lightingConsoleAmbient_ = std::max(0.02F, lightingConsoleAmbient_ - 0.1F);
@@ -193,6 +219,7 @@ void App::handleLightingConsoleClick(MousePosition position)
         return;
     case A::Exit:
         if (gameFlow_.leaveDeveloperRange()) {
+            decorativeSmoke_.clear();
             raidBloodVfx_.clear();
             lightingConsoleSmokeWind_.reset();
             developerRangePanelOpen_ = false;
@@ -213,6 +240,7 @@ void App::handleLightingConsoleClick(MousePosition position)
     lightingConsoleAmbient_ = (*preset == DeveloperLightingPreset::Day || isDeveloperImpactPreset(preset)) ? 0.94F :
         *preset == DeveloperLightingPreset::Night ? 0.25F : 0.07F;
     muzzleVfx_.clear();
+    decorativeSmoke_.clear();
     raidBloodVfx_.clear();
     gunsmithArt_.invalidateProfileCache();
     currentMuzzle_.reset();
@@ -268,12 +296,16 @@ void App::renderLightingConsole()
     button(A::MuzzleCross, muzzleCross_ ? "枪口十字点：开" : "枪口十字点：关", true, muzzleCross_);
     button(A::PreviousGun, "上一把枪", active);
     button(A::NextGun, "下一把枪", active);
+    button(A::TipSmoke, decorativeSmoke_.tipEnabled() ? "停止烟头细烟" : "烟头细烟", active,
+           active && decorativeSmoke_.tipEnabled());
+    button(A::ExhaleSmoke, "一口吐烟", active);
+    button(A::SmokeRing, "烟圈", active);
     const std::string_view hint = !uiMessage_.empty() ? std::string_view{uiMessage_} :
         muzzleCross_ ? "青色＋ 当前枪口   ·   橙色× 上次击发" :
         isDeveloperImpactPreset(preset) ? "MP5 默认单发   ·   B 切射击模式   ·   1 切步枪开镜" :
         active ? "U 开关手电   ·   右键瞄准   ·   F8 返回调试台" :
                  "选择场景即可携带手电、低倍镜和照明弹进入。";
-    uiFinalText(renderer_, uiTextRenderer_, {376,474,528,28}, hint, 15, 2, muted);
+    uiFinalText(renderer_, uiTextRenderer_, {376,516,528,30}, hint, 15, 2, muted);
     if (active) {
         const auto exposure = raidVisibilityV6_.exposure(kDeveloperVisibilityProbe);
         const auto numbers = fmt::format("补给箱清晰 {}%  ·  显露 {}%  ·  半径 {:.0f} / {:.0f}",
@@ -285,7 +317,7 @@ void App::renderLightingConsole()
                                                        playerWeaponPose_.frame().weaponId);
             missingMuzzleArt=std::any_of(parts.begin(),parts.end(),[](const auto &p){return p.slot=="muzzle";});
         }
-        uiFinalText(renderer_, uiTextRenderer_, {376,504,528,32},
+        uiFinalText(renderer_, uiTextRenderer_, {376,600,528,24},
             missingMuzzleArt ? "消音器缺少侧视图，十字点标记当前可见枪口" : numbers, 15, 1, muted);
     }
     button(A::Exit, "返回主菜单", active);

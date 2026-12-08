@@ -6102,6 +6102,7 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         playerWeaponDraw_ = {};
         poseScene_ = scene;
         muzzleVfx_.clear();
+        decorativeSmoke_.clear();
         currentMuzzle_.reset();
         muzzleSpace_.clear();
         raidBloodVfx_.clear();
@@ -9164,6 +9165,7 @@ Vec2 App::raidWorldScreenShakePixels() const noexcept
 void App::renderShotFeedbackPresentations()
 {
     muzzleVfx_.draw(renderer_,muzzleBlockers());
+    decorativeSmoke_.draw(renderer_,&playerSmokeGeometry());
 }
 
 void App::renderMuzzleLighting(float ambient, std::span<const Rect> walls, const UiRaidVisibilityV6 *visibility)
@@ -9185,6 +9187,12 @@ std::span<const BallisticBlocker> App::muzzleBlockers() const
     return gameSession_.world().ballisticBlockers();
 }
 
+const RaidSpaceBlockerIndex& App::playerSmokeGeometry() const
+{
+    return gameFlow_.state()==GameFlowState::Base ? gameFlow_.baseWorld().playerEffectsGeometry()
+                                                : gameSession_.world().raidPresentationBlockers();
+}
+
 void App::samplePlayerMuzzle(float dt)
 {
     const bool base = gameFlow_.state()==GameFlowState::Base;
@@ -9193,14 +9201,18 @@ void App::samplePlayerMuzzle(float dt)
     const std::string_view space=base ? std::string_view(home.siteDefinitionId()) : world.activeRaidSpaceId().value();
     if (space!=muzzleSpace_) {
         muzzleVfx_.clear();
+        decorativeSmoke_.clear();
         muzzleSpace_=space;
     }
     // Base scenes render their outside yard. Raid interiors use still air.
     const float sceneWind = (base || world.inOutdoorRaidSpace()) ? 15.F : 0.F;
     const float smokeWind = !base && lightingConsoleEnabled_ && gameSession_.developerLightingPreset()
         ? lightingConsoleSmokeWind_.value_or(sceneWind) : sceneWind;
-    const auto &smokeGeometry = base ? home.playerEffectsGeometry() : world.raidPresentationBlockers();
+    const auto& smokeGeometry=playerSmokeGeometry();
     muzzleVfx_.advance(dt,smokeWind,&smokeGeometry);
+    decorativeSmoke_.advance(dt,smokeWind,
+        !base && lightingConsoleEnabled_ && gameSession_.developerLightingPreset()
+            ? developerSmokeSockets() : DecorativeSmokeSockets{}, &smokeGeometry);
     const Vec2 position=base ? home.playerPosition() : world.player().position();
     const Vec2 size=base ? home.playerSize() : Vec2{world.player().size(),world.player().size()};
     muzzleVfx_.trackMovement(position, dt);
@@ -15725,6 +15737,7 @@ void App::releaseRenderResources()
     playerWeaponDraw_ = {};
     playerWeaponLayer_ = {};
     muzzleVfx_ = {};
+    decorativeSmoke_.clear();
     catalogWeaponIcons_.clear();
     catalogWorldIcons_.clear();
     playerAtlas_.reset();
