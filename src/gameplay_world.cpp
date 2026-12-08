@@ -707,6 +707,7 @@ GameplayWorld::GameplayWorld(RaidWorldConfig config)
         interiors_.push_back(std::move(interior));
     }
     developerRange_ = config.developerRange;
+    developerImpactTarget_ = config.developerRange && config.developerImpactTarget;
     for (const auto &spawn : config.volatileBarrels)
     {
         const Rect bounds = volatileBarrelBounds(spawn.center);
@@ -1593,11 +1594,11 @@ void GameplayWorld::update(
     RaidCompanionRuntime *escort = hospitalEscortActor_ && inOutdoorRaidSpace() && !ordinarySurvivorRescueSecured_ &&
         hospitalEscortOrder_ != HospitalEscortState::AwaitingContact ? &*hospitalEscortActor_ : nullptr;
     const bool activeScavengers = !scavengerViews_.empty() && !activeInteriorIndex_;
-    const bool enemiesAdvanced = memberCount || escort
+    const bool enemiesAdvanced = developerImpactTarget_ || (memberCount || escort
         ? (activeScavengers ? advanceRaidEnemies<true, true>(deltaTime, members, escort)
                             : advanceRaidEnemies<true>(deltaTime, members, escort))
         : (activeScavengers ? advanceRaidEnemies<false, true>(deltaTime, {})
-                            : advanceRaidEnemies<false>(deltaTime, {}));
+                            : advanceRaidEnemies<false>(deltaTime, {})));
     if (!enemiesAdvanced)
         return;
     if (hasPendingFireDamage() && commitGrenade && !commitGrenade()) return;
@@ -1633,7 +1634,7 @@ void GameplayWorld::update(
         activeWorldSize(),
         activeEnemySet,
         activeBlockerSet, inOutdoorRaidSpace() ? std::span<const BallisticBlocker>{intactBarrelTargets_}
-                                              : std::span<const BallisticBlocker>{});
+                                              : std::span<const BallisticBlocker>{}, isAlphaRaidWorld());
 
     consumeEnemyRemovals(shootingAdvance.removals);
     if (!intactBarrelTargets_.empty() && inOutdoorRaidSpace())

@@ -39,6 +39,7 @@
 #include "raid_urban_wildlife_art.h"
 #include "authored_weapon_layer.h"
 #include "player_muzzle_vfx.h"
+#include "raid_blood_vfx.h"
 #include "authored_weapon_pose.h"
 #include "ui_text_renderer.h"
 #include "ui_field_canvas.h"
@@ -730,6 +731,7 @@ private:
     AuthoredWeaponPoseClock playerWeaponPose_;
     AuthoredWeaponComposition playerWeaponDraw_;
     PlayerMuzzleVfx muzzleVfx_;
+    RaidBloodVfx raidBloodVfx_;
     std::optional<Vec2> currentMuzzle_;
     std::string muzzleSpace_;
     bool muzzleCross_{};
@@ -1173,6 +1175,7 @@ private:
     void clearUnavailableOpticView();
     void renderCombatFeedback();
     void renderParticles();
+    void renderRaidBloodAir();
     void renderInventoryPlacementPreview(
         const GridInventory &inventory,
         InventoryContainerId container,

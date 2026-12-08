@@ -155,8 +155,12 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
             !selectScene()) return false;
     }
 
-    if (inBase) renderBaseLandmarks(visible, true);
-    else if (activeRaidSmoke()) renderRaidSmokeCover(visible);
+    if (inBase) {
+        renderBaseLandmarks(visible, true);
+    } else {
+        renderRaidBloodAir();
+        if (activeRaidSmoke()) renderRaidSmokeCover(visible);
+    }
     if (high && !drawOwnAvatar()) return false;
     if (!selectFullTarget(renderer_, target) ||
         !SDL_SetTextureBlendMode(composite, SDL_BLENDMODE_NONE) ||

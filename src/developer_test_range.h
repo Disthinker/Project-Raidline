@@ -3,7 +3,15 @@
 #include "rect.h"
 #include <array>
 
-enum class DeveloperLightingPreset { Day, Night, DarkRoom };
+enum class DeveloperLightingPreset { Day, Night, DarkRoom, Impact, ImpactLarge };
+[[nodiscard]] constexpr bool isDeveloperImpactPreset(std::optional<DeveloperLightingPreset> preset)
+{
+    return preset == DeveloperLightingPreset::Impact || preset == DeveloperLightingPreset::ImpactLarge;
+}
+inline constexpr Vec2 kDeveloperImpactSpawn{1270,624};
+inline constexpr Vec2 kDeveloperImpactTargetCenter{1480,642};
+inline constexpr Vec2 kDeveloperImpactSmallSize{46,54};
+inline constexpr Vec2 kDeveloperImpactLargeSize{80,84};
 inline constexpr Vec2 kDeveloperLightingSpawn{549, 624};
 inline constexpr Vec2 kDeveloperVisibilityProbe{1222, 640};
 inline constexpr Rect kDeveloperLightingDoor{{865, 580}, {24, 120}};

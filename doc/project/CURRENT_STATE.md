@@ -1,3 +1,7 @@
+# 爆头血效与喷溅绘制 v5.4 · 验收通过
+
+桌面 **Project Raidline Debug** 已切换至候选 `f3b71cdfa095`。F8 大、小型目标可复验爆头、前景血滴和三连发留痕。Windows Debug 本地定向回归 283/283 通过，用户已验收并要求提交合并。[任务记录](../exec-plans/active/material-hits-v52.md)
+
 # 枪身与双手后坐、枪口环境闪光 · 联合验收通过
 
 用户已通过 v4.5 后坐和第二批闪光的 F8 暗室复验，确认开关门时地面与迎光墙面的受光差异。桌面候选为 `ad0f926634ee`。本次授权将两项一同提交，双平台 CI 通过后合并。[工作记录](../exec-plans/active/weapon-recoil-v45.md)

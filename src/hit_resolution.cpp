@@ -275,6 +275,12 @@ HitResolutionResult resolveShotHits(
             continue;
         }
 
+        const bool exposedHead = damage.region == HitRegion::Head && aimMatchesPhysicalRegion;
+        const bool exposedBody = damage.region != HitRegion::Head && damage.semantic == HitSemantic::Normal &&
+            (!enemy.torsoArmor() || enemy.torsoArmor()->durability == 0);
+        const bool exposedBasicInfected = damage.damageApplied > 0 && !enemy.isArmedScavenger() &&
+            (!enemy.variant() || enemy.variant()->kind == EnemyVariantKind::Basic) &&
+            (exposedHead || exposedBody);
         enemy.applyArmorLoss(damage.armorDurabilityLoss);
         const bool killed = enemy.takeDamage(damage.damageApplied);
 
@@ -289,7 +295,11 @@ HitResolutionResult resolveShotHits(
                 damage.semantic,
                 enemy.combatTargetId(),
                 damage.armorReducedDamage,
-                damage.armorDurabilityLoss > 0 && enemy.torsoArmor()->durability == 0});
+                damage.armorDurabilityLoss > 0 && enemy.torsoArmor()->durability == 0,
+                0,
+                exposedBasicInfected
+                    ? std::optional{ExposedInfectedImpact{{shot.end.x - shot.start.x, shot.end.y - shot.start.y},enemyBounds}}
+                    : std::nullopt});
 
         if (killed)
         {

@@ -35,7 +35,7 @@ bool addSupply(ProfileState &profile, const ItemDefinition &item)
 }
 
 // Use the same compatible light, powered cell and low optic as the calibrated field kit.
-bool equipLightingKit(ProfileState &profile)
+bool equipLightingKit(ProfileState &profile, DeveloperLightingPreset preset)
 {
     const auto &content = publishedContentRegistry();
     auto &assets = profile.assets;
@@ -60,6 +60,17 @@ bool equipLightingKit(ProfileState &profile)
     const auto lamp = install("item.component.weapon_flashlight_basic");
     static_cast<void>(assets.create(content.item(ItemDefinitionId{"item.battery.universal"}), InstalledDeviceBatteryLocation{lamp}));
 
+    if (isDeveloperImpactPreset(preset)) {
+        const auto &mp5 = content.item(ItemDefinitionId{"item.weapon.mp5"});
+        const auto submachineGun = equip(mp5.definitionId,EquipmentSlotKind::SecondaryWeapon);
+        const auto &mag = content.item(mp5.compatibleMagazineDefinitionIds.front());
+        const auto installed = assets.create(mag,InstalledMagazineLocation{submachineGun});
+        const MagazineRoundRecord ammunition{ItemDefinitionId{"item.ammunition.9mm_basic"},std::nullopt};
+        assets.findMutable(installed)->magazineRounds.assign(mag.magazineCapacity,ammunition);
+        auto *gun = assets.findMutable(submachineGun);
+        gun->chamberedRound = ammunition;
+        gun->fireMode = WeaponFireMode::SemiAutomatic;
+    }
     const auto &flare = content.item(kThrownIlluminationItemId);
     const auto pocket = ProfileContainerId::compartment(rig, 0);
     const auto fit = findFirstProfileFit(profile, content, pocket, flare, ItemOrientation::Degrees0);
@@ -70,6 +81,14 @@ bool equipLightingKit(ProfileState &profile)
 
 void configureLightingGeometry(RaidWorldConfig &config, DeveloperLightingPreset preset)
 {
+    if (isDeveloperImpactPreset(preset)) {
+        config.playerSpawn = kDeveloperImpactSpawn;
+        config.developerImpactTarget = true;
+        const Vec2 size = preset == DeveloperLightingPreset::ImpactLarge ? kDeveloperImpactLargeSize : kDeveloperImpactSmallSize;
+        const Vec2 center = kDeveloperImpactTargetCenter;
+        config.initialEnemies = {EnemySpawn{{center.x-size.x*.5F,center.y-size.y*.5F},size,28}};
+        return;
+    }
     config.playerSpawn = kDeveloperLightingSpawn;
     std::vector<BallisticBlocker> walls{
         {101, {{865, 400}, {24, 180}}},
@@ -118,11 +137,13 @@ bool GameSession::startDeveloperRange(std::optional<DeveloperLightingPreset> lig
     candidate.tutorial = TutorialProgress::Complete;
     candidate.homeFounding.hintsDismissed = true;
     if (lighting) {
-        if (!equipLightingKit(candidate)) return false;
-        candidate.worldClock.elapsedWorldMinutes = (*lighting == DeveloperLightingPreset::Day ? 12 : 22) * kWorldMinutesPerHour;
-        candidateWorld->setRaidDaylight(*lighting == DeveloperLightingPreset::Day);
+        if (!equipLightingKit(candidate,*lighting)) return false;
+        const bool impact = isDeveloperImpactPreset(lighting);
+        const bool day = *lighting == DeveloperLightingPreset::Day || impact;
+        candidate.worldClock.elapsedWorldMinutes = (day ? 12 : 22) * kWorldMinutesPerHour;
+        candidateWorld->setRaidDaylight(day);
         GameplayInput initial;
-        initial.aimWorldPosition = {985, 640};
+        initial.aimWorldPosition = impact ? kDeveloperImpactTargetCenter : Vec2{985,640};
         initial.interactJustPressed = *lighting == DeveloperLightingPreset::DarkRoom;
         candidateWorld->update(initial, 0.001F);
         if (initial.interactJustPressed && candidateWorld->inOutdoorRaidSpace()) return false;
@@ -133,6 +154,8 @@ bool GameSession::startDeveloperRange(std::optional<DeveloperLightingPreset> lig
     alphaRaidActive_ = true;
     state_ = GameSessionState::InRaid;
     developerLightingPreset_ = lighting;
+    if (isDeveloperImpactPreset(lighting))
+        activeWeaponSlot_ = EquipmentSlotKind::SecondaryWeapon;
     if (lighting) synchronizeActiveAlphaWeapon();
     return true;
 }
