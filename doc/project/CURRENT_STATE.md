@@ -1,3 +1,7 @@
+# 装饰烟效第二批 · 人工验收通过
+
+桌面 **Project Raidline Debug** 候选 `a3810790d282`。F8 可试烟头细烟、一口吐烟和烟圈。Windows 定向 76/76 通过，已完成透明层对照与隔离档核验。用户已验收并要求提交合并。[试玩与验证](../exec-plans/active/dynamic-smoke-batch2.md)
+
 # 动态枪烟 B 版 · 人工验收通过
 
 桌面 **Project Raidline Debug** 候选为 `020ebcce837d`。枪烟随风在原地继续漂散，墙和关闭的门会挡住烟粒子。F8 可切换静风和横风。Windows Debug 定向回归 74/74 通过。用户已验收并要求提交合并。[试玩与验证](../exec-plans/active/dynamic-smoke-v1.md)

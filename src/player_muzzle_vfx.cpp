@@ -29,7 +29,9 @@ Vec2 limit(Vec2 from, Vec2 to, std::span<const BallisticBlocker> walls) {
     return to;
 }
 
-void constrainSmoke(muzzle_smoke::Motion &motion,Vec2 start,Vec2 muzzle,
+} // namespace
+
+void muzzle_smoke::constrain(Motion &motion,Vec2 start,Vec2 muzzle,
                     const RaidSpaceBlockerIndex &walls,std::vector<std::size_t> &candidates) {
     if (walls.hasLineOfSight(start,motion.ground)) return;
     const Vec2 end=motion.ground;
@@ -73,6 +75,7 @@ void constrainSmoke(muzzle_smoke::Motion &motion,Vec2 start,Vec2 muzzle,
     motion.ground=contact;
 }
 
+namespace {
 // Keep a sprite on the source side of nearby walls, including rotated atlas quads.
 // All clipping rectangles passed to SDL are relative to the current world viewport.
 void stamp(SDL_Renderer *r, SDL_Texture *image, SDL_FRect src, SDL_FRect dst, SDL_FPoint pivot, float angle,
@@ -165,7 +168,7 @@ void PlayerMuzzleVfx::advance(float dt,float smokeWind,const RaidSpaceBlockerInd
             const auto from=p.motion.ground;
             muzzle_smoke::advance(p,clock,smokeWind,static_cast<float>(stepSeconds));
             if (walls && walls->blockerCount())
-                constrainSmoke(p.motion,from,p.muzzle,*walls,candidates);
+                muzzle_smoke::constrain(p.motion,from,p.muzzle,*walls,candidates);
         }
         std::erase_if(particles_,[](const Particle &p) { return p.age>=p.life; });
     }
