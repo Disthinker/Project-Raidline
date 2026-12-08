@@ -151,7 +151,7 @@ void App::handleLightingConsoleClick(MousePosition position)
     if (!action || !lightingConsoleEnabled_) return;
     auto preset = gameSession_.developerLightingPreset();
     if (!preset && *action != A::Day && *action != A::Night &&
-        *action != A::DarkRoom && *action != A::MuzzleCross && *action != A::Close) return;
+        *action != A::DarkRoom && *action != A::Impact && *action != A::ImpactLarge && *action != A::MuzzleCross && *action != A::Close) return;
     switch (*action) {
     case A::Close:
         developerRangePanelOpen_ = false;
@@ -188,6 +188,7 @@ void App::handleLightingConsoleClick(MousePosition position)
         return;
     case A::Exit:
         if (gameFlow_.leaveDeveloperRange()) {
+            raidBloodVfx_.clear();
             developerRangePanelOpen_ = false;
             uiMessage_.clear();
         }
@@ -195,19 +196,23 @@ void App::handleLightingConsoleClick(MousePosition position)
     case A::Day: preset = DeveloperLightingPreset::Day; break;
     case A::Night: preset = DeveloperLightingPreset::Night; break;
     case A::DarkRoom: preset = DeveloperLightingPreset::DarkRoom; break;
+    case A::Impact: preset = DeveloperLightingPreset::Impact; break;
+    case A::ImpactLarge: preset = DeveloperLightingPreset::ImpactLarge; break;
     case A::Reset: break;
     }
     if (!gameFlow_.enterLightingRange(*preset)) {
         uiMessage_ = "场景未能载入，请检查是否使用独立光照试玩档";
         return;
     }
-    lightingConsoleAmbient_ = *preset == DeveloperLightingPreset::Day ? 0.94F :
+    lightingConsoleAmbient_ = (*preset == DeveloperLightingPreset::Day || isDeveloperImpactPreset(preset)) ? 0.94F :
         *preset == DeveloperLightingPreset::Night ? 0.25F : 0.07F;
     muzzleVfx_.clear();
+    raidBloodVfx_.clear();
     gunsmithArt_.invalidateProfileCache();
     currentMuzzle_.reset();
     const auto &weapons=muzzleCalibrationWeapons();
-    const auto starter=std::find(weapons.begin(),weapons.end(),ItemDefinitionId{"item.weapon.rifle_5_45_service"});
+    const ItemDefinitionId starterId{isDeveloperImpactPreset(preset) ? "item.weapon.mp5" : "item.weapon.rifle_5_45_service"};
+    const auto starter=std::find(weapons.begin(),weapons.end(),starterId);
     muzzleWeaponIndex_=starter==weapons.end()?0:static_cast<std::size_t>(starter-weapons.begin());
     lightingConsoleObservation_ = lightingConsoleBlockers_ = false;
     pendingRelativeAimMotion_ = {};
@@ -238,6 +243,8 @@ void App::renderLightingConsole()
     button(A::Day, "昼间室外", true, preset == DeveloperLightingPreset::Day);
     button(A::Night, "夜间室外", true, preset == DeveloperLightingPreset::Night);
     button(A::DarkRoom, "暗室", true, preset == DeveloperLightingPreset::DarkRoom);
+    button(A::Impact, "命中与血迹 · 小型", true, preset == DeveloperLightingPreset::Impact);
+    button(A::ImpactLarge, "命中与血迹 · 大型", true, preset == DeveloperLightingPreset::ImpactLarge);
 
     const bool active = preset.has_value();
     const std::string brightness = active ? fmt::format("环境亮度   {}%", std::lround(lightingConsoleAmbient_*100)) : "环境亮度";
@@ -254,6 +261,7 @@ void App::renderLightingConsole()
     button(A::NextGun, "下一把枪", active);
     const std::string_view hint = !uiMessage_.empty() ? std::string_view{uiMessage_} :
         muzzleCross_ ? "青色＋ 当前枪口   ·   橙色× 上次击发" :
+        isDeveloperImpactPreset(preset) ? "MP5 默认单发   ·   B 切射击模式   ·   1 切步枪开镜" :
         active ? "U 开关手电   ·   右键瞄准   ·   F8 返回调试台" :
                  "选择场景即可携带手电、低倍镜和照明弹进入。";
     uiFinalText(renderer_, uiTextRenderer_, {376,474,528,28}, hint, 15, 2, muted);

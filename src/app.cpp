@@ -6104,6 +6104,16 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         muzzleVfx_.clear();
         currentMuzzle_.reset();
         muzzleSpace_.clear();
+        raidBloodVfx_.clear();
+    }
+    if (scene == GameFlowState::Raid && deltaTime > 0.F) {
+        const auto &world = gameSession_.world();
+        if (world.isAlphaRaidWorld() && world.raidSession().isActive()) {
+            raidBloodVfx_.advance(deltaTime);
+            raidBloodVfx_.enterSpace(world.activeRaidSpaceId().value());
+            for (const auto &hit : world.hitResultsLastUpdate())
+                raidBloodVfx_.accept(hit,world.raidSpaceWorldSize(),world.weaponLightWalls());
+        }
     }
     if (playerWeaponLayer_.valid() && (scene == GameFlowState::Base || scene == GameFlowState::Raid))
     {
@@ -10595,6 +10605,11 @@ void App::renderEnemyAttackTelegraphs()
     SDL_SetRenderDrawBlendMode(
         renderer_,
         SDL_BLENDMODE_NONE);
+}
+
+void App::renderRaidBloodAir()
+{
+    if (useRaidVisibilityV6()) raidBloodVfx_.drawAir(renderer_,raidVisibilityV6_);
 }
 
 void App::renderParticles()
@@ -15227,6 +15242,11 @@ void App::renderRaidTerrainLighting(Rect visible, bool fieldPrepared)
 {
     const auto &world = gameSession_.world();
     const bool trial = lightingConsoleEnabled_ && gameSession_.developerLightingPreset().has_value();
+    const bool v6 = useRaidVisibilityV6();
+    if (v6) {
+        if (!fieldPrepared) prepareRaidVisibilityV6(visible);
+        raidBloodVfx_.drawGround(renderer_,visible,raidVisibilityV6_);
+    }
     drawUiTerrainAmbient(renderer_, visible, raidTerrainBrightness());
     if (world.weaponLightReach() > 0 && world.isAlphaRaidWorld())
     {
@@ -15238,8 +15258,7 @@ void App::renderRaidTerrainLighting(Rect visible, bool fieldPrepared)
     }
     drawUiThrownIllumination(renderer_, world.thrownIlluminationBackgroundObservations(), visible,
                              world.thrownIlluminationGlareSeconds());
-    if (useRaidVisibilityV6()) {
-        if (!fieldPrepared) prepareRaidVisibilityV6(visible);
+    if (v6) {
         renderMuzzleLighting(raidTerrainBrightness(), world.weaponLightWalls(), &raidVisibilityV6_);
         raidVisibilityV6_.drawVeil(renderer_);
     } else {
@@ -15491,13 +15510,17 @@ void App::renderUnscopedRaidWorld()
         renderShotFeedbackPresentations();
         renderParticles();
         renderNoiseDecoyWorld();
+        renderRaidBloodAir();
         if (smoke) {
             renderRaidSmokeCover(visible);
             renderPlayer();
         }
     }
 
-    if (indoorVisibility) renderPlayer(); // Own avatar is never hidden by its observation cone.
+    if (indoorVisibility) {
+        renderRaidBloodAir();
+        renderPlayer(); // Own avatar is never hidden by its observation cone.
+    }
     renderMeleeSwing(gameSession_.world().melee());
     if (!inventoryOverlayState_.isOpen() && !tacticalMapOpen_ && !quickWheelOpen() &&
         !pauseMenu_.isOpen())
@@ -15670,6 +15693,7 @@ void App::render()
 
 void App::releaseRenderResources()
 {
+    raidBloodVfx_.releaseTextures();
     // 所有 SDL_Texture 必须在 Renderer 之前释放。
     for (
         Texture &texture :

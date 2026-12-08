@@ -64,7 +64,8 @@ public:
         Vec2 worldSize,
         EnemyLifecycle &targets,
         const std::vector<BallisticBlocker> &blockers,
-        std::span<const BallisticBlocker> environmentTargets = {});
+        std::span<const BallisticBlocker> environmentTargets = {},
+        bool replaceExposedInfectedParticles = false);
 
     void configureWeapon(
         const WeaponUseDefinition &definition,

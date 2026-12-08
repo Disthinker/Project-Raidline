@@ -34,6 +34,21 @@ struct RaidLightConeVisibilityUiTestAccess
         a.samplePlayerWeaponPose(input,dt);
     }
     static void muzzleConsole(App &a,MousePosition at) { a.handleLightingConsoleClick(at); }
+    static RaidBloodVfx &blood(App &a) { return a.raidBloodVfx_; }
+    static std::size_t bloodAir(const RaidBloodVfx &fx) { return fx.air_.size(); }
+    static auto swapBloodAir(RaidBloodVfx &fx, std::vector<RaidBloodVfx::Particle> air = {}) {
+        return std::exchange(fx.air_,std::move(air));
+    }
+    static std::map<std::pair<int,int>,std::uint8_t> bloodPixels(const RaidBloodVfx &fx) {
+        std::map<std::pair<int,int>,std::uint8_t> result;
+        const int size=RaidBloodVfx::tileSize;
+        if (fx.active_)
+            for (const auto &[coord,tile] : fx.active_->ground)
+                for (int y=tile.top;y<tile.bottom;++y) for (int x=tile.left;x<tile.right;++x)
+                    if (const auto alpha=tile.coverage[y*size+x])
+                        result.emplace(std::pair{coord.first*size+x,coord.second*size+y},alpha);
+        return result;
+    }
     static void lightReceivers(App &a, float ambient) {
         a.renderMuzzleLighting(ambient,a.gameSession_.world().weaponLightWalls(),&a.raidVisibilityV6_);
     }
@@ -2164,5 +2179,336 @@ TEST_F(PlayerMuzzleConsoleIntegrationTest, F8RailAndVerticalGripReduceDisplaceme
     ASSERT_GT(A::lastMuzzle(*app)->id,after.id);
     EXPECT_FLOAT_EQ(A::lastMuzzle(*app)->recoil.backPixels,before.recoil.backPixels);
     EXPECT_FLOAT_EQ(A::lastMuzzle(*app)->recoil.returnSeconds,before.recoil.returnSeconds);
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, F8BurstLeavesStableBloodAcrossDistanceAndOptics)
+{
+    constexpr float dt=1.F/60;
+    A::muzzleConsole(*app,{440,270});
+    auto &session=A::flow(*app).gameSession();
+    ASSERT_EQ(session.developerLightingPreset(),DeveloperLightingPreset::Impact);
+    ASSERT_TRUE(session.activeAlphaWeapon());
+    const auto &content=publishedContentRegistry();
+    ASSERT_EQ(queryWeaponFireMode(session.profile(),content,*session.activeAlphaWeapon()),WeaponFireMode::SemiAutomatic);
+    GameplayInput cycle;
+    cycle.cycleFireModeJustPressed=true;
+    A::muzzleTick(*app,cycle,dt);
+    ASSERT_EQ(queryWeaponFireMode(session.profile(),content,*session.activeAlphaWeapon()),WeaponFireMode::ThreeRoundBurst);
+    auto &world=const_cast<GameplayWorld&>(session.world());
+    ASSERT_EQ(world.enemies().size(),1U);
+    GameplayInput input;
+    input.aimWorldPosition={kDeveloperImpactTargetCenter.x,kDeveloperImpactTargetCenter.y};
+    for (int i=0;i<40;++i) A::muzzleTick(*app,input,dt);
+    int hits=0;
+    for (int i=0;i<45;++i) {
+        input.fireJustPressed=input.firePressed=i==0;
+        A::muzzleTick(*app,input,dt);
+        for (const auto &hit : world.hitResultsLastUpdate())
+            if (hit.exposedInfectedImpact) ++hits;
+    }
+    ASSERT_EQ(hits,3);
+    EXPECT_TRUE(world.particles().empty());
+    auto &blood=A::blood(*app);
+    const auto before=A::bloodPixels(blood);
+    ASSERT_GT(before.size(),40U);
+    EXPECT_EQ(A::bloodAir(blood),0U);
+    for (int i=0;i<240;++i) A::muzzleTick(*app,input,dt);
+    EXPECT_EQ(A::bloodPixels(blood),before);
+
+    auto &player=const_cast<Player&>(world.player());
+    const auto here=player.position();
+    const auto ordinary=[&](Vec2 at) {
+        return raidWorldToScreen(at,ordinaryOpticTestCamera(world));
+    };
+    const auto rgb=[&](Vec2 p) {
+        std::array<Uint8,4> components{};
+        EXPECT_TRUE(SDL_ReadSurfacePixel(target.get(),static_cast<int>(p.x),static_cast<int>(p.y),
+                                         &components[0],&components[1],&components[2],&components[3]));
+        return components;
+    };
+    const auto opaque=std::find_if(before.begin(),before.end(),[](const auto &entry) {return entry.second==231;});
+    ASSERT_NE(opaque,before.end());
+    const Vec2 sample{opaque->first.first+.5F,opaque->first.second+.5F};
+    const auto patch=[&](Vec2 center) {
+        std::vector<std::array<Uint8,4>> pixels;
+        for (int y=-34;y<=34;++y) for (int x=-34;x<=34;++x)
+            pixels.push_back(rgb({center.x+x,center.y+y}));
+        return pixels;
+    };
+    A::scene(*app);
+    ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+    const auto unscoped=patch(ordinary(sample));
+    blood.enterSpace("other-space");
+    A::scene(*app);
+    ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+    EXPECT_NE(patch(ordinary(sample)),unscoped);
+    blood.enterSpace(world.activeRaidSpaceId().value());
+    ASSERT_TRUE(player.setPosition({230,here.y}));
+    A::muzzleTick(*app,input,dt);
+    EXPECT_GE(ordinary(sample).x,kOpticTestWindow.x);
+    A::scene(*app);
+    ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+    EXPECT_EQ(A::bloodPixels(blood),before);
+    ASSERT_TRUE(player.setPosition(here));
+    A::muzzleTick(*app,input,dt);
+    A::scene(*app);
+    ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+    EXPECT_EQ(patch(ordinary(sample)),unscoped);
+    for (const auto mode:{WeaponOpticMode::Low,WeaponOpticMode::High}) {
+        const auto optics=weaponOpticProjection(mode,opticTestPlayerCenter(world),world.raidSpaceWorldSize(),
+                                                kOpticTestWindow,ordinary(sample));
+        ASSERT_TRUE(A::paintOptic(*app,optics));
+        ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+        const auto withBlood=patch(optics.worldToScreen(sample));
+        blood.enterSpace("other-space");
+        ASSERT_TRUE(A::paintOptic(*app,optics));
+        ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+        EXPECT_NE(patch(optics.worldToScreen(sample)),withBlood) << static_cast<int>(mode);
+        blood.enterSpace(world.activeRaidSpaceId().value());
+        EXPECT_EQ(A::bloodPixels(blood),before);
+    }
+    A::muzzleConsole(*app,{620,570});
+    EXPECT_TRUE(A::bloodPixels(blood).empty());
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, F8SingleShotUsesBodySizeAndLeavesBloodOnItsOwnSide)
+{
+    constexpr float dt=1.F/60;
+    Vec2 spawn{};
+    for (const bool large : {false,true}) {
+        SCOPED_TRACE(large ? "large" : "small");
+        A::muzzleConsole(*app,{large ? 620.F : 440.F,270.F});
+        auto &session=A::flow(*app).gameSession();
+        const auto &world=session.world();
+        ASSERT_EQ(world.enemies().size(),1U);
+        const auto body=world.enemies().front().bounds();
+        EXPECT_FLOAT_EQ(body.size.x,large ? kDeveloperImpactLargeSize.x : kDeveloperImpactSmallSize.x);
+        ASSERT_TRUE(session.activeAlphaWeapon());
+        const auto &gun=*session.profile().assets.find(*session.activeAlphaWeapon());
+        EXPECT_EQ(gun.definitionId.value(),"item.weapon.mp5");
+        if (large) {
+            EXPECT_FLOAT_EQ(world.player().position().x,spawn.x);
+            EXPECT_FLOAT_EQ(world.player().position().y,spawn.y);
+        } else spawn=world.player().position();
+        GameplayInput input;
+        input.aimWorldPosition=kDeveloperImpactTargetCenter;
+        for (int i=0;i<40;++i) A::muzzleTick(*app,input,dt);
+        auto &blood=A::blood(*app);
+        input.fireJustPressed=input.firePressed=true;
+        int hits=0;
+        bool airborne=false;
+        for (int i=0;i<40;++i) {
+            A::muzzleTick(*app,input,dt);
+            input.fireJustPressed=input.firePressed=false;
+            for (const auto &hit : world.hitResultsLastUpdate())
+                if (hit.exposedInfectedImpact) ++hits;
+            if (!airborne && A::bloodAir(blood)>0) {
+                airborne=true;
+                EXPECT_TRUE(A::bloodPixels(blood).empty());
+                A::sampleMuzzleOnly(*app,input);
+                EXPECT_TRUE(A::bloodPixels(blood).empty());
+            }
+        }
+        EXPECT_EQ(hits,1);
+        EXPECT_TRUE(airborne);
+        EXPECT_EQ(A::bloodAir(blood),0U);
+        const auto pixels=A::bloodPixels(blood);
+        ASSERT_GT(pixels.size(),50U);
+        float meanX=0;
+        for (const auto &[point,coverage] : pixels) meanX+=point.first;
+        meanX/=pixels.size();
+        if (large) EXPECT_LT(meanX,body.position.x);
+        else EXPECT_GT(meanX,body.position.x+body.size.x);
+        RecordProperty(large ? "large_blood_center_x" : "small_blood_center_x",meanX);
+    }
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, F8HeadHitsAndLethalHeadHitReplaceSparksWithImmediateBlood)
+{
+    constexpr float dt=1.F/60;
+    A::muzzleConsole(*app,{620,270});
+    auto &session=A::flow(*app).gameSession();
+    auto &world=const_cast<GameplayWorld&>(session.world());
+    ASSERT_EQ(world.enemies().size(),1U);
+    ASSERT_TRUE(session.activeAlphaWeapon());
+    const auto weapon=session.equippedWeaponUse(*session.activeAlphaWeapon());
+    auto handling=deriveWeaponHandling(weapon);
+    // Drive real collisions while holding a repeatable head point between shots.
+    handling.minimumSpreadDegrees=handling.maximumSpreadDegrees=0;
+    handling.recoilInitialSpeed=0;
+    world.configureWeaponFire(weapon,handling,false);
+    const auto body=world.enemies().front().bounds();
+    auto &blood=A::blood(*app);
+    GameplayInput input;
+    // Aim near the front of the head so the bullet meets the same region
+    // before crossing the body center.
+    input.aimWorldPosition={body.position.x+8.F,body.position.y+9.F};
+    bool wounded=false, killed=false;
+    int confirmedHeads=0;
+    for (int shot=0;shot<5 && !killed;++shot) {
+        for (int frame=0;frame<48;++frame) A::muzzleTick(*app,input,dt);
+        const auto old=A::bloodPixels(blood);
+        input.fireJustPressed=input.firePressed=true;
+        for (int frame=0;frame<32;++frame) {
+            A::muzzleTick(*app,input,dt);
+            const auto hits=world.hitResultsLastUpdate();
+            input.fireJustPressed=input.firePressed=false;
+            if (hits.empty()) continue;
+            ASSERT_EQ(hits.size(),1U);
+            ASSERT_EQ(hits.front().semantic,HitSemantic::Headshot)
+                << "contact " << hits.front().position.x << "," << hits.front().position.y
+                << " aim " << world.weaponAimWorldPosition().x << "," << world.weaponAimWorldPosition().y;
+            ASSERT_TRUE(hits.front().exposedInfectedImpact);
+            EXPECT_TRUE(world.particles().empty());
+            EXPECT_EQ(A::bloodAir(blood),11U);
+            EXPECT_EQ(A::bloodPixels(blood),old);
+            wounded|=!hits.front().targetKilled;
+            killed|=hits.front().targetKilled;
+            ++confirmedHeads;
+        }
+    }
+    EXPECT_TRUE(wounded);
+    EXPECT_TRUE(killed);
+    EXPECT_GE(confirmedHeads,2);
+    EXPECT_FALSE(A::bloodPixels(blood).empty());
+    RecordProperty("head_hits",confirmedHeads);
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, AirborneBloodOverlapsEnemyPixelsInOrdinaryViewAndBothOptics)
+{
+    A::muzzleConsole(*app,{620,270});
+    auto &session=A::flow(*app).gameSession();
+    auto &world=const_cast<GameplayWorld&>(session.world());
+    ASSERT_EQ(world.enemies().size(),1U);
+    const Vec2 at=kDeveloperImpactTargetCenter;
+    const Rect body=world.enemies().front().bounds();
+    GameplayInput input;
+    input.aimWorldPosition=at;
+    for (int i=0;i<30;++i) A::muzzleTick(*app,input,1.F/60);
+    auto &blood=A::blood(*app);
+    HitResult hit;
+    hit.shotId=1;
+    hit.targetId=world.enemies().front().combatTargetId();
+    hit.position=at; // Force the clip to overlap opaque torso pixels.
+    hit.exposedInfectedImpact=ExposedInfectedImpact{{1,0},body};
+    blood.accept(hit,world.raidSpaceWorldSize(),{});
+    ASSERT_TRUE(A::bloodPixels(blood).empty());
+    for (const auto mode : {WeaponOpticMode::None,WeaponOpticMode::Low,WeaponOpticMode::High}) {
+        SCOPED_TRACE(static_cast<int>(mode));
+        const auto camera=ordinaryOpticTestCamera(world);
+        const auto optics=weaponOpticProjection(mode,opticTestPlayerCenter(world),world.raidSpaceWorldSize(),
+                                                 kOpticTestWindow,raidWorldToScreen(at,camera));
+        const auto paint=[&] {
+            if (mode==WeaponOpticMode::None) A::scene(*app);
+            else EXPECT_TRUE(A::paintOptic(*app,optics));
+            EXPECT_TRUE(SDL_RenderPresent(renderer.get()));
+            const auto center=mode==WeaponOpticMode::None ? raidWorldToScreen(at,camera) : optics.worldToScreen(at);
+            std::vector<std::array<Uint8,3>> patch;
+            for (int y=-15;y<=15;++y) for (int x=-22;x<=6;++x) {
+                Uint8 r{},g{},b{},alpha{};
+                EXPECT_TRUE(SDL_ReadSurfacePixel(target.get(),static_cast<int>(center.x)+x,
+                                                 static_cast<int>(center.y)+y,&r,&g,&b,&alpha));
+                patch.push_back({r,g,b});
+            }
+            return patch;
+        };
+        const auto colored=paint();
+        auto air=A::swapBloodAir(blood);
+        const auto enemyOnly=paint();
+        auto &enemy=const_cast<Enemy&>(world.enemies().front());
+        ASSERT_TRUE(enemy.setPosition({1900,900}));
+        const auto floorOnly=paint();
+        ASSERT_TRUE(enemy.setPosition(body.position));
+        A::swapBloodAir(blood,std::move(air));
+        int visiblyOverEnemy=0;
+        for (std::size_t i=0;i<colored.size();++i)
+            if (enemyOnly[i]!=floorOnly[i] && colored[i][0]>colored[i][1]+35 && colored[i]!=enemyOnly[i])
+                ++visiblyOverEnemy;
+        EXPECT_GT(visiblyOverEnemy,0);
+        RecordProperty("blood_over_enemy_mode_"+std::to_string(static_cast<int>(mode)),visiblyOverEnemy);
+    }
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, AirborneSprayKeepsVisibleFragmentsWhenWallCutsIt)
+{
+    RaidBloodVfx blood;
+    blood.enterSpace("wall-test");
+    HitResult hit;
+    hit.shotId=1;
+    hit.targetId=2;
+    hit.position={112,80};
+    hit.exposedInfectedImpact=ExposedInfectedImpact{{-1,0},{{112,40},{80,80}}};
+    blood.accept(hit,{256,256},{});
+    blood.advance(.022F);
+    const auto clear=RaidSpaceBlockerIndex::build({256,256},{});
+    const std::array walls{BallisticBlocker{1,{{117,0},{2,160}}}};
+    const auto blocked=RaidSpaceBlockerIndex::build({256,256},walls);
+    ASSERT_TRUE(clear);
+    ASSERT_TRUE(blocked);
+    const UiVisibilityField field{{60,80},{1,0},{60,80},160.F,64.F};
+    const auto render=[&](const RaidSpaceBlockerIndex &walls) {
+        UiRaidVisibilityV6 visibility;
+        visibility.prepare(field,walls,{},1.F,{{0,0},{256,256}},1,"wall-test");
+        SDL_SetRenderDrawColor(renderer.get(),0,0,0,255);
+        EXPECT_TRUE(SDL_RenderClear(renderer.get()));
+        blood.drawAir(renderer.get(),visibility);
+        EXPECT_TRUE(SDL_RenderPresent(renderer.get()));
+        std::array<int,2> count{};
+        for(int y=65;y<=90;++y) for(int x=106;x<=145;++x) {
+            Uint8 r{},g{},b{},a{};
+            EXPECT_TRUE(SDL_ReadSurfacePixel(target.get(),x,y,&r,&g,&b,&a));
+            if (r>g+24) ++count[x<117 ? 0 : 1];
+        }
+        return count;
+    };
+    const auto open=render(*clear);
+    const auto closed=render(*blocked);
+    EXPECT_GT(open[1],0);
+    EXPECT_GT(closed[0],0);
+    EXPECT_EQ(closed[1],0);
+}
+
+TEST(RaidBloodVfxTest, RepeatedWorldPixelsAreCappedClippedAndKeptAcrossSpaces)
+{
+    RaidBloodVfx blood;
+    blood.enterSpace("room");
+    HitResult hit;
+    hit.shotId=1;
+    hit.targetId=2;
+    hit.position={77,37};
+    hit.exposedInfectedImpact=ExposedInfectedImpact{{1,0},{{77,5},{80,84}}};
+    blood.accept(hit,{512,512},{});
+    const auto airBefore=A::bloodAir(blood);
+    blood.accept(hit,{512,512},{});
+    EXPECT_EQ(A::bloodAir(blood),airBefore);
+    blood.advance(0);
+    EXPECT_TRUE(A::bloodPixels(blood).empty());
+    blood.advance(1);
+    const auto once=A::bloodPixels(blood);
+    ASSERT_FALSE(once.empty());
+    for (ShotId i=2;i<=500;++i) {
+        hit.shotId=i;
+        blood.accept(hit,{512,512},{});
+    }
+    EXPECT_LE(A::bloodAir(blood),80U);
+    blood.advance(1);
+    const auto layered=A::bloodPixels(blood);
+    EXPECT_LT(layered.begin()->first.first,64);
+    EXPECT_GT(layered.rbegin()->first.first,64);
+    EXPECT_TRUE(std::ranges::all_of(layered,[](const auto &entry){ return entry.second<=231; }));
+    for (const auto &[point,alpha] : once) EXPECT_GE(layered.at(point),alpha);
+    blood.enterSpace("hall");
+    EXPECT_TRUE(A::bloodPixels(blood).empty());
+    const std::array walls{Rect{{62,0},{2,128}}};
+    blood.accept(hit,{512,512},walls);
+    blood.advance(1);
+    const auto clipped=A::bloodPixels(blood);
+    ASSERT_FALSE(clipped.empty());
+    EXPECT_GE(clipped.begin()->first.first,64);
+    blood.enterSpace("room");
+    EXPECT_EQ(A::bloodPixels(blood),layered);
+    blood.clear();
+    blood.enterSpace("room");
+    EXPECT_TRUE(A::bloodPixels(blood).empty());
 }
 #endif

@@ -5,6 +5,7 @@
 
 #include "combat_damage_domain.h"
 #include "combat_target.h"
+#include "rect.h"
 #include "vec2.h"
 
 using ShotId = std::uint64_t;
@@ -87,6 +88,11 @@ enum class TracerStyle
     Weak,
 };
 
+struct ExposedInfectedImpact {
+    Vec2 incoming;
+    Rect targetBounds;
+};
+
 // Damage and presentation consumers receive this result instead of inspecting
 // a scene collision object. Hit semantics are never inferred by App.
 struct HitResult
@@ -102,6 +108,7 @@ struct HitResult
     bool armorReducedDamage{};
     bool armorBroken{};
     std::uint64_t environmentObjectId{};
+    std::optional<ExposedInfectedImpact> exposedInfectedImpact;
 };
 
 // Read-only App projection for one short, already-travelled tracer segment.

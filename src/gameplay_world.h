@@ -220,6 +220,7 @@ struct RaidWorldConfig
     RaidIntelligenceLoadout intelligence;
     std::vector<RaidTacticalObjective> tacticalObjectives;
     bool developerRange{};
+    bool developerImpactTarget{};
     bool noiseDecoyEnabled{};
     bool lightConeObservationEnabled{};
     std::optional<RaidCredentialExtractionSnapshot> credentialExtraction;
@@ -1011,6 +1012,7 @@ private:
     std::vector<std::size_t> blockerQueryScratch_;
     bool alphaRaidWorld_{};
     bool developerRange_{};
+    bool developerImpactTarget_{};
     bool noiseDecoyEnabled_{};
     friend struct GrenadeTestAccess;
     friend struct RunnerInfectedTestAccess;

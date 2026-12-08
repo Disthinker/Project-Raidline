@@ -497,7 +497,8 @@ WorldShootingAdvance WorldShootingRuntime::advanceShots(
     bool controlsSuppressed,
     Vec2 worldSize,
     EnemyLifecycle &targets,
-    const std::vector<BallisticBlocker> &blockers, std::span<const BallisticBlocker> environmentTargets)
+    const std::vector<BallisticBlocker> &blockers, std::span<const BallisticBlocker> environmentTargets,
+    bool replaceExposedInfectedParticles)
 {
     const float opticMultiplier = weaponOptic_ == WeaponOpticMode::None ? 1.0F :
         std::lerp(1.0F, weaponOptic_ == WeaponOpticMode::Low ? 0.75F : 0.60F,
@@ -691,7 +692,8 @@ WorldShootingAdvance WorldShootingRuntime::advanceShots(
         });
     for (const HitResult &hit : resolved.hits)
     {
-        particleSystem_.emitImpact(hit.position);
+        if (!replaceExposedInfectedParticles || !hit.exposedInfectedImpact)
+            particleSystem_.emitImpact(hit.position);
     }
     hitFeedbackPresentation_.consume(resolved.hits);
     hitResultsLastUpdate_ = std::move(resolved.hits);
