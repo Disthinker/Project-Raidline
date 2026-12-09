@@ -5298,7 +5298,7 @@ bool GameplayWorld::canSpawnHighRiskEnemy(
 }
 
 
-bool GameplayWorld::toggleDeveloperLightingDoor()
+bool GameplayWorld::toggleDeveloperLightingDoor(Rect doorBounds)
 {
     if (!developerRange_ || !raidSession_.isActive()) return false;
     auto &walls = activeInteriorIndex_ ? interiors_[*activeInteriorIndex_].ballisticBlockers : ballisticBlockers_;
@@ -5307,8 +5307,8 @@ bool GameplayWorld::toggleDeveloperLightingDoor()
         [](const BallisticBlocker &wall) { return wall.id == kDeveloperLightingDoorId; });
     if (door != replacement.end()) replacement.erase(door);
     else {
-        if (isCollision(playerBounds(player_), kDeveloperLightingDoor)) return false;
-        replacement.push_back({kDeveloperLightingDoorId, kDeveloperLightingDoor});
+        if (isCollision(playerBounds(player_), doorBounds)) return false;
+        replacement.push_back({kDeveloperLightingDoorId, doorBounds});
     }
     auto index = RaidSpaceBlockerIndex::build(activeWorldSize(), replacement);
     if (!index) return false;

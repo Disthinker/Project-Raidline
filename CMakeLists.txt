@@ -534,6 +534,7 @@ add_library(raidline_sdl_client STATIC
     src/player_muzzle_vfx.cpp
     src/player_decorative_smoke.cpp
     src/explosion_smoke_c.cpp
+    src/smoke_screen_vfx.cpp
     src/app_throwable.cpp
     src/app_raid_smoke.cpp
     src/app_raid_barrels.cpp
@@ -802,7 +803,10 @@ raidline_add_test(PlayerMotionAtlasTest tests/test_player_motion_atlas.cpp raidl
 target_link_libraries(PlayerMotionAtlasTest PRIVATE nlohmann_json::nlohmann_json)
 raidline_add_test(AuthoredWeaponPoseTest tests/test_authored_weapon_pose.cpp raidline::services)
 raidline_add_test(AuthoredWeaponLayerTest tests/test_authored_weapon_layer.cpp raidline::sdl_client)
-target_sources(AuthoredWeaponLayerTest PRIVATE tests/test_player_decorative_smoke.cpp tests/test_explosion_smoke_c.cpp)
+target_sources(AuthoredWeaponLayerTest PRIVATE
+    tests/test_player_decorative_smoke.cpp
+    tests/test_explosion_smoke_c.cpp
+    tests/test_smoke_screen_vfx.cpp)
 target_link_libraries(AuthoredWeaponLayerTest PRIVATE nlohmann_json::nlohmann_json)
 raidline_add_test(
     WeaponFireTest

@@ -159,7 +159,7 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
         renderBaseLandmarks(visible, true);
     } else {
         renderRaidBloodAir();
-        if (activeRaidSmoke()) renderRaidSmokeCover(visible);
+        renderRaidSmokeCover(visible);
     }
     if (high && !drawOwnAvatar()) return false;
     if (!selectFullTarget(renderer_, target) ||
