@@ -1,4 +1,5 @@
 #include "app.h"
+#include "authored_player_sprite.h"
 #include "weapon_ammo_domain.h"
 #include "raid_camera.h"
 #include "developer_test_range.h"
@@ -63,6 +64,79 @@ struct RaidLightConeVisibilityUiTestAccess
     static auto& decorativeSmoke(App &a) {return a.decorativeSmoke_;}
     static auto& explosionSmoke(App &a) {return a.explosionSmoke_;}
     static auto& smokeScreen(App &a) {return a.smokeScreenVfx_;}
+    static auto& fieldEffects(App &a) {return a.fieldPixelEffects_;}
+    static auto swapCasings(App &a,std::vector<FieldPixelEffects::Casing> replacement={}) {
+        return std::exchange(a.fieldPixelEffects_.casings_,std::move(replacement));
+    }
+    static auto casingPose(App &a) {
+        const auto &casing=a.fieldPixelEffects_.casings_.back();
+        return casing.sample(casing.age);
+    }
+    static auto footMark(App &a) {
+        const auto &marks=a.fieldPixelEffects_.marks_;
+        const auto it=std::find_if(marks.rbegin(),marks.rend(),[](const auto &m) {
+            return m.kind==FieldPixelEffects::Kind::Water ||
+                (m.kind==FieldPixelEffects::Kind::Mud && (m.direction==1.F || m.direction==-1.F));
+        });
+        return it==marks.rend() ? std::optional<FieldPixelEffects::Mark>{} : std::optional{*it};
+    }
+    static std::array<FieldFootPose,2> feetOnScreen(App &a) {
+        const auto &player=a.gameSession_.world().player();
+        const auto bounds=playerAvatarBounds(player.position(),{player.size(),player.size()});
+        std::array<FieldFootPose,2> feet{};
+        for (std::size_t i=0;i<feet.size();++i) {
+            const auto &p=a.playerWeaponDraw_.soles[i];
+            feet[i]={{bounds.x+p.x*bounds.w/64.F,bounds.y+p.y*bounds.h/64.F},p.y>=61.F};
+        }
+        return feet;
+    }
+    static PlayerMotionFrame authoredMotion(App &a) {return a.playerWeaponPose_.frame().motion;}
+    static AuthoredGunKind authoredGun(App &a) {return a.playerWeaponPose_.frame().gun;}
+    static void unequipTrialLoadout(App &a) {
+        a.gameSession_.profile_.assets=AssetRegistry{};
+    }
+    static void hideFootAir(App &a,const std::function<void()> &paint) {
+        auto &fx=a.fieldPixelEffects_;
+        auto flecks=std::exchange(fx.flecks_,{});
+        auto flashes=std::exchange(fx.flashes_,{});
+        paint();
+        fx.flecks_=std::move(flecks);
+        fx.flashes_=std::move(flashes);
+    }
+    static void hideFieldEffects(App &a,const std::function<void()> &paint) {
+        auto &fx=a.fieldPixelEffects_;
+        auto marks=std::exchange(fx.marks_,{});
+        auto flecks=std::exchange(fx.flecks_,{});
+        auto flashes=std::exchange(fx.flashes_,{});
+        auto casings=std::exchange(fx.casings_,{});
+        paint();
+        fx.marks_=std::move(marks);
+        fx.flecks_=std::move(flecks);
+        fx.flashes_=std::move(flashes);
+        fx.casings_=std::move(casings);
+    }
+    static void populateOutdoorSmoke(App &a,Vec2 source) {
+        const std::array sources{source};
+        for (int i=0;i<90;++i)
+            a.smokeScreenVfx_.advance(1.F/60,sources,0.F,a.gameSession_.world().raidPresentationBlockers());
+    }
+    static void avatarReference(App &a) {a.renderPlayer(false);}
+    static bool isPointVisible(App &a,Vec2 point) {return a.raidVisibilityV6_.visiblePoint(point);}
+    static std::pair<std::size_t,std::size_t> settledInfected(const RaidBloodVfx &fx) {
+        if (!fx.active_) return {};
+        std::size_t normal=0,ruptured=0;
+        for (const auto &[id,body]:fx.active_->headDeaths)
+            if (fx.seconds_>=body.settlesAt)
+                ++(body.ruptured ? ruptured : normal);
+        return {normal,ruptured};
+    }
+    static FootfallSurface footfallSurface(App &a,Vec2 p) {return a.footfallSurface(p);}
+    static std::size_t poolPixels(const RaidBloodVfx &fx) {
+        std::size_t count=0;
+        if (fx.active_) for (const auto &[coord,tile]:fx.active_->ground)
+            count+=std::ranges::count_if(tile.poolCoverage,[](auto alpha){return alpha!=0;});
+        return count;
+    }
     static bool smokeSupply(const App &a) {return a.developerSmokeSeconds_.has_value();}
     static void paintLightingPanel(App &a) {a.renderLightingConsole();}
     static void seedSpaceSmoke(App &a,Vec2 at) {
@@ -258,6 +332,9 @@ struct RaidLightConeVisibilityUiTestAccess
     {
         const auto &world = a.gameSession_.world();
         return a.renderWeaponOpticWorld(view, false, world.weaponAimWorldPosition());
+    }
+    static bool paintOpticCenteredOn(App &a,const WeaponOpticViewProjection &view,Vec2 point) {
+        return a.renderWeaponOpticWorld(view,false,point);
     }
     static std::array<Vec2, 2> observationTargetScales(App &a)
     {
@@ -2370,6 +2447,706 @@ TEST_F(PlayerMuzzleConsoleIntegrationTest, CommittedCanisterPresentsAfterLanding
     EXPECT_TRUE(capture()!=tail) << "The ordinary view omitted the tail when gameplay cover stopped";
 }
 
+TEST_F(PlayerMuzzleConsoleIntegrationTest, F8FourEffectsUsesActualShotsAndResolvedFootsteps)
+{
+    constexpr float dt=1.F/60;
+    A::muzzleConsole(*app,{440,356});
+    auto &session=A::flow(*app).gameSession();
+    auto &world=const_cast<GameplayWorld&>(session.world());
+    auto &vfx=A::fieldEffects(*app);
+    ASSERT_EQ(session.developerLightingPreset(),DeveloperLightingPreset::FourEffects);
+    ASSERT_TRUE(session.activeAlphaWeapon());
+    ASSERT_EQ(session.profile().assets.find(*session.activeAlphaWeapon())->definitionId.value(),"item.weapon.mp5");
+    GameplayInput input;
+    std::vector<HitResult> impacts;
+    const auto tick=[&] {
+        A::muzzleTick(*app,input,dt);
+        const auto hits=world.hitResultsLastUpdate();
+        impacts.insert(impacts.end(),hits.begin(),hits.end());
+    };
+    const auto fire=[&](Vec2 aim) {
+        input.aimWorldPosition=aim;
+        for (int i=0;i<40;++i) tick();
+        input.fireJustPressed=input.firePressed=true;
+        tick();
+        input.fireJustPressed=input.firePressed=false;
+        for (int i=0;i<30;++i) tick();
+    };
+    fire({858,472});
+    ASSERT_EQ(vfx.impactCount(),1U);
+    ASSERT_EQ(vfx.casingCount(),1U);
+    input.cycleFireModeJustPressed=true;
+    A::muzzleTick(*app,input,dt);
+    input.cycleFireModeJustPressed=false;
+    fire({858,742});
+    EXPECT_EQ(vfx.impactCount(),4U);
+    EXPECT_EQ(vfx.casingCount(),4U);
+    A::sampleMuzzleOnly(*app,input);
+    EXPECT_EQ(vfx.casingCount(),4U);
+
+    input.cycleFireModeJustPressed=true; // burst -> auto
+    A::muzzleTick(*app,input,dt);
+    input.cycleFireModeJustPressed=false;
+    A::muzzleTick(*app,input,dt);
+    input.cycleFireModeJustPressed=true; // auto -> semi
+    A::muzzleTick(*app,input,dt);
+    input.cycleFireModeJustPressed=false;
+    const auto weapon=session.equippedWeaponUse(*session.activeAlphaWeapon());
+    auto handling=deriveWeaponHandling(weapon);
+    handling.minimumSpreadDegrees=handling.maximumSpreadDegrees=0.F;
+    handling.recoilInitialSpeed=0.F;
+    world.configureWeaponFire(weapon,handling,false);
+    ASSERT_EQ(world.enemies().size(),2U);
+    input.aimDownSights=true;
+    for (int shot=0;shot<10 && !world.enemies().empty();++shot) {
+        const auto body=world.enemies().front().bounds();
+        const Vec2 aim{body.position.x+12.F,body.position.y+7.F};
+        input.aimWorldPosition=aim;
+        for (int i=0;i<48;++i) tick();
+        // Correct the settled reticle, just as a player does after recoil.
+        const auto reticle=world.weaponAimWorldPosition();
+        input.aimMotionDelta=Vec2{aim.x-reticle.x,aim.y-reticle.y};
+        tick();
+        input.aimMotionDelta.reset();
+        ASSERT_NEAR(world.weaponAimWorldPosition().y,aim.y,1.F);
+        input.fireJustPressed=input.firePressed=true;
+        tick();
+        input.fireJustPressed=input.firePressed=false;
+        for(int i=0;i<30;++i) tick();
+    }
+    input.aimDownSights=false;
+    testing::Message shotTrace;
+    for (const auto &hit:impacts)
+        shotTrace<<hit.targetId<<":"<<static_cast<int>(hit.region)<<"@"
+            <<hit.position.x<<","<<hit.position.y<<" killed "<<hit.targetKilled<<"\n";
+    ASSERT_TRUE(world.enemies().empty()) << shotTrace;
+    for (int i=0;i<85;++i) A::muzzleTick(*app,input,dt);
+    auto &blood=A::blood(*app);
+    EXPECT_EQ(A::settledInfected(blood),(std::pair<std::size_t,std::size_t>{1,1}));
+    EXPECT_GT(A::poolPixels(blood),90U);
+    ASSERT_EQ(std::ranges::count_if(impacts,[](const HitResult &hit) {
+        return hit.fatalUnarmoredHead;
+    }),2);
+    const auto *evidence=std::getenv("RAIDLINE_FOUR_EFFECTS_EVIDENCE");
+    if (evidence) {
+        A::scene(*app);
+        ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+        const auto path=std::filesystem::path(evidence)/"f8-four-effects-world.bmp";
+        ASSERT_TRUE(SDL_SaveBMP(target.get(),path.string().c_str()));
+    }
+
+    auto &player=const_cast<Player&>(world.player());
+    ASSERT_TRUE(player.setPosition({434,416}));
+    A::muzzleTick(*app,input,dt);
+    const auto before=vfx.footfallCount();
+    input.moveRight=true;
+    for (int i=0;i<45;++i) A::muzzleTick(*app,input,dt);
+    input.moveRight=false;
+    A::muzzleTick(*app,input,dt);
+    ASSERT_GT(vfx.footfallCount(),before);
+    const auto stopped=vfx.footfallCount();
+    for (int i=0;i<20;++i) A::muzzleTick(*app,input,dt);
+    EXPECT_EQ(vfx.footfallCount(),stopped);
+
+    A::scene(*app);
+    A::paintLightingPanel(*app);
+    if (evidence) {
+        ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+        const auto path=std::filesystem::path(evidence)/"f8-four-effects.bmp";
+        ASSERT_TRUE(SDL_SaveBMP(target.get(),path.string().c_str()));
+    }
+    A::muzzleConsole(*app,{620,570});
+    EXPECT_EQ(vfx.casingCount(),0U);
+    EXPECT_EQ(vfx.footfallCount(),0U);
+    EXPECT_EQ(A::poolPixels(A::blood(*app)),0U);
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, F8FootContactsTrackPlantedSolesAndKeepFirstSplashVisible)
+{
+    constexpr float dt=1.F/60;
+    A::muzzleConsole(*app,{440,356});
+    auto &world=A::flow(*app).gameSession().world();
+    auto &vfx=A::fieldEffects(*app);
+    auto &player=const_cast<Player&>(world.player());
+    ASSERT_TRUE(player.setPosition({430,415}));
+    GameplayInput input;
+    input.aimWorldPosition={450,130}; // The trailing shoes are in the local rear blind area.
+    A::muzzleTick(*app,input,dt);
+    const auto patch=[&](Vec2 at) {
+        const auto center=raidWorldToScreen(at,ordinaryOpticTestCamera(world));
+        std::vector<std::array<Uint8,4>> pixels;
+        EXPECT_TRUE(SDL_RenderPresent(renderer.get()));
+        for (int y=-13;y<=4;++y) for (int x=-17;x<=17;++x) {
+            std::array<Uint8,4> color{};
+            EXPECT_TRUE(SDL_ReadSurfacePixel(target.get(),static_cast<int>(center.x)+x,
+                static_cast<int>(center.y)+y,&color[0],&color[1],&color[2],&color[3]));
+            pixels.push_back(color);
+        }
+        return pixels;
+    };
+    const auto save=[&](const char *name) {
+        if (const auto *folder=std::getenv("RAIDLINE_FOOT_CASE_EVIDENCE")) {
+            ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+            const auto path=std::filesystem::path(folder)/name;
+            ASSERT_TRUE(SDL_SaveBMP(target.get(),path.string().c_str()));
+        }
+    };
+    const auto contact=[&] {
+        const auto before=vfx.footfallCount();
+        for (int frame=0;frame<60 && vfx.footfallCount()==before;++frame)
+            A::muzzleTick(*app,input,dt);
+        EXPECT_EQ(vfx.footfallCount(),before+1);
+        const auto mark=A::footMark(*app);
+        EXPECT_TRUE(mark);
+        if (mark) {
+            const auto feet=A::feetOnScreen(*app);
+            const auto sole=feet[mark->tilt>0.F ? 0 : 1];
+            EXPECT_TRUE(sole.onGround);
+            EXPECT_NEAR(sole.sole.x,mark->at.x,.01F);
+            EXPECT_NEAR(sole.sole.y,mark->at.y,.01F);
+        }
+        return mark;
+    };
+
+    input.moveRight=true;
+    const auto first=contact();
+    ASSERT_TRUE(first);
+    ASSERT_LT(first->power,.35F);
+    ASSERT_NE(A::authoredGun(*app),AuthoredGunKind::Unarmed);
+    EXPECT_EQ(A::authoredMotion(*app).clip,PlayerMotionClip::StandToWalk);
+    A::scene(*app);
+    EXPECT_FALSE(A::isPointVisible(*app,first->at));
+    const auto splash=patch(first->at);
+    save("water-contact.bmp");
+    A::hideFootAir(*app,[&] {A::scene(*app);});
+    EXPECT_NE(patch(first->at),splash);
+    save("water-contact-control.bmp");
+    RecordProperty("first_contact_x",first->at.x);
+    RecordProperty("first_contact_y",first->at.y);
+    for (int i=0;i<2;++i) A::muzzleTick(*app,input,dt);
+    EXPECT_FLOAT_EQ(A::footMark(*app)->at.x,first->at.x);
+    EXPECT_FLOAT_EQ(A::footMark(*app)->at.y,first->at.y);
+
+    // The next supported frame transfers to the opposite foot in the real gait.
+    const auto other=contact();
+    ASSERT_TRUE(other);
+    EXPECT_LT(other->tilt*first->tilt,0.F);
+    input.sprint=true;
+    const auto run=contact();
+    ASSERT_TRUE(run);
+    EXPECT_GT(run->power,.65F);
+    EXPECT_NEAR(A::footMark(*app)->at.y,run->at.y,.01F);
+    input.sprint=false;
+    input.moveRight=false;
+    for (int i=0;i<12;++i) A::muzzleTick(*app,input,dt);
+    input.moveRight=true;
+    input.sprint=true;
+    for (int i=0;i<18;++i) A::muzzleTick(*app,input,dt);
+    ASSERT_EQ(A::authoredMotion(*app).clip,PlayerMotionClip::Run);
+    input.sprint=false;
+    A::muzzleTick(*app,input,dt);
+    EXPECT_EQ(A::authoredMotion(*app).clip,PlayerMotionClip::RunToWalk);
+    input.moveRight=false;
+    const auto beforeStop=vfx.footfallCount();
+    for (int i=0;i<30;++i) A::muzzleTick(*app,input,dt);
+    EXPECT_LE(vfx.footfallCount(),beforeStop+1);
+    const auto stopped=vfx.footfallCount();
+    input.aimWorldPosition={185,470};
+    for (int i=0;i<45;++i) A::muzzleTick(*app,input,dt);
+    EXPECT_EQ(vfx.footfallCount(),stopped);
+
+    // Sprint in the bottom lane with the opposite facing and verify mud touches the boot.
+    ASSERT_TRUE(player.setPosition({675,718}));
+    A::muzzleTick(*app,input,dt);
+    input.moveLeft=input.sprint=true;
+    const auto mud=contact();
+    ASSERT_TRUE(mud);
+    EXPECT_LT(mud->direction,0.F);
+    EXPECT_GT(mud->power,.65F);
+    A::scene(*app);
+    save("mud-contact.bmp");
+
+    // Use the authored unarmed entry and then keep movement pressed against real F8 cover.
+    input.moveLeft=input.sprint=false;
+    A::unequipTrialLoadout(*app);
+    ASSERT_TRUE(player.setPosition({689,396}));
+    input.aimWorldPosition={1060,415};
+    A::muzzleTick(*app,input,dt);
+    input.moveRight=true;
+    ASSERT_TRUE(contact());
+    EXPECT_EQ(A::authoredGun(*app),AuthoredGunKind::Unarmed);
+    input.sprint=true;
+    A::muzzleTick(*app,input,dt);
+    EXPECT_EQ(A::authoredMotion(*app).clip,PlayerMotionClip::WalkToRunNear);
+    for (int i=0;i<65;++i) A::muzzleTick(*app,input,dt);
+    const auto againstWall=player.position();
+    const auto contactCount=vfx.footfallCount();
+    for (int i=0;i<55;++i) A::muzzleTick(*app,input,dt);
+    EXPECT_FLOAT_EQ(againstWall.x,player.position().x);
+    EXPECT_EQ(vfx.footfallCount(),contactCount);
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, F8ActualEjectionRendersOverTheGunInOrdinaryOpticsAndSmoke)
+{
+    constexpr float dt=1.F/60;
+    auto &session=A::flow(*app).gameSession();
+    const auto replay=[&](const char *label,bool optics,bool legacySmoke) {
+        SCOPED_TRACE(label);
+        auto &world=session.world();
+        auto &vfx=A::fieldEffects(*app);
+        GameplayInput input;
+        const auto player=opticTestPlayerCenter(world);
+        input.aimWorldPosition={player.x+175,player.y};
+        for (int i=0;i<45;++i) A::muzzleTick(*app,input,dt);
+        if (legacySmoke) {
+            A::populateOutdoorSmoke(*app,{player.x+56.F,player.y});
+            ASSERT_TRUE(A::smokeScreen(*app).active());
+            ASSERT_FALSE(world.lightConeObservationEnabled());
+        }
+        input.fireJustPressed=input.firePressed=true;
+        A::muzzleTick(*app,input,dt);
+        ASSERT_TRUE(world.shotFiredLastUpdate());
+        ASSERT_EQ(vfx.casingCount(),1U);
+        const auto pose=A::casingPose(*app);
+        ASSERT_FALSE(pose.floor);
+        const Vec2 port{pose.ground.x,pose.ground.y-pose.height};
+        const auto read=[&](Vec2 screen) {
+            EXPECT_TRUE(SDL_RenderPresent(renderer.get()));
+            std::vector<std::array<Uint8,4>> pixels;
+            for (int y=-6;y<=6;++y) for (int x=-6;x<=6;++x) {
+                std::array<Uint8,4> rgba{};
+                EXPECT_TRUE(SDL_ReadSurfacePixel(target.get(),static_cast<int>(screen.x)+x,
+                    static_cast<int>(screen.y)+y,&rgba[0],&rgba[1],&rgba[2],&rgba[3]));
+                pixels.push_back(rgba);
+            }
+            return pixels;
+        };
+        const auto save=[&](std::string name) {
+            if (const auto *folder=std::getenv("RAIDLINE_FOOT_CASE_EVIDENCE")) {
+                ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+                const auto path=std::filesystem::path(folder)/(name+".bmp");
+                ASSERT_TRUE(SDL_SaveBMP(target.get(),path.string().c_str()));
+            }
+        };
+        const auto camera=ordinaryOpticTestCamera(world);
+        const auto avatarPixel=raidWorldToScreen(port,camera);
+        SDL_SetRenderTarget(renderer.get(),nullptr);
+        SDL_SetRenderViewport(renderer.get(),nullptr);
+        SDL_SetRenderScale(renderer.get(),1.F,1.F);
+        SDL_SetRenderDrawColor(renderer.get(),0,0,0,255);
+        SDL_RenderClear(renderer.get());
+        const SDL_Rect viewport{-static_cast<int>(std::lround(camera.x)),
+                                -static_cast<int>(std::lround(camera.y)),1280,720};
+        SDL_SetRenderViewport(renderer.get(),&viewport);
+        A::avatarReference(*app);
+        SDL_SetRenderViewport(renderer.get(),nullptr);
+        const auto reference=read(avatarPixel);
+        ASSERT_TRUE(std::ranges::any_of(reference,[](const auto &p){return p[0]||p[1]||p[2];}));
+
+        for (const auto mode : {WeaponOpticMode::None,WeaponOpticMode::Low,WeaponOpticMode::High}) {
+            if (!optics && mode!=WeaponOpticMode::None) continue;
+            const std::string name=std::string(label)+"-"+std::to_string(static_cast<int>(mode));
+            SCOPED_TRACE(name);
+            const auto view=weaponOpticProjection(mode,player,world.raidSpaceWorldSize(),kOpticTestWindow,
+                raidWorldToScreen(port,camera));
+            const auto point=mode==WeaponOpticMode::None ? avatarPixel : view.worldToScreen(port);
+            const auto draw=[&] {
+                if (mode==WeaponOpticMode::None) A::scene(*app);
+                else EXPECT_TRUE(A::paintOptic(*app,view));
+            };
+            draw();
+            const auto shell=read(point);
+            save(name);
+            auto casings=A::swapCasings(*app);
+            draw();
+            const auto control=read(point);
+            save(name+"-control");
+            A::swapCasings(*app,std::move(casings));
+            EXPECT_NE(shell,control);
+            if (mode==WeaponOpticMode::None) {
+                int coversAvatar=0;
+                for (std::size_t i=0;i<shell.size();++i)
+                    if (reference[i][0]||reference[i][1]||reference[i][2])
+                        coversAvatar+=shell[i]!=control[i];
+                EXPECT_GT(coversAvatar,0);
+            }
+            draw();
+            EXPECT_EQ(shell,read(point)); // Rendering does not advance the shell.
+        }
+        vfx.advance(1.F,world.raidPresentationBlockers());
+        EXPECT_TRUE(A::casingPose(*app).floor);
+    };
+
+    A::muzzleConsole(*app,{440,356});
+    replay("outdoor-casing",true,false);
+    A::muzzleConsole(*app,{620,356});
+    ASSERT_TRUE(session.equipMuzzleCalibrationWeapon(ItemDefinitionId{"item.weapon.mp5"}));
+    replay("indoor-casing",false,false);
+    A::muzzleConsole(*app,{440,356});
+    A::outdoors(*app,{},1,false);
+    replay("outdoor-smoke-casing",false,true);
+
+    auto &vfx=A::fieldEffects(*app);
+    vfx.clear();
+    const std::array wall{BallisticBlocker{71,{{600,340},{6,132}}}};
+    const auto geometry=RaidSpaceBlockerIndex::build({1280,720},wall);
+    ASSERT_TRUE(geometry);
+    vfx.eject(1,{625,390},{1,0},false,5.F,30.F,*geometry);
+    for (int i=0;i<60;++i) {
+        EXPECT_GT(A::casingPose(*app).ground.x,606.F);
+        vfx.advance(dt,*geometry);
+    }
+    EXPECT_TRUE(A::casingPose(*app).floor);
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, F8EqualResolvedWalkDistanceKeepsTheSameFootfallCadence)
+{
+    constexpr float dt=1.F/60;
+    auto &session=A::flow(*app).gameSession();
+    std::array<std::size_t,3> counts{};
+    std::array<float,3> distances{};
+    for (std::size_t i=0;i<counts.size();++i) {
+        SCOPED_TRACE(i);
+        A::muzzleConsole(*app,{440,356});
+        auto &player=const_cast<Player&>(session.world().player());
+        ASSERT_TRUE(player.setPosition({431,718}));
+        auto &effects=A::fieldEffects(*app);
+        GameplayInput input;
+        input.aimWorldPosition={1040,729};
+        A::muzzleTick(*app,input,dt);
+        const float origin=player.position().x;
+        const int hold=std::array{60,2,4}[i];
+        int moved=0, step=0;
+        while (moved<60) {
+            input.moveRight=step++%(hold+1)<hold;
+            const auto before=effects.footfallCount();
+            A::muzzleTick(*app,input,dt);
+            if (input.moveRight) ++moved;
+            else EXPECT_EQ(effects.footfallCount(),before);
+        }
+        const auto beforeRelease=effects.footfallCount();
+        input.moveRight=false;
+        A::muzzleTick(*app,input,dt);
+        EXPECT_EQ(effects.footfallCount(),beforeRelease);
+        distances[i]=player.position().x-origin;
+        counts[i]=effects.footfallCount();
+        RecordProperty("walk_hold_"+std::to_string(hold)+"_distance",std::to_string(distances[i]));
+        RecordProperty("walk_hold_"+std::to_string(hold)+"_prints",static_cast<int>(counts[i]));
+    }
+    EXPECT_NEAR(distances[0],240.F,.01F);
+    EXPECT_NEAR(distances[1],distances[0],.01F);
+    EXPECT_NEAR(distances[2],distances[0],.01F);
+    EXPECT_EQ(counts,(std::array<std::size_t,3>{3,3,3}));
+
+    A::muzzleConsole(*app,{440,356});
+    auto &player=const_cast<Player&>(session.world().player());
+    ASSERT_TRUE(player.setPosition({431,718}));
+    auto &effects=A::fieldEffects(*app);
+    GameplayInput input;
+    input.aimWorldPosition={1040,729};
+    A::muzzleTick(*app,input,dt);
+    const float origin=player.position().x;
+    for (int cycle=0;cycle<24;++cycle) {
+        input.moveRight=true;
+        A::muzzleTick(*app,input,dt);
+        input.moveRight=false;
+        A::muzzleTick(*app,input,dt);
+        input.moveLeft=true;
+        A::muzzleTick(*app,input,dt);
+        input.moveLeft=false;
+        A::muzzleTick(*app,input,dt);
+    }
+    EXPECT_NEAR(player.position().x,origin,.01F);
+    EXPECT_EQ(effects.footfallCount(),0U);
+    RecordProperty("back_and_forth_path_distance",192);
+    RecordProperty("back_and_forth_prints",static_cast<int>(effects.footfallCount()));
+    for (int cycle=0;cycle<24;++cycle) {
+        input.moveRight=true;
+        input.moveLeft=false;
+        A::muzzleTick(*app,input,dt);
+        A::muzzleTick(*app,input,dt);
+        input.moveRight=false;
+        input.moveLeft=true;
+        A::muzzleTick(*app,input,dt);
+        A::muzzleTick(*app,input,dt);
+    }
+    EXPECT_NEAR(player.position().x,origin,.01F);
+    EXPECT_LE(effects.footfallCount(),1U);
+    RecordProperty("eight_pixel_reversals_prints",static_cast<int>(effects.footfallCount()));
+    input.moveLeft=false;
+    A::muzzleTick(*app,input,dt);
+
+    input.moveRight=input.sprint=true;
+    for (int tick=0;tick<22;++tick) A::muzzleTick(*app,input,dt);
+    const auto beforeBrake=effects.footfallCount();
+    input.moveRight=input.sprint=false;
+    A::muzzleTick(*app,input,dt);
+    EXPECT_EQ(effects.footfallCount(),beforeBrake+1);
+    ASSERT_TRUE(A::footMark(*app));
+    EXPECT_TRUE(A::footMark(*app)->brake);
+    for (int tick=0;tick<60;++tick) A::muzzleTick(*app,input,dt);
+    EXPECT_EQ(effects.footfallCount(),beforeBrake+1);
+
+    A::muzzleConsole(*app,{440,356});
+    auto &curving=const_cast<Player&>(session.world().player());
+    ASSERT_TRUE(curving.setPosition({585,707}));
+    A::muzzleTick(*app,input,dt);
+    const Vec2 curveOrigin=curving.position();
+    float maxExcursion=0.F;
+    float curveDistance=0.F;
+    constexpr std::array edges{Vec2{1,0},Vec2{1,1},Vec2{0,1},Vec2{-1,1},
+                               Vec2{-1,0},Vec2{-1,-1},Vec2{0,-1},Vec2{1,-1}};
+    for (int lap=0;lap<2;++lap) for (const auto edge:edges) {
+        input.moveRight=edge.x>0;
+        input.moveLeft=edge.x<0;
+        input.moveDown=edge.y>0;
+        input.moveUp=edge.y<0;
+        for (int frame=0;frame<7;++frame) {
+            const auto previous=curving.position();
+            A::muzzleTick(*app,input,dt);
+            const auto at=curving.position();
+            curveDistance+=std::hypot(at.x-previous.x,at.y-previous.y);
+            maxExcursion=std::max(maxExcursion,std::hypot(at.x-curveOrigin.x,at.y-curveOrigin.y));
+        }
+    }
+    EXPECT_LT(maxExcursion,96.F);
+    EXPECT_GT(curveDistance,430.F);
+    EXPECT_GE(effects.footfallCount(),4U);
+    RecordProperty("curved_distance",std::to_string(curveDistance));
+    RecordProperty("curved_prints",static_cast<int>(effects.footfallCount()));
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, F8WaterMudAndRestedBrassStayVisibleBehindPlayerInEveryCamera)
+{
+    constexpr float dt=1.F/60;
+    A::muzzleConsole(*app,{440,356});
+    auto &world=A::flow(*app).gameSession().world();
+    auto &player=const_cast<Player&>(world.player());
+    auto &effects=A::fieldEffects(*app);
+    const auto save=[&](const std::string &name) {
+        if (const auto *folder=std::getenv("RAIDLINE_FOOT_STRIDE_EVIDENCE")) {
+            ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+            const auto path=std::filesystem::path(folder)/(name+".bmp");
+            ASSERT_TRUE(SDL_SaveBMP(target.get(),path.string().c_str()));
+        }
+    };
+    const auto inspect=[&](Vec2 at,std::string label) {
+        const auto camera=ordinaryOpticTestCamera(world);
+        const auto worldObserver=opticTestPlayerCenter(world);
+        A::scene(*app);
+        ASSERT_FALSE(A::isPointVisible(*app,at)) << label;
+        for (const auto mode : {WeaponOpticMode::None,WeaponOpticMode::Low,WeaponOpticMode::High}) {
+            const std::string tag=label+"-"+std::to_string(static_cast<int>(mode));
+            SCOPED_TRACE(tag);
+            const auto optic=weaponOpticProjection(mode,worldObserver,world.raidSpaceWorldSize(),
+                kOpticTestWindow,raidWorldToScreen(at,camera));
+            const auto where=mode==WeaponOpticMode::None ? raidWorldToScreen(at,camera) : optic.worldToScreen(at);
+            const auto patch=[&] {
+                EXPECT_TRUE(SDL_RenderPresent(renderer.get()));
+                std::vector<std::array<Uint8,3>> px;
+                for (int y=-26;y<=26;++y) for (int x=-27;x<=27;++x) {
+                    std::array<Uint8,3> color{};
+                    Uint8 alpha{};
+                    EXPECT_TRUE(SDL_ReadSurfacePixel(target.get(),static_cast<int>(where.x)+x,
+                        static_cast<int>(where.y)+y,&color[0],&color[1],&color[2],&alpha));
+                    px.push_back(color);
+                }
+                return px;
+            };
+            const auto draw=[&] {
+                if (mode==WeaponOpticMode::None) A::scene(*app);
+                // Keep the actual visibility heading unchanged and center the test lens on the sampled tile.
+                else EXPECT_TRUE(A::paintOpticCenteredOn(*app,optic,at));
+            };
+            draw();
+            const auto withEffects=patch();
+            save(tag);
+            A::hideFieldEffects(*app,draw);
+            const auto control=patch();
+            save(tag+"-control");
+            int changed=0;
+            for (std::size_t i=0;i<control.size();++i) changed+=control[i]!=withEffects[i];
+            EXPECT_GT(changed,0);
+            RecordProperty(tag+"-pixels",changed);
+            draw();
+            EXPECT_EQ(patch(),withEffects);
+        }
+    };
+    const auto plant=[&](Vec2 p) -> std::optional<Vec2> {
+        EXPECT_TRUE(player.setPosition(p));
+        GameplayInput input;
+        input.aimWorldPosition={p.x+17.F,p.y-290.F};
+        for (int i=0;i<32;++i) A::muzzleTick(*app,input,dt);
+        input.moveRight=true;
+        const auto before=effects.footfallCount();
+        for (int i=0;i<18 && effects.footfallCount()==before;++i)
+            A::muzzleTick(*app,input,dt);
+        const auto mark=A::footMark(*app);
+        EXPECT_EQ(effects.footfallCount(),before+1);
+        return mark ? std::optional{mark->at} : std::nullopt;
+    };
+    const auto water=plant({430,415});
+    ASSERT_TRUE(water);
+    effects.advance(.150F,world.raidPresentationBlockers());
+    inspect(*water,"water-150ms");
+    effects.advance(.240F,world.raidPresentationBlockers());
+    inspect(*water,"water-landed");
+
+    effects.clear();
+    const auto mud=plant({640,718});
+    ASSERT_TRUE(mud);
+    GameplayInput moveAside;
+    moveAside.moveRight=true;
+    const auto start=player.position();
+    moveAside.aimWorldPosition={start.x+196.F,start.y-285.F};
+    for (int i=0;i<7;++i) A::muzzleTick(*app,moveAside,dt);
+    ASSERT_GT(player.position().x,start.x+20.F);
+    EXPECT_FLOAT_EQ(A::footMark(*app)->at.x,mud->x);
+    effects.advance(.283F,world.raidPresentationBlockers());
+    inspect(*mud,"mud-landed");
+
+    // Use the real shot and freeze the settled casing, then turn away from it.
+    effects.clear();
+    GameplayInput input;
+    input.aimWorldPosition={780,660};
+    for (int i=0;i<50;++i) A::muzzleTick(*app,input,dt);
+    input.fireJustPressed=true;
+    A::muzzleTick(*app,input,dt);
+    ASSERT_EQ(effects.casingCount(),1U);
+    effects.advance(.95F,world.raidPresentationBlockers());
+    const auto brass=A::casingPose(*app);
+    ASSERT_TRUE(brass.floor);
+    const float half=player.size()*.5F;
+    ASSERT_TRUE(player.setPosition({brass.ground.x+45.F-half,brass.ground.y-half}));
+    input.fireJustPressed=false;
+    input.aimWorldPosition={brass.ground.x+280.F,brass.ground.y};
+    for (int i=0;i<34;++i) A::muzzleTick(*app,input,dt);
+    const auto reticle=world.weaponAimWorldPosition();
+    input.aimMotionDelta=Vec2{input.aimWorldPosition->x-reticle.x,input.aimWorldPosition->y-reticle.y};
+    A::muzzleTick(*app,input,dt);
+    inspect(brass.ground,"brass-landed");
+    A::populateOutdoorSmoke(*app,{brass.ground.x+9.F,brass.ground.y});
+    ASSERT_TRUE(A::smokeScreen(*app).active());
+    inspect(brass.ground,"brass-smoke");
+
+    // With the normal visibility callback closed, only the local wall-clear surface is painted.
+    FieldPixelEffects local;
+    const std::array<FieldFootPose,2> feet{{{{110,112},true},{{100,112},true}}};
+    const auto open=RaidSpaceBlockerIndex::build({1280,720},{});
+    const std::array wall{BallisticBlocker{7,{{70,103},{90,4}}}};
+    const auto closed=RaidSpaceBlockerIndex::build({1280,720},wall);
+    ASSERT_TRUE(open);
+    ASSERT_TRUE(closed);
+    const auto wet=[](Vec2) {return FootfallSurface::Water;};
+    local.sampleFootfall({100,100},{},feet,dt,false,wet,*open);
+    local.sampleFootfall({108,100},{PlayerMotionClip::StandToWalk,0,false,0},feet,dt,true,wet,*open);
+    ASSERT_EQ(local.footfallCount(),1U);
+    local.advance(.15F,*open);
+    const auto sample=[&](Vec2 eye,const RaidSpaceBlockerIndex &walls,bool normal,float ambient,
+                          bool ground=true,bool air=true) {
+        SDL_SetRenderTarget(renderer.get(),nullptr);
+        SDL_SetRenderViewport(renderer.get(),nullptr);
+        SDL_SetRenderScale(renderer.get(),1.F,1.F);
+        SDL_SetRenderDrawColor(renderer.get(),0,0,0,255);
+        SDL_RenderClear(renderer.get());
+        const auto visible=[=](Vec2){return normal;};
+        if (ground) local.drawGround(renderer.get(),eye,visible,walls);
+        if (air) for (const bool foreground:{false,true})
+            local.drawPlayerAir(renderer.get(),foreground,eye,ambient,visible,walls);
+        EXPECT_TRUE(SDL_RenderPresent(renderer.get()));
+        int colored=0,light=0;
+        for (int y=80;y<147;++y) for (int x=70;x<146;++x) {
+            Uint8 r{},g{},b{},a{};
+            EXPECT_TRUE(SDL_ReadSurfacePixel(target.get(),x,y,&r,&g,&b,&a));
+            colored+=r||g||b;
+            light+=r+g+b;
+        }
+        return std::pair{colored,light};
+    };
+    const auto near=sample({108,100},*open,false,1.F);
+    EXPECT_GT(near.first,0);
+    EXPECT_GT(sample({108,100},*open,false,1.F,true,false).first,0);
+    EXPECT_GT(sample({108,100},*open,false,1.F,false,true).first,0);
+    EXPECT_LT(sample({108,100},*open,false,0.F).second,near.second);
+    EXPECT_EQ(sample({108,100},*closed,false,1.F).first,0);
+    EXPECT_EQ(sample({350,100},*open,false,1.F).first,0);
+    EXPECT_GT(sample({350,100},*open,true,1.F).first,0);
+    RecordProperty("local_water_150ms_blind_callback_pixels",near.first);
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, OrdinaryFrontierTerrainExposesWaterAndMudAtReachablePoints)
+{
+    const auto &content=publishedContentRegistry();
+    auto profile=makeNewAlphaProfile("field-footfall-terrain",content);
+    profile.tutorial=TutorialProgress::Complete;
+    const auto saves=temporary.path()/"ordinary-terrain";
+    ASSERT_TRUE(SaveRepository{saves}.save(profile,content.contentVersion()).succeeded);
+    auto &flow=A::flow(*app);
+    flow.configurePersistence(saves);
+    ASSERT_TRUE(flow.continueGame());
+    const MapDefinitionId id{"map.raid.frontier_exchange"};
+    ASSERT_TRUE(flow.deploy(id));
+    auto &session=flow.gameSession();
+    ASSERT_FALSE(session.developerLightingPreset());
+    const auto &world=session.world();
+    const auto &map=content.map(id);
+    const auto &layout=map.proceduralOutdoor;
+    const Rect bounds{map.walkableBounds.position,map.walkableBounds.size};
+    const Vec2 cell{bounds.size.x/layout.columns,bounds.size.y/layout.rows};
+    const auto spans=world.outdoorPresentation({bounds.position,bounds.size}).terrainSpans;
+    bool water=false,mud=false;
+    for (const auto &span:spans) {
+        if (span.kind!=RaidTerrainKind::Puddle && span.kind!=RaidTerrainKind::Dirt) continue;
+        for (auto col=span.firstColumn;col<span.firstColumn+span.length && !(water && mud);++col) {
+            for (const auto fraction : {Vec2{.25F,.25F},Vec2{.75F,.25F},Vec2{.25F,.75F},Vec2{.75F,.75F}}) {
+                const Vec2 p{bounds.position.x+(col+fraction.x)*cell.x,
+                             bounds.position.y+(span.row+fraction.y)*cell.y};
+                if (!world.raidPresentationBlockers().hasLineOfSight(p,{p.x+1,p.y+1})) continue;
+                const auto surface=A::footfallSurface(*app,p);
+                water|=surface==FootfallSurface::Water;
+                mud|=surface==FootfallSurface::Mud;
+            }
+        }
+        if (water && mud) break;
+    }
+    EXPECT_TRUE(water);
+    EXPECT_TRUE(mud);
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, HeadPoolWaitsForBodySettlingAndRemainsInItsOwnSpace)
+{
+    constexpr Vec2 extent{2048,1280};
+    auto &blood=A::blood(*app);
+    blood.enterSpace("first");
+    HitResult hit;
+    hit.shotId=12;
+    hit.targetId=2;
+    hit.targetKind=HitTargetKind::Enemy;
+    hit.position={506,160};
+    hit.region=HitRegion::Head;
+    hit.targetKilled=true;
+    hit.exposedInfectedImpact=ExposedInfectedImpact{{60,1},{{505,153},{52,63}}};
+    hit.fatalUnarmoredHead=true;
+    blood.accept(hit,extent,{},11);
+    blood.advance(.40F);
+    EXPECT_EQ(A::poolPixels(blood),0U);
+    EXPECT_EQ(A::settledInfected(blood),(std::pair<std::size_t,std::size_t>{}));
+    blood.advance(.30F);
+    EXPECT_EQ(A::settledInfected(blood),(std::pair<std::size_t,std::size_t>{0,1}));
+    EXPECT_GT(A::poolPixels(blood),0U);
+    blood.enterSpace("second");
+    EXPECT_EQ(A::poolPixels(blood),0U);
+    blood.advance(2.F);
+    blood.enterSpace("first");
+    blood.advance(.02F);
+    const auto full=A::poolPixels(blood);
+    ASSERT_GT(full,90U);
+    hit.shotId=13;
+    blood.accept(hit,extent,{},11);
+    blood.advance(2.F);
+    EXPECT_EQ(A::poolPixels(blood),full);
+}
+
 TEST_F(PlayerMuzzleConsoleIntegrationTest, RecoilFollowsEquippedGunAndInstalledPartAtNormalSpeed)
 {
     constexpr float dt = 1.F / 60;
@@ -2673,7 +3450,11 @@ TEST_F(PlayerMuzzleConsoleIntegrationTest, F8HeadHitsAndLethalHeadHitReplaceSpar
                 << " aim " << world.weaponAimWorldPosition().x << "," << world.weaponAimWorldPosition().y;
             ASSERT_TRUE(hits.front().exposedInfectedImpact);
             EXPECT_TRUE(world.particles().empty());
-            EXPECT_EQ(A::bloodAir(blood),11U);
+            const auto activeParticles=A::bloodAir(blood);
+            if (hits.front().targetKilled)
+                EXPECT_TRUE(activeParticles==11U || activeParticles==23U);
+            else
+                EXPECT_EQ(activeParticles,11U);
             EXPECT_EQ(A::bloodPixels(blood),old);
             wounded|=!hits.front().targetKilled;
             killed|=hits.front().targetKilled;

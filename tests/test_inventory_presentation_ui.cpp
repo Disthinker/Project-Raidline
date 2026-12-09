@@ -108,7 +108,7 @@ struct InventoryPresentationUiTestAccess
     static Texture &motionAtlas(App &a) { return a.playerAtlas_; }
     static void drawMotion(App &a, PlayerMotionFrame frame)
     {
-        a.renderPlayerAvatar({100.25F, 160.25F}, {32, 32}, frame);
+        a.renderPlayerAvatar({100.25F, 160.25F}, {32, 32}, frame, false);
     }
     static void drawStandingPreview(App &a, const SDL_FRect &bounds)
     {

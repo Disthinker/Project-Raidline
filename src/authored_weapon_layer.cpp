@@ -44,6 +44,7 @@ struct Frame
 {
     SDL_FRect body{}, upper{}, footFar{}, footNear{};
     SDL_FPoint torso{};
+    std::array<SDL_FPoint,2> soles{};
     std::array<Overlay, 3> profiles{};
     bool armed{};
 };
@@ -106,7 +107,23 @@ Overlay readOverlay(const Json &j, const PartMap &parts)
     return result;
 }
 
-Clip readClip(const Json &j, const PartMap &parts, SDL_FRect bounds)
+SDL_FPoint findSole(SDL_Surface *sheet,SDL_FRect source)
+{
+    if (sheet) for(int y=static_cast<int>(source.h)-1;y>=0;--y) {
+        int first=static_cast<int>(source.w),last=-1;
+        for (int x=0;x<source.w;++x) {
+            Uint8 r{},g{},b{},a{};
+            if (SDL_ReadSurfacePixel(sheet,int(source.x)+x,int(source.y)+y,&r,&g,&b,&a) && a>=160) {
+                first=std::min(first,x);
+                last=x;
+            }
+        }
+        if (last>=0) return {(first+last+1)*.5F,y+1.F};
+    }
+    return {32.F,61.F};
+}
+
+Clip readClip(const Json &j, const PartMap &parts, SDL_FRect bounds,SDL_Surface *sheet)
 {
     Clip clip;
     for (const auto &f : j.at("frames"))
@@ -117,6 +134,7 @@ Clip readClip(const Json &j, const PartMap &parts, SDL_FRect bounds)
         frame.footFar = readRect(f.at("footFar"), bounds);
         frame.footNear = readRect(f.at("footNear"), bounds);
         frame.torso = readPoint(f.at("torsoPivot"));
+        frame.soles={findSole(sheet,frame.footNear),findSole(sheet,frame.footFar)};
         const auto &profiles = f.at("loadouts");
         frame.armed = !profiles.empty();
         if (frame.armed)
@@ -193,6 +211,9 @@ bool AuthoredWeaponLayer::load(SDL_Renderer *renderer, const std::filesystem::pa
         auto data = std::make_unique<Data>();
         data->body = loadSheet(renderer, directory / "body.png");
         data->parts = loadSheet(renderer, directory / "parts.png");
+        const auto bodyPath=(directory/"body.png").u8string();
+        const std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> bodyPixels{
+            IMG_Load(reinterpret_cast<const char*>(bodyPath.c_str())),SDL_DestroySurface};
         const auto bodyBounds = data->body.contentBounds(), partBounds = data->parts.contentBounds();
         std::ifstream input(directory / "atlas.json", std::ios::binary);
         const auto atlas = Json::parse(input);
@@ -208,7 +229,7 @@ bool AuthoredWeaponLayer::load(SDL_Renderer *renderer, const std::filesystem::pa
         for (const auto &j : atlas.at("clips"))
         {
             const bool left = j.at("facing") == "left";
-            const auto [entry, added] = data->clips.emplace(j.at("id").get<std::string>(), readClip(j, data->definitions, bodyBounds));
+            const auto [entry, added] = data->clips.emplace(j.at("id").get<std::string>(), readClip(j, data->definitions, bodyBounds,bodyPixels.get()));
             if (!added || !data->byKey[left].emplace(j.at("key").get<std::string>(), &entry->second).second)
                 throw std::runtime_error("duplicate authored clip");
         }
@@ -216,7 +237,7 @@ bool AuthoredWeaponLayer::load(SDL_Renderer *renderer, const std::filesystem::pa
         {
             auto &variant = data->unarmedStart[j.at("facing") == "left"].at(j.at("walkFrame").get<std::size_t>());
             if (!variant.empty()) throw std::runtime_error("duplicate walk-to-run entry");
-            variant = readClip(j, data->definitions, bodyBounds);
+            variant = readClip(j, data->definitions, bodyBounds,bodyPixels.get());
         }
         for (const auto &side : data->unarmedStart)
             for (const auto &entry : side)
@@ -247,6 +268,7 @@ AuthoredWeaponComposition AuthoredWeaponLayer::compose(const AuthoredWeaponPoseF
         clip = &data_->unarmedStart[left][entry];
     }
     const Frame &body = frameAt(*clip, pose.bodyIndex);
+    result.soles=body.soles;
     if (pose.gun == AuthoredGunKind::Unarmed)
     {
         result.draws[result.count++] = {Layer::Body, body.body};
@@ -379,6 +401,15 @@ std::optional<SDL_FPoint> AuthoredWeaponLayer::muzzlePoint(const SDL_FRect &boun
         return SDL_FPoint{bounds.x + gun.position.x * sx + turn.x, bounds.y + gun.position.y * sy + turn.y};
     }
     return std::nullopt;
+}
+
+std::optional<SDL_FPoint> AuthoredWeaponLayer::ejectionPoint(const SDL_FRect &bounds,
+    const AuthoredWeaponComposition &pose,const AuthoredGunSprite &art)
+{
+    if (!art.ejectionPort) return std::nullopt;
+    auto socket = art;
+    socket.muzzleExit = art.ejectionPort;
+    return muzzlePoint(bounds,pose,&socket);
 }
 
 void AuthoredWeaponLayer::draw(SDL_Renderer *renderer, const SDL_FRect &bounds,

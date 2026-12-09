@@ -43,6 +43,7 @@
 #include "explosion_smoke_c.h"
 #include "smoke_screen_vfx.h"
 #include "raid_blood_vfx.h"
+#include "field_pixel_effects.h"
 #include "authored_weapon_pose.h"
 #include "ui_text_renderer.h"
 #include "ui_field_canvas.h"
@@ -743,12 +744,15 @@ private:
     SmokeScreenVfx smokeScreenVfx_;
     std::string smokeScreenSpace_;
     RaidBloodVfx raidBloodVfx_;
+    FieldPixelEffects fieldPixelEffects_;
     std::optional<Vec2> currentMuzzle_;
     std::string muzzleSpace_;
     bool muzzleCross_{};
     std::size_t muzzleWeaponIndex_{};
     std::optional<AuthoredGunSprite> heldPlayerSprite();
     void samplePlayerMuzzle(float dt);
+    void sampleFieldFootfall(const GameplayInput &,float);
+    [[nodiscard]] FootfallSurface footfallSurface(Vec2) const;
     std::span<const BallisticBlocker> muzzleBlockers() const;
     const RaidSpaceBlockerIndex& playerSmokeGeometry() const;
     DecorativeSmokeSockets developerSmokeSockets() const;
@@ -1099,7 +1103,8 @@ private:
     void renderDeveloperWeaponPanel();
     void renderDeveloperPerformanceOverlay();
     void refreshDeveloperPerformanceOverlay();
-    void renderPlayerAvatar(Vec2 position, Vec2 bodySize, PlayerMotionFrame frame);
+    void renderPlayerAvatar(Vec2 position, Vec2 bodySize, PlayerMotionFrame frame, bool playerAir);
+    void renderFieldPlayerAir(Vec2 observer, bool foreground);
     void renderScavengerAvatar(
         Vec2 position,
         Vec2 bodySize,
@@ -1172,7 +1177,7 @@ private:
     void renderFieldClueCacheMap(SDL_FRect chart, Vec2 worldSize);
     void renderEnemyAttackTelegraphs();
     void renderEnemies();
-    void renderPlayer();
+    void renderPlayer(bool playerAir = true);
     void renderShotPresentations();
     void renderShotFeedbackPresentations();
     void renderMuzzleLighting(float ambient, std::span<const Rect> walls, const UiRaidVisibilityV6 *visibility);

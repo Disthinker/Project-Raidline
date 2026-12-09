@@ -1,4 +1,5 @@
 #include "hit_resolution.h"
+#include <array>
 
 #include <algorithm>
 #include <cmath>
@@ -217,7 +218,19 @@ HitResolutionResult resolveShotHits(
                 false,
                 HitRegion::Torso,
                 HitSemantic::Normal});
-            result.hits.back().environmentObjectId = environmentId;
+            auto &hit = result.hits.back();
+            hit.environmentObjectId = environmentId;
+            if (hitObstacle->material != SceneImpactMaterial::Default) {
+                const auto &box = hitObstacle->bounds;
+                const auto edge = Vec2{box.position.x+box.size.x,box.position.y+box.size.y};
+                const Vec2 contact{std::clamp(collisionCenter.x,box.position.x,edge.x),
+                                   std::clamp(collisionCenter.y,box.position.y,edge.y)};
+                const std::array distances{std::abs(collisionCenter.x-box.position.x),std::abs(collisionCenter.x-edge.x),
+                                           std::abs(collisionCenter.y-box.position.y),std::abs(collisionCenter.y-edge.y)};
+                constexpr std::array<Vec2,4> normals{{{-1,0},{1,0},{0,-1},{0,1}}};
+                const auto face=std::min_element(distances.begin(),distances.end())-distances.begin();
+                hit.sceneMaterialImpact=SceneMaterialImpact{hitObstacle->material,contact,sweepDelta,normals[face]};
+            }
             continue;
         }
 
@@ -278,6 +291,8 @@ HitResolutionResult resolveShotHits(
         const bool exposedHead = damage.region == HitRegion::Head && aimMatchesPhysicalRegion;
         const bool exposedBody = damage.region != HitRegion::Head && damage.semantic == HitSemantic::Normal &&
             (!enemy.torsoArmor() || enemy.torsoArmor()->durability == 0);
+        const bool unarmoredHead = exposedHead && !enemy.isArmedScavenger() &&
+            (!enemy.torsoArmor() || enemy.torsoArmor()->durability == 0);
         const bool exposedBasicInfected = damage.damageApplied > 0 && !enemy.isArmedScavenger() &&
             (!enemy.variant() || enemy.variant()->kind == EnemyVariantKind::Basic) &&
             (exposedHead || exposedBody);
@@ -297,9 +312,11 @@ HitResolutionResult resolveShotHits(
                 damage.armorReducedDamage,
                 damage.armorDurabilityLoss > 0 && enemy.torsoArmor()->durability == 0,
                 0,
-                exposedBasicInfected
+                exposedBasicInfected || (killed && unarmoredHead)
                     ? std::optional{ExposedInfectedImpact{{shot.end.x - shot.start.x, shot.end.y - shot.start.y},enemyBounds}}
-                    : std::nullopt});
+                    : std::nullopt,
+                std::nullopt,
+                killed && unarmoredHead});
 
         if (killed)
         {

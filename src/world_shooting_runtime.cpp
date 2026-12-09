@@ -692,7 +692,7 @@ WorldShootingAdvance WorldShootingRuntime::advanceShots(
         });
     for (const HitResult &hit : resolved.hits)
     {
-        if (!replaceExposedInfectedParticles || !hit.exposedInfectedImpact)
+        if (!hit.sceneMaterialImpact && (!replaceExposedInfectedParticles || !hit.exposedInfectedImpact))
             particleSystem_.emitImpact(hit.position);
     }
     hitFeedbackPresentation_.consume(resolved.hits);

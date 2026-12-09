@@ -205,6 +205,7 @@ const UiGunsmithArt::Sprite* UiGunsmithArt::sprite(SDL_Renderer* renderer, const
 
     SDL_FRect canvas{0,0,view.size.x,view.size.y};
     Assembly assembly;
+    float casingLength=0.F;
     if (native) {
         const auto& preview = pilot->second[left];
         const auto artwork = preview.contentBounds();
@@ -223,6 +224,18 @@ const UiGunsmithArt::Sprite* UiGunsmithArt::sprite(SDL_Renderer* renderer, const
         if (support && assembly.anchors.contains("grip_far")) {
             const auto x = reflect ? view.size.x - support->x : support->x;
             assembly.anchors.at("grip_far") = {bodyBox.x + x*sx, bodyBox.y + support->y*sy};
+        }
+        struct Port { std::string_view id; SDL_FPoint right, left; float length; };
+        constexpr std::array ports{
+            Port{"item.weapon.g17",{19.5F,4.5F},{17.5F,4.5F},5.F},
+            Port{"item.weapon.mp5",{44.5F,7.5F},{39.5F,7.5F},5.4F},
+            Port{"item.weapon.akm",{45.5F,6.5F},{54.5F,6.5F},6.F},
+            Port{"item.weapon.awm",{53.5F,3.5F},{77.5F,3.5F},6.4F},
+            Port{"item.weapon.pkm",{54.5F,7.5F},{76.5F,7.5F},6.1F}
+        };
+        if (const auto port = std::ranges::find(ports, gun->first, &Port::id); port != ports.end()) {
+            assembly.anchors["ejection_port"] = left ? port->left : port->right;
+            casingLength=port->length;
         }
         if (parts.empty()) {
             assembly.muzzleExit = pilotMuzzles_.at(gun->first)[left];
@@ -282,7 +295,7 @@ const UiGunsmithArt::Sprite* UiGunsmithArt::sprite(SDL_Renderer* renderer, const
     }
     // Keep native texels at an integer sampling boundary after rotation.
     const auto region = native || visible.w <= 0 || visible.h <= 0 ? canvas : visible;
-    entry.emplace(Sprite{std::move(target), region, std::move(assembly.anchors), premultiplied, native, assembly.muzzleExit});
+    entry.emplace(Sprite{std::move(target), region, std::move(assembly.anchors), premultiplied, native, assembly.muzzleExit, casingLength});
     return &*entry;
 }
 

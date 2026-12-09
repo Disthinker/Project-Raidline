@@ -362,13 +362,23 @@ std::shared_ptr<PreparedPlayerTransition> GameSession::prepareAlphaDeployment(
             runtime.interiorExit = interior.interiorExit;
             runtime.ballisticBlockers.reserve(
                 interior.ballisticBlockers.size());
-            for (std::size_t index{};
-                 index < interior.ballisticBlockers.size(); ++index)
+            const auto authoredRoom = std::ranges::find(map.interiors, interior.id, &RaidInteriorDefinition::id);
+            for (std::size_t index{}; index < interior.ballisticBlockers.size(); ++index)
             {
-                runtime.ballisticBlockers.push_back(BallisticBlocker{
-                    static_cast<BallisticBlockerId>(index + 1U),
-                    Rect{interior.ballisticBlockers[index].position,
-                         interior.ballisticBlockers[index].size}});
+                const auto &bounds = interior.ballisticBlockers[index];
+                auto material = SceneImpactMaterial::Default;
+                if (authoredRoom != map.interiors.end()) {
+                    const auto authored = std::ranges::find(authoredRoom->ballisticBlockers,
+                        bounds, &BallisticBlockerDefinition::bounds);
+                    if (authored != authoredRoom->ballisticBlockers.end()) {
+                        if (authored->id == "freight_upper_rack" || authored->id == "freight_lower_rack")
+                            material = SceneImpactMaterial::MetalRack;
+                        else if (authored->id == "freight_east_pallets")
+                            material = SceneImpactMaterial::WoodPallet;
+                    }
+                }
+                runtime.ballisticBlockers.push_back({static_cast<BallisticBlockerId>(index + 1U),
+                    {bounds.position,bounds.size},material});
             }
             for (const RaidEnemySnapshot &enemy : snapshot.enemies)
             {

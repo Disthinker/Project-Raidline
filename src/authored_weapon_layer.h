@@ -32,12 +32,15 @@ struct AuthoredGunSprite {
     std::optional<SDL_FPoint> nearGrip, farGrip;
     bool nativeWorldPixels{};
     std::optional<SDL_FPoint> muzzleExit;
+    std::optional<SDL_FPoint> ejectionPort;
+    float casingLength{};
 };
 
 struct AuthoredWeaponComposition
 {
     std::array<AuthoredSpriteDraw, 6> draws{};
     std::size_t count{};
+    std::array<SDL_FPoint,2> soles{{{32,60},{32,59}}};
 };
 
 class AuthoredWeaponLayer
@@ -54,6 +57,8 @@ public:
                             SDL_FPoint direction, float backPixels, float liftDegrees);
     [[nodiscard]] static std::optional<SDL_FPoint> muzzlePoint(const SDL_FRect &, const AuthoredWeaponComposition &,
                                                               const AuthoredGunSprite *replacement);
+    [[nodiscard]] static std::optional<SDL_FPoint> ejectionPoint(const SDL_FRect &,
+        const AuthoredWeaponComposition &, const AuthoredGunSprite &);
     void draw(SDL_Renderer *, const SDL_FRect &bodyBounds, const AuthoredWeaponComposition &,
               const AuthoredGunSprite *replacement = nullptr) const;
 private:

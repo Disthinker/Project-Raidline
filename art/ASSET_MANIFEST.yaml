@@ -490,6 +490,16 @@ assets:
       inventory_texture: assets/items/inventory/item_ammo_9mm_basic_v1_64x64.png
       world_texture: assets/items/world/item_ammo_9mm_basic_v1_32x32.png
 
+  - id: field_pixel_effects_v1
+    family: vfx
+    type: runtime_reference_art
+    status: approved_offline
+    approved_in_batch: RL-VFX-FOUR-EFFECTS-INTEGRATION-v1
+    final:
+      casings: assets/vfx/four_effects_v1/casings.png
+      head_pools: assets/vfx/four_effects_v1/head-pools.bin
+      settled_infected: assets/vfx/four_effects_v1/settled-infected.png
+
 deferred_families:
   - character_layers
   - weapon_attachments

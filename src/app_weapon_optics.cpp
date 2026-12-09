@@ -97,7 +97,7 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
         if (!selectScene())
             return false;
         if (inBase)
-            renderPlayerAvatar(base.playerPosition(), base.playerSize(), base.playerMotionFrame());
+            renderPlayerAvatar(base.playerPosition(), base.playerSize(), base.playerMotionFrame(),true);
         else
             renderPlayer();
         return true;
