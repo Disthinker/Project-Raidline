@@ -3,7 +3,7 @@
 #include "rect.h"
 #include <array>
 
-enum class DeveloperLightingPreset { Day, Night, DarkRoom, Impact, ImpactLarge, SmokeRoom, FourEffects };
+enum class DeveloperLightingPreset { Day, Night, DarkRoom, Impact, ImpactLarge, SmokeRoom, FourEffects, HybridFireMelee };
 [[nodiscard]] constexpr bool isDeveloperImpactPreset(std::optional<DeveloperLightingPreset> preset)
 {
     return preset == DeveloperLightingPreset::Impact || preset == DeveloperLightingPreset::ImpactLarge;
@@ -23,6 +23,11 @@ inline constexpr Vec2 kDeveloperSmokeSpawn{721, 624};
 inline constexpr std::array<Vec2, 3> kDeveloperSmokeSources{{{776, 613}, {784, 669}, {833, 640}}};
 inline constexpr std::array<double, 3> kDeveloperSmokeStartSeconds{.45, .82, 1.15};
 inline constexpr double kDeveloperSmokeStopSeconds = 11.;
+
+inline constexpr std::array<Vec2,8> kDeveloperFireCenters{{
+    {850,455},{990,455},{1130,455},{1270,455},
+    {850,735},{990,735},{1130,735},{1270,735}
+}};
 
 inline constexpr Vec2 kDeveloperRangeSize{2048, 1280};
 inline constexpr Vec2 kDeveloperRangeConsole{220, 980};

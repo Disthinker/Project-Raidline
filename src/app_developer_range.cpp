@@ -166,7 +166,7 @@ void App::handleLightingConsoleClick(MousePosition position)
     auto preset = gameSession_.developerLightingPreset();
     if (!preset && *action != A::Day && *action != A::Night &&
         *action != A::DarkRoom && *action != A::Impact && *action != A::ImpactLarge &&
-        *action != A::SmokeScreen && *action != A::FourEffects && *action != A::MuzzleCross && *action != A::Close) return;
+        *action != A::SmokeScreen && *action != A::FourEffects && *action != A::HybridFireMelee && *action != A::MuzzleCross && *action != A::Close) return;
     switch (*action) {
     case A::Close:
         developerRangePanelOpen_ = false;
@@ -242,6 +242,8 @@ void App::handleLightingConsoleClick(MousePosition position)
         if (gameFlow_.leaveDeveloperRange()) {
             decorativeSmoke_.clear();
             explosionSmoke_.clear();
+            hybridGroundFire_.clear();
+            developerFireCount_=0;
             fieldPixelEffects_.clear();
             clearRaidSmokePresentation();
             raidBloodVfx_.clear();
@@ -250,6 +252,18 @@ void App::handleLightingConsoleClick(MousePosition position)
             uiMessage_.clear();
         }
         return;
+    case A::FireLoad:
+        if (preset != DeveloperLightingPreset::HybridFireMelee) return;
+        developerFireCount_ = developerFireCount_ == 0 ? 1 :
+            developerFireCount_ == 1 ? 4 : developerFireCount_ == 4 ? 8 : 0;
+        hybridGroundFire_.clear();
+        for (unsigned i=0; i<developerFireCount_; ++i) {
+            // Separate visual-only IDs so bench sources never collide with gameplay events.
+            hybridGroundFire_.accept((1ULL<<62)+i+1,kDeveloperFireCenters[i]);
+        }
+        developerRangePanelOpen_=false;
+        return;
+    case A::HybridFireMelee: preset = DeveloperLightingPreset::HybridFireMelee; break;
     case A::FourEffects: preset = DeveloperLightingPreset::FourEffects; break;
     case A::Day: preset = DeveloperLightingPreset::Day; break;
     case A::Night: preset = DeveloperLightingPreset::Night; break;
@@ -262,12 +276,14 @@ void App::handleLightingConsoleClick(MousePosition position)
         uiMessage_ = "场景未能载入，请检查是否使用独立光照试玩档";
         return;
     }
-    lightingConsoleAmbient_ = (*preset == DeveloperLightingPreset::Day || *preset == DeveloperLightingPreset::FourEffects || isDeveloperImpactPreset(preset)) ? 0.94F :
+    lightingConsoleAmbient_ = (*preset == DeveloperLightingPreset::Day || *preset == DeveloperLightingPreset::FourEffects || *preset == DeveloperLightingPreset::HybridFireMelee || isDeveloperImpactPreset(preset)) ? 0.94F :
         *preset == DeveloperLightingPreset::Night ? 0.25F :
         *preset == DeveloperLightingPreset::SmokeRoom ? 0.55F : 0.07F;
     muzzleVfx_.clear();
     decorativeSmoke_.clear();
     explosionSmoke_.clear();
+    hybridGroundFire_.clear();
+    developerFireCount_=0;
     fieldPixelEffects_.clear();
     clearRaidSmokePresentation();
     raidBloodVfx_.clear();
@@ -343,7 +359,12 @@ void App::renderLightingConsole()
         smokeRoom ? "门扇可随时开关   ·   右键瞄准   ·   F8 返回调试台" :
         active ? "U 开关手电   ·   右键瞄准   ·   F8 返回调试台" :
                  "选择场景即可携带手电、低倍镜和照明弹进入。";
-    uiFinalText(renderer_, uiTextRenderer_, {376,516,528,30}, hint, 15, 2, muted);
+    const bool fireMelee = preset == DeveloperLightingPreset::HybridFireMelee;
+    button(A::HybridFireMelee,"油桶地火与近战",true,fireMelee);
+    if (fireMelee)
+        button(A::FireLoad,fmt::format("火面计时 · {} 处",developerFireCount_),true);
+    else
+        uiFinalText(renderer_,uiTextRenderer_,{556,516,348,32},hint,14,2,muted);
     if (active) {
         const auto exposure = raidVisibilityV6_.exposure(kDeveloperVisibilityProbe);
         const auto numbers = fmt::format("补给箱清晰 {}%  ·  显露 {}%  ·  半径 {:.0f} / {:.0f}",
@@ -356,7 +377,8 @@ void App::renderLightingConsole()
             missingMuzzleArt=std::any_of(parts.begin(),parts.end(),[](const auto &p){return p.slot=="muzzle";});
         }
         uiFinalText(renderer_, uiTextRenderer_, {376,600,528,24},
-            missingMuzzleArt ? "消音器缺少侧视图，十字点标记当前可见枪口" : numbers, 15, 1, muted);
+            fireMelee ? "射击油桶 · V 轻击 · Alt+V 重击 · F9 整帧计时" :
+                missingMuzzleArt ? "消音器缺少侧视图，十字点标记当前可见枪口" : numbers, 15, 1, muted);
     }
     button(A::Exit, "返回主菜单", active);
     button(A::Reset, "重置当前场景", active);

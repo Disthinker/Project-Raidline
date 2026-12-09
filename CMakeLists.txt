@@ -534,6 +534,7 @@ add_library(raidline_sdl_client STATIC
     src/player_muzzle_vfx.cpp
     src/player_decorative_smoke.cpp
     src/explosion_smoke_c.cpp
+    src/hybrid_ground_fire.cpp
     src/smoke_screen_vfx.cpp
     src/field_pixel_effects.cpp
     src/app_throwable.cpp

@@ -4925,6 +4925,7 @@ bool GameplayWorld::tryTransitionRaidSpace(
 void GameplayWorld::clearSpatialTransientPresentation() noexcept
 {
     melee_.cancelHeavyCharge();
+    melee_.clearSwingPresentation();
     shooting_.clearSpatialTransientPresentation();
     shooting_.cancelWeaponOptic();
     clearScavengerAim();

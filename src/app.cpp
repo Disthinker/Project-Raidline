@@ -1703,6 +1703,8 @@ bool App::loadTextures()
     if (!muzzleVfx_.load(renderer_, std::filesystem::u8path(assetRoot) / "vfx/player_muzzle_v43")) return false;
     if (!explosionSmoke_.load(std::filesystem::u8path(assetRoot) / "vfx/explosion_smoke_c_v1"))
         SDL_Log("Explosion smoke C artwork unavailable");
+    if (!hybridGroundFire_.load(renderer_,std::filesystem::u8path(assetRoot)/"vfx/hybrid_fire_v1"))
+        return false;
     const auto fieldArt=std::filesystem::u8path(assetRoot)/"vfx/four_effects_v1";
     if (!fieldPixelEffects_.load(fieldArt/"casings.png",renderer_) ||
         !raidBloodVfx_.loadHeadPools(fieldArt/"head-pools.bin") ||
@@ -6110,6 +6112,7 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         muzzleVfx_.clear();
         decorativeSmoke_.clear();
         explosionSmoke_.clear();
+        hybridGroundFire_.clear();
         fieldPixelEffects_.clear();
         clearRaidSmokePresentation();
         currentMuzzle_.reset();
@@ -9230,6 +9233,7 @@ void App::samplePlayerMuzzle(float dt)
         muzzleVfx_.clear();
         decorativeSmoke_.clear();
         explosionSmoke_.clear();
+        hybridGroundFire_.clear();
         fieldPixelEffects_.clear();
         muzzleSpace_=space;
     }
@@ -9241,6 +9245,7 @@ void App::samplePlayerMuzzle(float dt)
     fieldPixelEffects_.advance(dt,smokeGeometry);
     muzzleVfx_.advance(dt,smokeWind,&smokeGeometry);
     explosionSmoke_.advance(dt,smokeGeometry);
+    if (!base) hybridGroundFire_.advance(dt,world.raidObservation().observer);
     if (dt>0.F) {
         if (base) {
             const auto& event=home.lastGrenadeExplosion();
@@ -9248,8 +9253,10 @@ void App::samplePlayerMuzzle(float dt)
                 explosionSmoke_.accept(event->id,event->landing.point,smokeWind,smokeGeometry);
         } else {
             for (const auto& event : world.explosionsLastUpdate())
-                if (event.space==world.activeRaidSpaceId())
+                if (event.space==world.activeRaidSpaceId()) {
                     explosionSmoke_.accept(event.id,event.point,smokeWind,smokeGeometry);
+                    if (event.volatileBarrel) hybridGroundFire_.accept(event.id,event.point);
+                }
         }
     }
     decorativeSmoke_.advance(dt,smokeWind,
@@ -13936,7 +13943,8 @@ void App::renderAlphaRaidLoot(bool visibilityPass)
         if (useRaidVisibilityV6()) return;
     }
     renderEmptyPlayerCorpses(visibilityPass);
-    if (visibilityPass || profile.pendingRaid) renderRaidVolatileBarrels(visibilityPass);
+    if (visibilityPass || profile.pendingRaid || gameSession_.developerLightingPreset() == DeveloperLightingPreset::HybridFireMelee)
+        renderRaidVolatileBarrels(visibilityPass);
 
     const auto draw = [&](Rect bounds, const UiRaidVisibilityV6::ItemPainter &paint) {
         if (visibilityPass) return raidVisibilityV6_.drawItem(renderer_,bounds,paint);
@@ -15418,6 +15426,11 @@ void App::renderRaidTerrainLighting(Rect visible, bool fieldPrepared)
         return v6 ? raidVisibilityV6_.visiblePoint(p) : world.raidBoundsObservable({p,{1,1}});
     },world.raidPresentationBlockers());
     if (v6) raidBloodVfx_.drawSettledInfected(renderer_,raidVisibilityV6_);
+    hybridGroundFire_.drawGround(renderer_,world.raidPresentationBlockers(),[&](Vec2 point) {
+        if (point.x<visible.position.x-64.F || point.x>visible.position.x+visible.size.x+64.F ||
+            point.y<visible.position.y-64.F || point.y>visible.position.y+visible.size.y+64.F) return false;
+        return v6 ? raidVisibilityV6_.visiblePoint(point) : world.raidBoundsObservable({point,{1,1}});
+    });
     drawUiTerrainAmbient(renderer_, visible, raidTerrainBrightness());
     if (world.weaponLightReach() > 0 && world.isAlphaRaidWorld())
     {
@@ -15891,6 +15904,7 @@ void App::releaseRenderResources()
     muzzleVfx_ = {};
     decorativeSmoke_.clear();
     explosionSmoke_ = {};
+    hybridGroundFire_ = {};
     fieldPixelEffects_ = {};
     clearRaidSmokePresentation();
     catalogWeaponIcons_.clear();

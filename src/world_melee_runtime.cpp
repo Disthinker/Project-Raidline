@@ -106,7 +106,13 @@ void WorldMeleeRuntime::prepare(bool requested,bool suppressed,Vec2 origin,Vec2 
     result_.broken=!usable_;result_.equipmentAssetId=assetId_;
     if (!usable_) cancelPrepared();
     swingHeavy_ = heavyStrike;
-    recovery_=strike.recoverySeconds;swingSeconds_=0.15F;swingOrigin_=origin;swingDirection_=result_.direction;
+    recovery_=strike.recoverySeconds;
+    swingSeconds_=usable_ ? kSwingSeconds : 0.F;
+    swingOrigin_=origin;
+    swingDirection_=result_.direction;
+    swingRange_=strike.range;
+    swingAngleDegrees_=strike.angleDegrees;
+    swingAssetId_=assetId_;
 }
 bool WorldMeleeRuntime::commitPrepared(EnemyLifecycle &actors)
 {
