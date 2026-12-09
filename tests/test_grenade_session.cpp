@@ -603,9 +603,16 @@ TEST(VolatileBarrelSessionTest, ARealRifleShotSpendsOneRoundAndAppliesTheBlastTo
     EXPECT_EQ(magazineRoundCount(session.profile(), mag) + 1, roundsBefore);
     ASSERT_TRUE(session.world().volatileBarrels().front().spent);
     EXPECT_FALSE(session.world().volatileBarrels().back().spent);
+    ASSERT_EQ(session.world().explosionsLastUpdate().size(),1U);
+    const auto& receipt=session.world().explosionsLastUpdate().front();
+    EXPECT_EQ(receipt.id,(std::uint64_t{1}<<63)|target.id);
+    EXPECT_EQ(receipt.point.x,target.center.x);
+    EXPECT_EQ(receipt.point.y,target.center.y);
+    EXPECT_EQ(receipt.space,session.world().activeRaidSpaceId());
     EXPECT_LT(session.profile().currentHealth, before);
     const auto after = session.profile().currentHealth;
     session.update({}, 0.016F);
+    EXPECT_TRUE(session.world().explosionsLastUpdate().empty());
     EXPECT_EQ(session.profile().currentHealth, after);
 
     ASSERT_TRUE(player.setPosition(session.world().extractionPoint().bounds().position));

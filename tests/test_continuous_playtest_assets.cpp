@@ -1,5 +1,6 @@
 #include "content_registry.h"
 #include "frontier_road_art.h"
+#include "explosion_smoke_c.h"
 #include "frontier_surface_art.h"
 #include "raid_urban_wildlife_art.h"
 #include "ui_gunsmith_art.h"
@@ -37,10 +38,12 @@ TEST(ContinuousPlaytestAssets, PackagedContentAndAllGraphicsLoadTogether)
     FrontierRoadArt roads;
     FrontierSurfaceArt surfaces;
     RaidUrbanWildlifeArt birds;
+    ExplosionSmokeC explosions;
     UiGunsmithArt gunsmith;
     ASSERT_TRUE(roads.load(renderer.get(), assetDirectory));
     ASSERT_TRUE(surfaces.load(renderer.get(), assetDirectory));
     ASSERT_TRUE(birds.load(renderer.get(), root));
+    ASSERT_TRUE(explosions.load(root/"vfx/explosion_smoke_c_v1"));
     ASSERT_TRUE(gunsmith.load(renderer.get(), root / "gunsmith/v1"));
     ASSERT_TRUE(gunsmith.loadHeldScalePilot(renderer.get(), root / "gunsmith/held_scale_pilot_v1"));
 

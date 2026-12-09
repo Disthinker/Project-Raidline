@@ -20,6 +20,12 @@ struct GrenadeLanding
 struct GrenadeFlight { GrenadeLanding landing; double elapsed{}; };
 struct GrenadeFuse { GrenadeLanding landing; double elapsed{}; };
 struct GrenadeExplosion { std::uint64_t id{}; GrenadeLanding landing; };
+// Transient presentation facts are drained by the client after simulation.
+struct ExplosionPresentation {
+    std::uint64_t id{};
+    Vec2 point{};
+    RaidSpaceDefinitionId space;
+};
 struct GrenadeRuntimeCheckpoint
 {
     std::optional<GrenadeFlight> flight;

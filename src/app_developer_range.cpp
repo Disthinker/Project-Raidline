@@ -187,6 +187,13 @@ void App::handleLightingConsoleClick(MousePosition position)
         decorativeSmoke_.blowRing(developerSmokeSockets().mouth);
         developerRangePanelOpen_=false;
         return;
+    case A::ExplosionSmoke:
+        if (explosionSmoke_.ready() && gameSession_.triggerDeveloperExplosionSmoke()) {
+            developerRangePanelOpen_=false;
+            input_.suppressPrimaryPointerUntilRelease();
+            uiMessage_.clear();
+        } else uiMessage_="请重置场景，或等待上一次爆炸结束";
+        return;
     case A::Dim:
         lightingConsoleAmbient_ = std::max(0.02F, lightingConsoleAmbient_ - 0.1F);
         return;
@@ -220,6 +227,7 @@ void App::handleLightingConsoleClick(MousePosition position)
     case A::Exit:
         if (gameFlow_.leaveDeveloperRange()) {
             decorativeSmoke_.clear();
+            explosionSmoke_.clear();
             raidBloodVfx_.clear();
             lightingConsoleSmokeWind_.reset();
             developerRangePanelOpen_ = false;
@@ -241,6 +249,7 @@ void App::handleLightingConsoleClick(MousePosition position)
         *preset == DeveloperLightingPreset::Night ? 0.25F : 0.07F;
     muzzleVfx_.clear();
     decorativeSmoke_.clear();
+    explosionSmoke_.clear();
     raidBloodVfx_.clear();
     gunsmithArt_.invalidateProfileCache();
     currentMuzzle_.reset();
@@ -281,15 +290,16 @@ void App::renderLightingConsole()
     button(A::ImpactLarge, "命中与血迹 · 大型", true, preset == DeveloperLightingPreset::ImpactLarge);
 
     const bool active = preset.has_value();
-    const std::string_view windLabel = !lightingConsoleSmokeWind_ ? "枪烟：场景风" :
-        *lightingConsoleSmokeWind_ == 0.F ? "枪烟：静风" : "枪烟：横风 48";
+    const std::string_view windLabel = !lightingConsoleSmokeWind_ ? "烟效：场景风" :
+        *lightingConsoleSmokeWind_ == 0.F ? "烟效：静风" : "烟效：横风 48";
     button(A::SmokeWind, windLabel, active, lightingConsoleSmokeWind_.has_value());
     const std::string brightness = active ? fmt::format("环境亮度   {}%", std::lround(lightingConsoleAmbient_*100)) : "环境亮度";
     uiFinalText(renderer_, uiTextRenderer_, {376,300,272,30}, brightness, 17);
     button(A::Dim, "调暗", active && lightingConsoleAmbient_ > 0.02F);
     button(A::Brighten, "调亮", active && lightingConsoleAmbient_ < 1.0F);
 
-    uiFinalText(renderer_, uiTextRenderer_, {376,348,528,26}, "诊断与遮挡", 14, 1, muted);
+    uiFinalText(renderer_, uiTextRenderer_, {376,348,348,26}, "诊断与遮挡", 14, 1, muted);
+    button(A::ExplosionSmoke, "爆炸烟尘", active && !isDeveloperImpactPreset(preset) && explosionSmoke_.ready());
     button(A::Observation, lightingConsoleObservation_ && active ? "观察线：开" : "观察线：关", active, active && lightingConsoleObservation_);
     button(A::Blockers, lightingConsoleBlockers_ && active ? "遮挡框：开" : "遮挡框：关", active, active && lightingConsoleBlockers_);
     button(A::Door, active && !gameSession_.developerLightingDoorOpen() ? "打开门扇" : "关闭门扇", active);

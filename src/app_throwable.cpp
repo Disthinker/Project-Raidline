@@ -146,7 +146,7 @@ void App::renderEmptyPlayerCorpses(bool useVisibilityField)
 void App::renderNoiseDecoyWorld()
 {
     if(gameFlow_.state()!=GameFlowState::Base && !gameSession_.world().noiseDecoyEnabled() &&
-       !gameSession_.world().grenadeEnabled())return;
+       !gameSession_.world().grenadeEnabled() && explosionSmoke_.activeCount()==0)return;
     const auto draw=[&](const auto &world,const auto &space,const auto &observable) {
     SDL_BlendMode blend;SDL_GetRenderDrawBlendMode(renderer_,&blend);SDL_SetRenderDrawBlendMode(renderer_,SDL_BLENDMODE_BLEND);
     auto marker=[&](Vec2 p,float radius){
@@ -162,6 +162,7 @@ void App::renderNoiseDecoyWorld()
     }
     if(const auto &s=runtime.source();s && s->landing.space==space)marker(s->landing.point,8+static_cast<float>(std::fmod(s->elapsed,1.0))*24);
     const auto grenadeVisible=[&](Vec2 p){return observable({{p.x-6,p.y-6},{12,12}});};
+    explosionSmoke_.draw(renderer_,grenadeVisible);
     const auto grenadeMarker=[&](Vec2 p,float radius,Uint8 alpha){
         if(!grenadeVisible(p))return;
         SDL_SetRenderDrawColor(renderer_,220,166,103,alpha);
@@ -180,7 +181,7 @@ void App::renderNoiseDecoyWorld()
     }
     if(const auto &f=grenade.fuse();f && f->landing.space==space)
         grenadeMarker(f->landing.point,7+static_cast<float>(std::fmod(f->elapsed,0.3))*15,210);
-    if(const auto &e=world.lastGrenadeExplosion();e && e->landing.space==space)
+    if(const auto &e=world.lastGrenadeExplosion();!explosionSmoke_.ready() && e && e->landing.space==space)
         grenadeMarker(e->landing.point,e->landing.use.radius,world.grenadeExplodedLastUpdate()?95:55);
     const auto &illumination = world.thrownIllumination();
     if (const auto &flight = illumination.flight(); flight && flight->landing.space == space) {

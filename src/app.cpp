@@ -1701,6 +1701,8 @@ bool App::loadTextures()
         return false;
     gunsmithArt_.loadHeldScalePilot(renderer_, std::filesystem::u8path(assetRoot) / "gunsmith/held_scale_pilot_v1");
     if (!muzzleVfx_.load(renderer_, std::filesystem::u8path(assetRoot) / "vfx/player_muzzle_v43")) return false;
+    if (!explosionSmoke_.load(std::filesystem::u8path(assetRoot) / "vfx/explosion_smoke_c_v1"))
+        SDL_Log("Explosion smoke C artwork unavailable");
     AuthoredWeaponLayer playerWeaponLayer;
     if (!playerWeaponLayer.load(renderer_, std::filesystem::u8path(assetRoot)))
     {
@@ -6103,6 +6105,7 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         poseScene_ = scene;
         muzzleVfx_.clear();
         decorativeSmoke_.clear();
+        explosionSmoke_.clear();
         currentMuzzle_.reset();
         muzzleSpace_.clear();
         raidBloodVfx_.clear();
@@ -9202,6 +9205,7 @@ void App::samplePlayerMuzzle(float dt)
     if (space!=muzzleSpace_) {
         muzzleVfx_.clear();
         decorativeSmoke_.clear();
+        explosionSmoke_.clear();
         muzzleSpace_=space;
     }
     // Base scenes render their outside yard. Raid interiors use still air.
@@ -9210,6 +9214,18 @@ void App::samplePlayerMuzzle(float dt)
         ? lightingConsoleSmokeWind_.value_or(sceneWind) : sceneWind;
     const auto& smokeGeometry=playerSmokeGeometry();
     muzzleVfx_.advance(dt,smokeWind,&smokeGeometry);
+    explosionSmoke_.advance(dt,smokeGeometry);
+    if (dt>0.F) {
+        if (base) {
+            const auto& event=home.lastGrenadeExplosion();
+            if (home.grenadeExplodedLastUpdate() && event && event->landing.space==home.activeSpaceId())
+                explosionSmoke_.accept(event->id,event->landing.point,smokeWind,smokeGeometry);
+        } else {
+            for (const auto& event : world.explosionsLastUpdate())
+                if (event.space==world.activeRaidSpaceId())
+                    explosionSmoke_.accept(event.id,event.point,smokeWind,smokeGeometry);
+        }
+    }
     decorativeSmoke_.advance(dt,smokeWind,
         !base && lightingConsoleEnabled_ && gameSession_.developerLightingPreset()
             ? developerSmokeSockets() : DecorativeSmokeSockets{}, &smokeGeometry);
@@ -15738,6 +15754,7 @@ void App::releaseRenderResources()
     playerWeaponLayer_ = {};
     muzzleVfx_ = {};
     decorativeSmoke_.clear();
+    explosionSmoke_ = {};
     catalogWeaponIcons_.clear();
     catalogWorldIcons_.clear();
     playerAtlas_.reset();
