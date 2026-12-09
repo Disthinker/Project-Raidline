@@ -120,7 +120,8 @@ void App::renderEmptyPlayerCorpses(bool useVisibilityField)
     const bool base = gameFlow_.state() == GameFlowState::Base;
     for (const BaseCorpseRecord &corpse : gameSession_.profile().baseCorpses)
     {
-        if (corpse.activity != context.activity)
+        if (corpse.activity != context.activity ||
+            (useVisibilityField && !base && raidBloodVfx_.hasHeadDeath(corpse.sourceEnemyId)))
             continue;
         const Rect bounds{
             {corpse.position.x - corpse.size.x * 0.5F,

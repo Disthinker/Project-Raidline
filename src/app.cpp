@@ -1703,6 +1703,10 @@ bool App::loadTextures()
     if (!muzzleVfx_.load(renderer_, std::filesystem::u8path(assetRoot) / "vfx/player_muzzle_v43")) return false;
     if (!explosionSmoke_.load(std::filesystem::u8path(assetRoot) / "vfx/explosion_smoke_c_v1"))
         SDL_Log("Explosion smoke C artwork unavailable");
+    const auto fieldArt=std::filesystem::u8path(assetRoot)/"vfx/four_effects_v1";
+    if (!fieldPixelEffects_.load(fieldArt/"casings.png",renderer_) ||
+        !raidBloodVfx_.loadHeadPools(fieldArt/"head-pools.bin") ||
+        !raidBloodVfx_.loadSettledInfected(renderer_,fieldArt/"settled-infected.png")) return false;
     AuthoredWeaponLayer playerWeaponLayer;
     if (!playerWeaponLayer.load(renderer_, std::filesystem::u8path(assetRoot)))
     {
@@ -6106,6 +6110,7 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         muzzleVfx_.clear();
         decorativeSmoke_.clear();
         explosionSmoke_.clear();
+        fieldPixelEffects_.clear();
         clearRaidSmokePresentation();
         currentMuzzle_.reset();
         muzzleSpace_.clear();
@@ -6114,10 +6119,13 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
     if (scene == GameFlowState::Raid && deltaTime > 0.F) {
         const auto &world = gameSession_.world();
         if (world.isAlphaRaidWorld() && world.raidSession().isActive()) {
-            raidBloodVfx_.advance(deltaTime);
             raidBloodVfx_.enterSpace(world.activeRaidSpaceId().value());
+            raidBloodVfx_.advance(deltaTime);
+            const auto &pending=gameSession_.profile().pendingRaid;
+            const auto seed=pending ? pending->seed :
+                (gameSession_.developerLightingPreset()==DeveloperLightingPreset::FourEffects ? 11U : 0U);
             for (const auto &hit : world.hitResultsLastUpdate())
-                raidBloodVfx_.accept(hit,world.raidSpaceWorldSize(),world.weaponLightWalls());
+                raidBloodVfx_.accept(hit,world.raidSpaceWorldSize(),world.weaponLightWalls(),seed);
         }
     }
     if (scene == GameFlowState::Raid) advanceRaidSmokePresentation(deltaTime);
@@ -6126,6 +6134,7 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         playerWeaponPose_.update(gameSession_.authoredWeaponPoseInput(input), deltaTime);
         playerWeaponDraw_ = playerWeaponLayer_.compose(playerWeaponPose_.frame());
         samplePlayerMuzzle(deltaTime);
+        if (scene==GameFlowState::Raid) sampleFieldFootfall(input,deltaTime);
     }
 }
 
@@ -8281,6 +8290,19 @@ void App::renderBackground(bool drawOutdoorDetails, bool terrainOnly,
                 frontierSurfaceArt_.drawMaterialSample(renderer_, Material::Grass, verge);
             }
         }
+        if (*preset==DeveloperLightingPreset::FourEffects) {
+            for (const auto &lane:{kDeveloperWaterLane,kDeveloperMudLane}) {
+                const bool water=lane.position.y==kDeveloperWaterLane.position.y;
+                const SDL_FRect patch{lane.position.x,lane.position.y,lane.size.x,lane.size.y};
+                SDL_SetRenderDrawColor(renderer_,water?61:106,water?89:86,water?94:61,255);
+                SDL_RenderFillRect(renderer_,&patch);
+                if (!terrainOnly) uiFinalWorldLabel(renderer_,uiTextRenderer_,patch.x+5,patch.y+5,water?"积水":"湿泥");
+            }
+            if (!terrainOnly) {
+                uiFinalWorldLabel(renderer_,uiTextRenderer_,860,407,"金属货架");
+                uiFinalWorldLabel(renderer_,uiTextRenderer_,860,672,"木托盘");
+            }
+        }
         return;
     }
     if (gameSession_.developerRangeActive())
@@ -9208,6 +9230,7 @@ void App::samplePlayerMuzzle(float dt)
         muzzleVfx_.clear();
         decorativeSmoke_.clear();
         explosionSmoke_.clear();
+        fieldPixelEffects_.clear();
         muzzleSpace_=space;
     }
     // Base scenes render their outside yard. Raid interiors use still air.
@@ -9215,6 +9238,7 @@ void App::samplePlayerMuzzle(float dt)
     const float smokeWind = !base && lightingConsoleEnabled_ && gameSession_.developerLightingPreset()
         ? lightingConsoleSmokeWind_.value_or(sceneWind) : sceneWind;
     const auto& smokeGeometry=playerSmokeGeometry();
+    fieldPixelEffects_.advance(dt,smokeGeometry);
     muzzleVfx_.advance(dt,smokeWind,&smokeGeometry);
     explosionSmoke_.advance(dt,smokeGeometry);
     if (dt>0.F) {
@@ -9247,6 +9271,15 @@ void App::samplePlayerMuzzle(float dt)
     if (muzzle) currentMuzzle_=Vec2{muzzle->x,muzzle->y};
     if (dt<=0) return;
     const auto events=base ? home.shotFeedbackPresentationSnapshots() : world.shotFeedbackPresentationSnapshots();
+    if (!events.empty()) {
+        const auto port=replacement ? AuthoredWeaponLayer::ejectionPoint(bounds,playerWeaponDraw_,*replacement)
+                                    : std::nullopt;
+        const auto at=port ? Vec2{port->x,port->y} : Vec2{};
+        const float height=std::clamp(bounds.y+bounds.h*61.F/64.F-at.y,11.F,69.F);
+        for (const auto &event:events)
+            fieldPixelEffects_.eject(event.shotId,at,event.direction,pose.motion.left,
+                port && replacement ? replacement->casingLength : 0.F,height,smokeGeometry);
+    }
     for (const auto &event : events) {
         // Legacy simulated worlds have no Profile weapon or held sprite.
         // Keep their own presentation origin; F8 only labels an actual held image.
@@ -9263,7 +9296,63 @@ void App::samplePlayerMuzzle(float dt)
             {position.x+size.x*.5F,position.y+size.y*.5F},pose.gun==AuthoredGunKind::Rifle ? 3.F : 2.F,
             pose.weaponId,muzzleBlockers(),stroke);
     }
-    for (const auto &hit : base ? home.hitResultsLastUpdate() : world.hitResultsLastUpdate()) muzzleVfx_.hit(hit);
+    for (const auto &hit : base ? home.hitResultsLastUpdate() : world.hitResultsLastUpdate()) {
+        fieldPixelEffects_.impact(hit,smokeGeometry);
+        muzzleVfx_.hit(hit);
+    }
+}
+
+FootfallSurface App::footfallSurface(Vec2 at) const
+{
+    const auto contains=[](Rect r,Vec2 p) {
+        return p.x>=r.position.x && p.x<r.position.x+r.size.x &&
+               p.y>=r.position.y && p.y<r.position.y+r.size.y;
+    };
+    if (gameSession_.developerLightingPreset()==DeveloperLightingPreset::FourEffects) {
+        if (contains(kDeveloperWaterLane,at)) return FootfallSurface::Water;
+        if (contains(kDeveloperMudLane,at)) return FootfallSurface::Mud;
+        return FootfallSurface::Dry;
+    }
+    const auto &world=gameSession_.world();
+    const auto &pending=gameSession_.profile().pendingRaid;
+    if (!pending || !world.inOutdoorRaidSpace()) return FootfallSurface::Dry;
+    const auto &map=publishedContentRegistry().map(pending->mapDefinitionId);
+    if (!map.proceduralOutdoor.columns || !map.proceduralOutdoor.rows) return FootfallSurface::Dry;
+    const auto from=map.walkableBounds.position;
+    const Vec2 cell{map.walkableBounds.size.x/map.proceduralOutdoor.columns,
+                    map.walkableBounds.size.y/map.proceduralOutdoor.rows};
+    const auto &local=world.outdoorPresentation({{at.x-cell.x,at.y-cell.y},{2.F*cell.x,2.F*cell.y}});
+    bool dirt=false, puddleEdge=false;
+    for (const auto &span:local.terrainSpans) {
+        const Rect patch{{from.x+span.firstColumn*cell.x,from.y+span.row*cell.y},
+                         {span.length*cell.x,cell.y}};
+        if (span.kind==RaidTerrainKind::Dirt && contains(patch,at)) dirt=true;
+        if (span.kind!=RaidTerrainKind::Puddle) continue;
+        if (contains(patch,at)) return FootfallSurface::Water;
+        const Rect edge{{patch.position.x-cell.x*.5F,patch.position.y-cell.y*.5F},
+                        {patch.size.x+cell.x,patch.size.y+cell.y}};
+        if (contains(edge,at)) puddleEdge=true;
+    }
+    return dirt && puddleEdge ? FootfallSurface::Mud : FootfallSurface::Dry;
+}
+
+void App::sampleFieldFootfall(const GameplayInput &input,float seconds)
+{
+    if (!(seconds>0.F)) return;
+    const auto &player=gameSession_.world().player();
+    const auto p=player.position();
+    const auto size=player.size();
+    const auto bounds=playerAvatarBounds(p,{size,size});
+    if (!playerWeaponDraw_.count) return;
+    std::array<FieldFootPose,2> feet;
+    for (std::size_t i=0;i<feet.size();++i) {
+        const auto local=playerWeaponDraw_.soles[i];
+        // Pixel row 60 is the floor in the authored 64 px cell. findSole returns its lower edge.
+        feet[i]={{bounds.x+local.x*bounds.w/64.F,bounds.y+local.y*bounds.h/64.F},local.y>=61.F};
+    }
+    fieldPixelEffects_.sampleFootfall(p,playerWeaponPose_.frame().motion,feet,seconds,
+        input.moveUp||input.moveDown||input.moveLeft||input.moveRight,
+        [&](Vec2 point){return footfallSurface(point);},gameSession_.world().raidPresentationBlockers());
 }
 
 void App::renderMuzzleCross(const UiWeaponOpticView *view)
@@ -10177,25 +10266,43 @@ std::optional<AuthoredGunSprite> App::heldPlayerSprite()
                 return it->second;
             };
             replacement = AuthoredGunSprite{sprite->texture.get(), sprite->content, grip("grip_near"), grip("grip_far"),
-                sprite->nativeWorldPixels, sprite->muzzleExit};
+                sprite->nativeWorldPixels, sprite->muzzleExit,grip("ejection_port"),
+                sprite->casingLength};
         }
     }
     return replacement;
 }
 
-void App::renderPlayerAvatar(Vec2 position, Vec2 bodySize, PlayerMotionFrame frame)
+void App::renderPlayerAvatar(Vec2 position, Vec2 bodySize, PlayerMotionFrame frame, bool playerAir)
 {
+    const Vec2 observer{position.x+bodySize.x*.5F,position.y+bodySize.y*.5F};
+    if (playerAir) renderFieldPlayerAir(observer,false);
     if (playerWeaponDraw_.count)
     {
         const auto replacement = heldPlayerSprite();
         playerWeaponLayer_.draw(renderer_, playerAvatarBounds(position, bodySize), playerWeaponDraw_,
                                 replacement ? &*replacement : nullptr);
-        return;
     }
-    if (!playerAtlas_.valid()) return;
-    const auto source = playerAtlasFrame(frame);
-    const auto destination = playerAvatarBounds(position, bodySize);
-    SDL_RenderTexture(renderer_, playerAtlas_.get(), &source, &destination);
+    else if (playerAtlas_.valid())
+    {
+        const auto source = playerAtlasFrame(frame);
+        const auto destination = playerAvatarBounds(position, bodySize);
+        SDL_RenderTexture(renderer_, playerAtlas_.get(), &source, &destination);
+    }
+    if (playerAir) renderFieldPlayerAir(observer,true);
+}
+
+void App::renderFieldPlayerAir(Vec2 observer,bool foreground)
+{
+    const bool base=gameFlow_.state()==GameFlowState::Base;
+    const bool field=!base && useRaidVisibilityV6();
+    const float ambient=base ? uiTerrainAmbient(gameFlow_.baseWorld().observation().environment)
+                             : raidTerrainBrightness();
+    fieldPixelEffects_.drawPlayerAir(renderer_,foreground,observer,ambient,[&](Vec2 p) {
+        if (base) return gameFlow_.baseWorld().boundsObservable({p,{1,1}});
+        return field ? raidVisibilityV6_.visiblePoint(p)
+                     : gameSession_.world().raidBoundsObservable({p,{1,1}});
+    },playerSmokeGeometry());
 }
 
 void App::renderScavengerAvatar(
@@ -10265,13 +10372,13 @@ void App::renderPlayerPreview(const SDL_FRect &bounds)
     SDL_RenderTexture(renderer_, playerAtlas_.get(), &source, &destination);
 }
 
-void App::renderPlayer()
+void App::renderPlayer(bool playerAir)
 {
     const Player &player = gameSession_.world().player();
     const Vec2 logicPos = player.position();
     const float logicSize = player.size();
     const Vec2 bodySize{logicSize, logicSize};
-    renderPlayerAvatar(logicPos, bodySize, player.motionFrame());
+    renderPlayerAvatar(logicPos, bodySize, player.motionFrame(),playerAir);
 
     if (player.isImpactSlowed())
     {
@@ -10644,7 +10751,12 @@ void App::renderEnemyAttackTelegraphs()
 
 void App::renderRaidBloodAir()
 {
-    if (useRaidVisibilityV6()) raidBloodVfx_.drawAir(renderer_,raidVisibilityV6_);
+    const bool field=useRaidVisibilityV6();
+    if (field) raidBloodVfx_.drawAir(renderer_,raidVisibilityV6_);
+    fieldPixelEffects_.drawAir(renderer_,[&](Vec2 p){
+        return field ? raidVisibilityV6_.visiblePoint(p)
+                     : gameSession_.world().raidBoundsObservable({p,{1,1}});
+    });
 }
 
 void App::renderParticles()
@@ -10969,19 +11081,26 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
     }
 
     const auto &observation = world.observation();
+    const bool walkingView = !baseConstructionPanelOpen_ && !basePlacementState_ && !baseFixedFacilityPlacementState_;
+    const auto &geometry=world.playerEffectsGeometry();
     const float brightness = uiTerrainAmbient(observation.environment);
+    if (walkingView) {
+        const auto field = playerVisibilityField(observation.observer, world.weaponAimWorldPosition(),
+            world.playerFacingDirection(), brightness, world.weaponLightReach(), geometry.allBlockerBounds());
+        raidVisibilityV6_.prepare(field, geometry, observation.smoke, brightness, visible,
+                                  observation.geometryRevision, observation.spaceId.value());
+    }
+    fieldPixelEffects_.drawGround(renderer_,observation.observer,[&](Vec2 p) {
+        if (p.x<visible.position.x || p.x>=visible.position.x+visible.size.x ||
+            p.y<visible.position.y || p.y>=visible.position.y+visible.size.y) return false;
+        return walkingView ? raidVisibilityV6_.visiblePoint(p) : world.boundsObservable({p,{1,1}});
+    },geometry);
     drawUiTerrainAmbient(renderer_, visible, brightness);
     if (world.weaponLightReach() > 0)
         weaponFlashlight_.draw(renderer_, observation.observer, world.weaponAimWorldPosition(),
             world.playerFacingDirection(), world.weaponLightReach(), world.weaponLightWalls());
     drawUiThrownIllumination(renderer_, world.thrownIlluminationBackgroundObservations(), visible);
-    const bool walkingView = !baseConstructionPanelOpen_ && !basePlacementState_ && !baseFixedFacilityPlacementState_;
     if (walkingView) {
-        const auto &geometry = world.playerEffectsGeometry();
-        const auto field = playerVisibilityField(observation.observer, world.weaponAimWorldPosition(),
-            world.playerFacingDirection(), brightness, world.weaponLightReach(), geometry.allBlockerBounds());
-        raidVisibilityV6_.prepare(field, geometry, observation.smoke, brightness, visible,
-                                  observation.geometryRevision, observation.spaceId.value());
         renderMuzzleLighting(brightness, world.weaponLightWalls(), &raidVisibilityV6_);
         raidVisibilityV6_.drawVeil(renderer_);
     }
@@ -11055,6 +11174,13 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
 void App::renderBaseWorldActivity(Rect visible, bool drawAvatar)
 {
     const auto &world = gameFlow_.baseWorld();
+    const auto visibleEffect=[&](Vec2 p) {
+        return p.x>=visible.position.x && p.x<visible.position.x+visible.size.x &&
+               p.y>=visible.position.y && p.y<visible.position.y+visible.size.y &&
+               world.playerEffectsGeometry().hasLineOfSight(
+                   {world.playerPosition().x+world.playerSize().x*.5F,
+                    world.playerPosition().y+world.playerSize().y*.5F},p);
+    };
     renderBasePlacementPreview();
     renderBaseDefenseWorld();
     renderBaseFortificationPreview();
@@ -11105,12 +11231,13 @@ void App::renderBaseWorldActivity(Rect visible, bool drawAvatar)
     }
 
     if (drawAvatar)
-        renderPlayerAvatar(world.playerPosition(), world.playerSize(), world.playerMotionFrame());
+        renderPlayerAvatar(world.playerPosition(), world.playerSize(), world.playerMotionFrame(),true);
     renderMeleeSwing(world.melee());
     renderShotPresentations();
     renderShotFeedbackPresentations();
     renderParticles();
     renderNoiseDecoyWorld();
+    fieldPixelEffects_.drawAir(renderer_,visibleEffect);
 
 }
 
@@ -11243,7 +11370,7 @@ void App::renderBaseWorld()
                 static_cast<int>(litVertices.size()), nullptr, 0);
         SDL_SetRenderViewport(renderer_,&worldViewport);
         renderBaseLandmarks(sceneBounds, true);
-        renderPlayerAvatar(world.playerPosition(), world.playerSize(), world.playerMotionFrame());
+        renderPlayerAvatar(world.playerPosition(), world.playerSize(), world.playerMotionFrame(),true);
     }
     else if (!baseConstructionPanelOpen_ && !basePlacementState_ && !baseFixedFacilityPlacementState_)
         renderBaseLandmarks(sceneBounds, true);
@@ -15282,12 +15409,18 @@ void App::renderRaidTerrainLighting(Rect visible, bool fieldPrepared)
         if (!fieldPrepared) prepareRaidVisibilityV6(visible);
         raidBloodVfx_.drawGround(renderer_,visible,raidVisibilityV6_);
     }
+    const auto &player=world.player();
+    const auto p=player.position();
+    const Vec2 center{p.x+player.size()*.5F,p.y+player.size()*.5F};
+    fieldPixelEffects_.drawGround(renderer_,center,[&](Vec2 p) {
+        if (p.x<visible.position.x || p.x>=visible.position.x+visible.size.x ||
+            p.y<visible.position.y || p.y>=visible.position.y+visible.size.y) return false;
+        return v6 ? raidVisibilityV6_.visiblePoint(p) : world.raidBoundsObservable({p,{1,1}});
+    },world.raidPresentationBlockers());
+    if (v6) raidBloodVfx_.drawSettledInfected(renderer_,raidVisibilityV6_);
     drawUiTerrainAmbient(renderer_, visible, raidTerrainBrightness());
     if (world.weaponLightReach() > 0 && world.isAlphaRaidWorld())
     {
-        const auto &player = world.player();
-        const auto p = player.position();
-        const Vec2 center{p.x + player.size() * .5F, p.y + player.size() * .5F};
         weaponFlashlight_.draw(renderer_, center, world.weaponAimWorldPosition(), player.facingDirection(),
                               world.weaponLightReach(), world.weaponLightWalls());
     }
@@ -15540,13 +15673,14 @@ void App::renderUnscopedRaidWorld()
         if (!v6) renderRaidUrbanWildlife(visible);
         renderEnemyAttackTelegraphs();
         renderEnemies();
-        renderPlayer();
+        const bool repaintAvatar=smoke || smokeScreenVfx_.active();
+        renderPlayer(!repaintAvatar);
         renderShotPresentations();
         renderShotFeedbackPresentations();
         renderParticles();
         renderNoiseDecoyWorld();
         renderRaidBloodAir();
-        if (smoke || smokeScreenVfx_.active()) {
+        if (repaintAvatar) {
             renderRaidSmokeCover(visible);
             renderPlayer();
         }
@@ -15757,6 +15891,7 @@ void App::releaseRenderResources()
     muzzleVfx_ = {};
     decorativeSmoke_.clear();
     explosionSmoke_ = {};
+    fieldPixelEffects_ = {};
     clearRaidSmokePresentation();
     catalogWeaponIcons_.clear();
     catalogWorldIcons_.clear();

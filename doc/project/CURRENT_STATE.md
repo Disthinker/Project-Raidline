@@ -1,3 +1,7 @@
+# 四项实战特效 v1.2 · 人工验收通过
+
+桌面 **Project Raidline Debug** 使用已验收候选 `c5927948c4db`。货架与托盘命中、爆头血泊、近身脚步和抛壳已完成玩家验收。Windows 本地全量 CTest 3709/3709 通过。独立试玩档和 v1.1 回滚已核对。[验收与验证](../exec-plans/active/four-effects-v1.md)
+
 # 烟幕弹第四批 · 人工验收通过
 
 桌面 **Project Raidline Debug** 已切换到候选 `05dceb78eba7`。F8 选择「门口烟幕」，再开始三源烟幕，原速核对融合、门洞与停供。普通出击也已启用同一效果。用户已验收并要求提交合并。Windows 提交前全量 CTest 3702/3702 通过，保留独立试玩档和上一版回滚。[试玩与验证](../exec-plans/active/dynamic-smoke-batch4.md)

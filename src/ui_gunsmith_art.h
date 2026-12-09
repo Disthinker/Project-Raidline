@@ -28,6 +28,7 @@ public:
         bool premultiplied{};
         bool nativeWorldPixels{};
         std::optional<SDL_FPoint> muzzleExit;
+        float casingLength{};
     };
     [[nodiscard]] static SDL_FRect place(const Sprite &, SDL_FRect bounds) noexcept;
     [[nodiscard]] static SDL_FPoint placeAnchor(const Sprite &, SDL_FRect placed, SDL_FPoint anchor) noexcept;

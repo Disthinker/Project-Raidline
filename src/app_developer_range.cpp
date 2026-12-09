@@ -166,7 +166,7 @@ void App::handleLightingConsoleClick(MousePosition position)
     auto preset = gameSession_.developerLightingPreset();
     if (!preset && *action != A::Day && *action != A::Night &&
         *action != A::DarkRoom && *action != A::Impact && *action != A::ImpactLarge &&
-        *action != A::SmokeScreen && *action != A::MuzzleCross && *action != A::Close) return;
+        *action != A::SmokeScreen && *action != A::FourEffects && *action != A::MuzzleCross && *action != A::Close) return;
     switch (*action) {
     case A::Close:
         developerRangePanelOpen_ = false;
@@ -242,6 +242,7 @@ void App::handleLightingConsoleClick(MousePosition position)
         if (gameFlow_.leaveDeveloperRange()) {
             decorativeSmoke_.clear();
             explosionSmoke_.clear();
+            fieldPixelEffects_.clear();
             clearRaidSmokePresentation();
             raidBloodVfx_.clear();
             lightingConsoleSmokeWind_.reset();
@@ -249,6 +250,7 @@ void App::handleLightingConsoleClick(MousePosition position)
             uiMessage_.clear();
         }
         return;
+    case A::FourEffects: preset = DeveloperLightingPreset::FourEffects; break;
     case A::Day: preset = DeveloperLightingPreset::Day; break;
     case A::Night: preset = DeveloperLightingPreset::Night; break;
     case A::DarkRoom: preset = DeveloperLightingPreset::DarkRoom; break;
@@ -260,18 +262,19 @@ void App::handleLightingConsoleClick(MousePosition position)
         uiMessage_ = "场景未能载入，请检查是否使用独立光照试玩档";
         return;
     }
-    lightingConsoleAmbient_ = (*preset == DeveloperLightingPreset::Day || isDeveloperImpactPreset(preset)) ? 0.94F :
+    lightingConsoleAmbient_ = (*preset == DeveloperLightingPreset::Day || *preset == DeveloperLightingPreset::FourEffects || isDeveloperImpactPreset(preset)) ? 0.94F :
         *preset == DeveloperLightingPreset::Night ? 0.25F :
         *preset == DeveloperLightingPreset::SmokeRoom ? 0.55F : 0.07F;
     muzzleVfx_.clear();
     decorativeSmoke_.clear();
     explosionSmoke_.clear();
+    fieldPixelEffects_.clear();
     clearRaidSmokePresentation();
     raidBloodVfx_.clear();
     gunsmithArt_.invalidateProfileCache();
     currentMuzzle_.reset();
     const auto &weapons=muzzleCalibrationWeapons();
-    const ItemDefinitionId starterId{isDeveloperImpactPreset(preset) ? "item.weapon.mp5" : "item.weapon.rifle_5_45_service"};
+    const ItemDefinitionId starterId{(isDeveloperImpactPreset(preset) || preset == DeveloperLightingPreset::FourEffects) ? "item.weapon.mp5" : "item.weapon.rifle_5_45_service"};
     const auto starter=std::find(weapons.begin(),weapons.end(),starterId);
     muzzleWeaponIndex_=starter==weapons.end()?0:static_cast<std::size_t>(starter-weapons.begin());
     lightingConsoleObservation_ = lightingConsoleBlockers_ = false;
@@ -317,7 +320,7 @@ void App::renderLightingConsole()
 
     const bool smokeRoom = preset == DeveloperLightingPreset::SmokeRoom &&
                            !gameSession_.world().inOutdoorRaidSpace();
-    uiFinalText(renderer_, uiTextRenderer_, {376,348,168,26}, "诊断与遮挡", 14, 1, muted);
+    button(A::FourEffects, "四项特效试场", true, preset == DeveloperLightingPreset::FourEffects);
     button(A::SmokeScreen, smokeRoom ? (developerSmokeSeconds_ ? "停止供烟" : "开始三源烟幕")
                                     : "门口烟幕",
            true, smokeRoom && developerSmokeSeconds_.has_value());
@@ -336,6 +339,7 @@ void App::renderLightingConsole()
     const std::string_view hint = !uiMessage_.empty() ? std::string_view{uiMessage_} :
         muzzleCross_ ? "青色＋ 当前枪口   ·   橙色× 上次击发" :
         isDeveloperImpactPreset(preset) ? "MP5 默认单发   ·   B 切射击模式   ·   1 切步枪开镜" :
+        preset == DeveloperLightingPreset::FourEffects ? "上方积水和货架   ·   下方湿泥和托盘   ·   B 切模式" :
         smokeRoom ? "门扇可随时开关   ·   右键瞄准   ·   F8 返回调试台" :
         active ? "U 开关手电   ·   右键瞄准   ·   F8 返回调试台" :
                  "选择场景即可携带手电、低倍镜和照明弹进入。";

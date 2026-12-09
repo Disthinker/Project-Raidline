@@ -60,7 +60,7 @@ bool equipLightingKit(ProfileState &profile, DeveloperLightingPreset preset)
     const auto lamp = install("item.component.weapon_flashlight_basic");
     static_cast<void>(assets.create(content.item(ItemDefinitionId{"item.battery.universal"}), InstalledDeviceBatteryLocation{lamp}));
 
-    if (isDeveloperImpactPreset(preset)) {
+    if (isDeveloperImpactPreset(preset) || preset == DeveloperLightingPreset::FourEffects) {
         const auto &mp5 = content.item(ItemDefinitionId{"item.weapon.mp5"});
         const auto submachineGun = equip(mp5.definitionId,EquipmentSlotKind::SecondaryWeapon);
         const auto &mag = content.item(mp5.compatibleMagazineDefinitionIds.front());
@@ -81,6 +81,19 @@ bool equipLightingKit(ProfileState &profile, DeveloperLightingPreset preset)
 
 void configureLightingGeometry(RaidWorldConfig &config, DeveloperLightingPreset preset)
 {
+    if (preset == DeveloperLightingPreset::FourEffects) {
+        config.playerSpawn={548,593};
+        config.developerImpactTarget=true;
+        config.ballisticBlockers={
+            {101,{{856,427},{45,96}},SceneImpactMaterial::MetalRack},
+            {102,{{856,693},{48,105}},SceneImpactMaterial::WoodPallet},
+            {104,{{807,390},{8,45}}},
+            {105,{{807,750},{8,92}}}
+        };
+        config.initialEnemies={EnemySpawn{{844,573},{50,56},24},
+                               EnemySpawn{{978,624},{51,60},24}};
+        return;
+    }
     if (isDeveloperImpactPreset(preset)) {
         config.playerSpawn = kDeveloperImpactSpawn;
         config.developerImpactTarget = true;
@@ -144,7 +157,7 @@ bool GameSession::startDeveloperRange(std::optional<DeveloperLightingPreset> lig
     if (lighting) {
         if (!equipLightingKit(candidate,*lighting)) return false;
         const bool impact = isDeveloperImpactPreset(lighting);
-        const bool day = *lighting == DeveloperLightingPreset::Day || impact;
+        const bool day = *lighting == DeveloperLightingPreset::Day || *lighting == DeveloperLightingPreset::FourEffects || impact;
         candidate.worldClock.elapsedWorldMinutes = (day ? 12 : 22) * kWorldMinutesPerHour;
         candidateWorld->setRaidDaylight(day);
         GameplayInput initial;
@@ -160,7 +173,7 @@ bool GameSession::startDeveloperRange(std::optional<DeveloperLightingPreset> lig
     alphaRaidActive_ = true;
     state_ = GameSessionState::InRaid;
     developerLightingPreset_ = lighting;
-    if (isDeveloperImpactPreset(lighting))
+    if (isDeveloperImpactPreset(lighting) || lighting == DeveloperLightingPreset::FourEffects)
         activeWeaponSlot_ = EquipmentSlotKind::SecondaryWeapon;
     if (lighting) synchronizeActiveAlphaWeapon();
     return true;

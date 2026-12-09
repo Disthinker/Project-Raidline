@@ -31,6 +31,7 @@ struct BallisticBlocker
 {
     BallisticBlockerId id{};
     Rect bounds{};
+    SceneImpactMaterial material{SceneImpactMaterial::Default};
 };
 
 struct HitResolutionResult

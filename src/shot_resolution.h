@@ -88,6 +88,14 @@ enum class TracerStyle
     Weak,
 };
 
+enum class SceneImpactMaterial { Default, MetalRack, WoodPallet };
+
+struct SceneMaterialImpact
+{
+    SceneImpactMaterial material;
+    Vec2 contact, incoming, normal;
+};
+
 struct ExposedInfectedImpact {
     Vec2 incoming;
     Rect targetBounds;
@@ -109,6 +117,8 @@ struct HitResult
     bool armorBroken{};
     std::uint64_t environmentObjectId{};
     std::optional<ExposedInfectedImpact> exposedInfectedImpact;
+    std::optional<SceneMaterialImpact> sceneMaterialImpact;
+    bool fatalUnarmoredHead{};
 };
 
 // Read-only App projection for one short, already-travelled tracer segment.

@@ -1,4 +1,5 @@
 #include "raid_blood_vfx.h"
+#include <fstream>
 #include "ui_raid_visibility_v6.h"
 
 #include <algorithm>
@@ -135,7 +136,42 @@ Vec2 RaidBloodVfx::Particle::point(float time) const {
     return offset(from,direction,travel*impulse);
 }
 
+namespace {
+constexpr int poolSize=53, poolArea=poolSize*poolSize, poolVariants=4, poolHeadings=24;
+constexpr float settledWidth=73.F, settledHeight=30.F, settledOrigin=14.F;
+constexpr int poolMaskBytes=poolArea*2*poolVariants*poolHeadings;
+
+std::uint64_t deathVariation(std::uint64_t x) {
+    x=(x^(x>>30))*0xbf58476d1ce4e5b9ULL;
+    x=(x^(x>>27))*0x94d049bb133111ebULL;
+    return x^(x>>31);
+}
+}
+
+bool RaidBloodVfx::loadSettledInfected(SDL_Renderer *renderer,const std::filesystem::path &path) {
+    auto texture=loadInventoryTexture(renderer,path);
+    float width{},height{};
+    if (!texture.valid() || !SDL_GetTextureSize(texture.get(),&width,&height) ||
+        width!=settledWidth || height!=2.F*settledHeight) return false;
+    SDL_SetTextureScaleMode(texture.get(),SDL_SCALEMODE_NEAREST);
+    settledInfected_=std::move(texture);
+    return true;
+}
+
+bool RaidBloodVfx::loadHeadPools(const std::filesystem::path &path) {
+    std::ifstream input(path,std::ios::binary|std::ios::ate);
+    if (!input || input.tellg()!=poolMaskBytes+4) return false;
+    input.seekg(0);
+    std::array<char,4> header{};
+    if (!input.read(header.data(),header.size()) || std::string_view(header.data(),header.size())!="HPL1") return false;
+    std::vector<std::uint8_t> data(poolMaskBytes);
+    if (!input.read(reinterpret_cast<char*>(data.data()),data.size())) return false;
+    headPoolMasks_=std::move(data);
+    return true;
+}
+
 void RaidBloodVfx::clear() {
+    seconds_=0.;
     releaseTextures();
     spaces_.clear();
     active_=nullptr;
@@ -158,22 +194,35 @@ void RaidBloodVfx::enterSpace(std::string_view space) {
 
 void RaidBloodVfx::settle(const Particle &drop) {
     if (!active_ || !drop.lands) return;
-    for (auto pixel : drop.deposits) {
-        const int x=pixel.x%tileSize, y=pixel.y%tileSize;
-        auto &tile=active_->ground[{pixel.x/tileSize,pixel.y/tileSize}];
-        auto &coverage=tile.coverage[y*tileSize+x];
-        if (coverage >= pixel.coverage) continue;
-        coverage=pixel.coverage;
-        tile.left=std::min(tile.left,x);
-        tile.top=std::min(tile.top,y);
-        tile.right=std::max(tile.right,x+1);
-        tile.bottom=std::max(tile.bottom,y+1);
-        ++tile.revision;
-    }
+    for (auto pixel : drop.deposits) deposit(pixel,false);
+}
+
+void RaidBloodVfx::deposit(Deposit pixel,bool pool) {
+    const int x=pixel.x%tileSize, y=pixel.y%tileSize;
+    auto &tile=active_->ground[{pixel.x/tileSize,pixel.y/tileSize}];
+    auto &coverage=(pool ? tile.poolCoverage : tile.coverage)[y*tileSize+x];
+    if (coverage>=pixel.coverage) return;
+    coverage=pixel.coverage;
+    tile.left=std::min(tile.left,x);
+    tile.top=std::min(tile.top,y);
+    tile.right=std::max(tile.right,x+1);
+    tile.bottom=std::max(tile.bottom,y+1);
+    ++tile.revision;
 }
 
 void RaidBloodVfx::advance(float seconds) {
     if (seconds <= 0.0F) return;
+    seconds_+=seconds;
+    if (active_) std::erase_if(active_->pools,[&](Pool &pool) {
+        if (seconds_<pool.starts) return false;
+        const int phase=std::min(38,static_cast<int>((seconds_-pool.starts)/.03));
+        if (phase==pool.applied) return false;
+        pool.applied=phase;
+        for (const auto &p:pool.pixels)
+            if (p.frame<=phase) deposit({p.x,p.y,static_cast<std::uint8_t>(
+                p.opacity*std::min(3,phase-p.frame+1)/3)},true);
+        return phase>=38;
+    });
     std::erase_if(air_,[&](Particle &drop) {
         const float previousAge=drop.age;
         drop.age+=seconds;
@@ -182,7 +231,62 @@ void RaidBloodVfx::advance(float seconds) {
     });
 }
 
-void RaidBloodVfx::accept(const HitResult &hit, Vec2 worldSize,std::span<const Rect> walls) {
+void RaidBloodVfx::addHeadDeath(const HitResult &hit,Vec2 worldSize,Vec2 incoming,
+    std::span<const Rect> nearbyWalls,std::uint64_t seed) {
+    if (!hit.fatalUnarmoredHead || headPoolMasks_.empty() ||
+        active_->headDeaths.contains(hit.targetId)) return;
+    const auto mix=deathVariation(hit.targetId^seed^0xd077d9e15a35ULL);
+    const auto &body=hit.exposedInfectedImpact->targetBounds;
+    const bool ruptured=(mix&3U)==0U;
+    const bool flipped=incoming.x<0.F;
+    const float outward=flipped ? 1.F : -1.F;
+    const Vec2 anchor{body.position.x+body.size.x*(.5F+outward*.22F),
+                      body.position.y+body.size.y*.88F};
+    const double settlesAt=seconds_+25./60.;
+    active_->headDeaths.emplace(hit.targetId,SettledInfected{anchor,settlesAt,ruptured,flipped});
+    // These are the two authored head-side offsets measured from the same cel anchor.
+    const Vec2 floor{anchor.x+outward*(ruptured ? -1.F : 7.F),anchor.y+2.F};
+    const int heading=flipped ? 12 : 0;
+    const int variant=static_cast<int>((mix>>2)%poolVariants);
+    const auto *mask=headPoolMasks_.data()+(variant*poolHeadings+heading)*2*poolArea;
+    Pool pool{settlesAt};
+    for (int y=0;y<poolSize;++y) for (int x=0;x<poolSize;++x) {
+        const int i=y*poolSize+x;
+        if (!mask[i]) continue;
+        const int wx=static_cast<int>(std::round(floor.x))+x-poolSize/2;
+        const int wy=static_cast<int>(std::round(floor.y))+y-poolSize/2;
+        if (wx<0 || wy<0 || wx>=worldSize.x || wy>=worldSize.y ||
+            hitsWall(floor,{wx+.5F,wy+.5F},nearbyWalls)) continue;
+        pool.pixels.push_back({wx,wy,mask[i],mask[i+poolArea]});
+    }
+    if (!pool.pixels.empty()) active_->pools.push_back(std::move(pool));
+    if (!ruptured) return;
+
+    HitRandom random{mix|1ULL};
+    for (int i=0;i<12;++i) {
+        const bool fragment=i<5;
+        const float angle=fragment ? std::numbers::pi_v<float> : 1.4F;
+        const auto direction=rotate(incoming,random.between(-angle,angle));
+        const float height=random.between(14.F,26.F);
+        const float lift=random.between(32.F,70.F);
+        const float life=(lift+std::sqrt(lift*lift+2.F*gravity*height))/gravity;
+        const float speed=fragment ? random.between(100.F,218.F) : random.between(96.F,210.F);
+        const Vec2 origin{hit.position.x,hit.position.y+height};
+        Particle drop{origin,direction,travelLimit(origin,direction,speed*life*.70F,nearbyWalls),
+            1.8F,-.002F*i,life,height,lift,fragment?3.6F:2.0F,.026F,true,{},fragment};
+        const auto landing=drop.point(life);
+        const int x=static_cast<int>(std::round(landing.x)),y=static_cast<int>(std::round(landing.y));
+        if (x>=0 && y>=0 && x<worldSize.x && y<worldSize.y && !hitsWall(hit.position,landing,nearbyWalls))
+            drop.deposits.push_back({x,y,193});
+        air_.push_back(std::move(drop));
+        if (air_.size()>airLimit) {
+            if (air_.front().age<air_.front().life) settle(air_.front());
+            air_.erase(air_.begin());
+        }
+    }
+}
+
+void RaidBloodVfx::accept(const HitResult &hit, Vec2 worldSize,std::span<const Rect> walls,std::uint64_t seed) {
     if (!hit.shotId || !hit.exposedInfectedImpact) return;
     const auto &[velocity,body]=*hit.exposedInfectedImpact;
     const float length=std::hypot(velocity.x,velocity.y);
@@ -202,6 +306,7 @@ void RaidBloodVfx::accept(const HitResult &hit, Vec2 worldSize,std::span<const R
         if (wall.position.x<=at.x+impactReach && wall.position.x+wall.size.x>=at.x-impactReach &&
             wall.position.y<=at.y+impactReach && wall.position.y+wall.size.y>=at.y-impactReach)
             nearbyWalls.push_back(wall);
+    addHeadDeath(hit,worldSize,incoming,nearbyWalls,seed);
     const Vec2 impactCenter{body.position.x+body.size.x*.5F,body.position.y+body.size.y*.5F};
     const Vec2 side{-incoming.y,incoming.x};
     const float span=std::abs(side.x)*body.size.x+std::abs(side.y)*body.size.y;
@@ -292,10 +397,15 @@ void RaidBloodVfx::drawGround(SDL_Renderer *renderer,Rect visible,UiRaidVisibili
                 if (image.revision!=tile.revision) {
                     std::array<std::uint8_t,4*tileSize*tileSize> pixels;
                     for (std::size_t i=0;i<tile.coverage.size();++i) {
-                        pixels[4*i]=103;
-                        pixels[4*i+1]=32;
-                        pixels[4*i+2]=37;
-                        pixels[4*i+3]=tile.coverage[i];
+                        constexpr std::array spray{103,32,37};
+                        constexpr std::array pool{143,25,36};
+                        const int top=tile.poolCoverage[i];
+                        const int under=tile.coverage[i]*(255-top)/255;
+                        const int opacity=top+under;
+                        for (int c=0;c<3;++c)
+                            pixels[4*i+c]=static_cast<std::uint8_t>(opacity ?
+                                (pool[c]*top+spray[c]*under)/opacity : spray[c]);
+                        pixels[4*i+3]=static_cast<std::uint8_t>(opacity);
                     }
                     if (!SDL_UpdateTexture(image.texture.get(),nullptr,pixels.data(),tileSize*4)) return;
                     image.revision=tile.revision;
@@ -313,6 +423,24 @@ Vec2 RaidBloodVfx::Particle::airbornePoint(float time) const {
     return p;
 }
 
+bool RaidBloodVfx::hasHeadDeath(CombatTargetId id) const noexcept {
+    return active_ && active_->headDeaths.contains(id);
+}
+
+void RaidBloodVfx::drawSettledInfected(SDL_Renderer *renderer,UiRaidVisibilityV6 &visibility) const {
+    if (!active_ || !settledInfected_.valid()) return;
+    for (const auto &[id,body] : active_->headDeaths) {
+        if (seconds_<body.settlesAt) continue;
+        const float left=body.headAnchor.x-(body.flipped ? settledWidth-settledOrigin : settledOrigin);
+        const Rect bounds{{left,body.headAnchor.y-settledOrigin},{settledWidth,settledHeight}};
+        const SDL_FRect source{0,body.ruptured ? settledHeight : 0.F,settledWidth,settledHeight};
+        static_cast<void>(visibility.drawItem(renderer,bounds,[&](const SDL_FRect &dest) {
+            SDL_RenderTextureRotated(renderer,settledInfected_.get(),&source,&dest,0.,nullptr,
+                                     body.flipped ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+        }));
+    }
+}
+
 void RaidBloodVfx::drawAir(SDL_Renderer *renderer,const UiRaidVisibilityV6 &visibility) const {
     if (air_.empty()) return;
     SDL_BlendMode blend{};
@@ -328,6 +456,15 @@ void RaidBloodVfx::drawAir(SDL_Renderer *renderer,const UiRaidVisibilityV6 &visi
             const float width=drop.width*(1.2F+.8F*(1.F-fade));
             appendLiquid(vertices,offset(p,{-1,0},width*.35F),offset(p,{1,0},width*.35F),
                        drop.width*.45F,drop.width*.28F,{.61F,.16F,.18F,.65F*fade},visibility);
+            continue;
+        }
+        if (drop.ruptureFragment) {
+            const auto center=drop.airbornePoint(drop.age);
+            const auto axis=rotate({1,0},18.F*drop.age+drop.direction.y);
+            const auto p=offset(center,axis,-drop.width*.65F);
+            const auto q=offset(center,axis,drop.width*.55F);
+            appendLiquid(vertices,p,q,drop.width*.80F,drop.width*.34F,
+                         {.61F,.16F,.20F,.96F-.28F*drop.age/drop.life},visibility);
             continue;
         }
         const bool leadingDrop=drop.width>=5.0F;

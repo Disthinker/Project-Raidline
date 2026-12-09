@@ -535,6 +535,7 @@ add_library(raidline_sdl_client STATIC
     src/player_decorative_smoke.cpp
     src/explosion_smoke_c.cpp
     src/smoke_screen_vfx.cpp
+    src/field_pixel_effects.cpp
     src/app_throwable.cpp
     src/app_raid_smoke.cpp
     src/app_raid_barrels.cpp
