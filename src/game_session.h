@@ -213,6 +213,7 @@ public:
     [[nodiscard]] std::optional<DeveloperLightingPreset> developerLightingPreset() const noexcept { return developerLightingPreset_; }
     [[nodiscard]] bool developerLightingDoorOpen() const noexcept;
     [[nodiscard]] bool toggleDeveloperLightingDoor();
+    [[nodiscard]] bool triggerDeveloperExplosionSmoke();
     [[nodiscard]] bool developerRangeActive() const noexcept { return developerRange_; }
     [[nodiscard]] bool developerRangeAtConsole() const noexcept;
     [[nodiscard]] bool grantDeveloperRangeLoadout(const ItemDefinitionId &weapon,

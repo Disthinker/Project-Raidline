@@ -173,6 +173,25 @@ bool GameSession::toggleDeveloperLightingDoor()
     return developerLightingPreset_ && world_->toggleDeveloperLightingDoor();
 }
 
+bool GameSession::triggerDeveloperExplosionSmoke()
+{
+#ifdef NDEBUG
+    return false;
+#else
+    if (!developerRange_ || !developerLightingPreset_ || isDeveloperImpactPreset(developerLightingPreset_) ||
+        saveRepository_ || !canSelectThrowable()) return false;
+    const auto& grenade=publishedContentRegistry().item(ItemDefinitionId{"item.throwable.frag_grenade_basic"});
+    constexpr Vec2 target{820,640};
+    const auto landing=world_->previewGrenade(target,*grenade.grenadeUse);
+    if (!landing || std::hypot(landing->point.x-landing->origin.x,landing->point.y-landing->origin.y)
+                    <= grenade.grenadeUse->radius) return false;
+    auto runtime=world_->grenade();
+    if (!runtime.start(*landing)) return false;
+    world_->commitGrenade(std::move(runtime));
+    return true;
+#endif
+}
+
 bool GameSession::developerRangeAtConsole() const noexcept
 {
     if (!developerRange_ || !world_->raidSession().isActive()) return false;

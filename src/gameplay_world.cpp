@@ -1340,6 +1340,7 @@ void GameplayWorld::update(
     nightRendezvousConsumedInteraction_ = false;
     nightRendezvousSignaledLastUpdate_ = false;
     grenadeExplodedLastUpdate_=false;
+    explosionPresentation_.clear();
     if(std::isfinite(deltaTime) && deltaTime>0)grenadeFlashSeconds_=std::max(0.0F,grenadeFlashSeconds_-deltaTime);
     if(grenadeFlashSeconds_<=0)lastGrenadeExplosion_.reset();
     enemyObservationCache_.clear(); // Bound to this simulation frame; never retain removed actors.

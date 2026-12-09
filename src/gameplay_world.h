@@ -668,6 +668,7 @@ public:
     [[nodiscard]] bool commitPreparedGrenadeExplosion(const GrenadeExplosionPlan &);
     [[nodiscard]] const std::optional<GrenadeExplosion> &lastGrenadeExplosion() const noexcept { return lastGrenadeExplosion_; }
     [[nodiscard]] bool grenadeExplodedLastUpdate() const noexcept { return grenadeExplodedLastUpdate_; }
+    [[nodiscard]] std::span<const ExplosionPresentation> explosionsLastUpdate() const noexcept { return explosionPresentation_; }
 
 
     [[nodiscard]]
@@ -1050,6 +1051,7 @@ private:
     RaidSmokeSight activeSmokeSight_;
     void refreshSmokeSight() noexcept;
     std::optional<GrenadeExplosion> lastGrenadeExplosion_;
+    std::vector<ExplosionPresentation> explosionPresentation_;
     bool grenadeExplodedLastUpdate_{};
     float grenadeFlashSeconds_{};
     struct LocalNoiseInvestigation

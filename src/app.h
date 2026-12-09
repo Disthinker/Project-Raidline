@@ -40,6 +40,7 @@
 #include "authored_weapon_layer.h"
 #include "player_muzzle_vfx.h"
 #include "player_decorative_smoke.h"
+#include "explosion_smoke_c.h"
 #include "raid_blood_vfx.h"
 #include "authored_weapon_pose.h"
 #include "ui_text_renderer.h"
@@ -734,6 +735,7 @@ private:
     AuthoredWeaponComposition playerWeaponDraw_;
     PlayerMuzzleVfx muzzleVfx_;
     PlayerDecorativeSmoke decorativeSmoke_;
+    ExplosionSmokeC explosionSmoke_;
     RaidBloodVfx raidBloodVfx_;
     std::optional<Vec2> currentMuzzle_;
     std::string muzzleSpace_;

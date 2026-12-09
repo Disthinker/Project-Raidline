@@ -18,6 +18,24 @@ pipeline:
   acceptance_report: art/reviews/batch_reports/phase1_week13_16_acceptance.md
 
 production_packages:
+  - id: explosion_smoke_c_v1
+    status: local_candidate_pending_gameplay_acceptance
+    scope: explosion_flash_smoke_ground_dust
+    plan: RL-VFX-DYNAMIC-SMOKE-v1
+    root: assets/vfx/explosion_smoke_c_v1
+    source: explosion_style_c
+    source_sha256: 8dacd178bef99eade22914540f5d1faed5daea761b77705bbf8139f28dbc5649
+    video_sha256: 2f113ceb9568986d5ce709371d5f35dd9dc69f75b5dceb5563305c4f82586616
+    world_pixels_per_texel: 1
+    origin: [133, 147]
+    simulation_hz: 120
+    frame_rate: 60
+    seed: 3187
+    wind_tracks:
+      - {file: wind-0.rfx, size: [272, 192], sha256: e68a097a8ccf216e88c6b454f29376b6f4260e31c7e8ed69e798ee5f047109ca}
+      - {file: wind-15.rfx, size: [272, 192], sha256: e5fb1f96c83ab5672288ce6ba8bdc268d1a57504576a0162837b3493a4871913}
+      - {file: wind-48.rfx, size: [416, 192], sha256: 9bb953a1f099e32c7ea6b24cc9e67fef531b032450f12a77497453588232b52e}
+
   - id: player_muzzle_v43
     status: local_candidate_pending_gameplay_acceptance
     scope: accepted_player_shot_visuals

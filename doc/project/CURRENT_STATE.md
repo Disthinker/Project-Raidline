@@ -1,3 +1,7 @@
+# 爆炸烟和地尘 C 版 · 人工验收通过
+
+桌面 **Project Raidline Debug** 已切换到程序 `ec167eebd41b`，使用独立试玩档。用户已验收并要求提交合并。Windows 提交前全量 CTest 3698/3698 通过。主菜单按 **F8** 选择场景，再按 **F8** 点「爆炸烟尘」，用原速核对尘沿、余烟和墙门遮挡。[试玩与验证](../exec-plans/active/dynamic-smoke-batch3c.md)
+
 # 装饰烟效第二批 · 人工验收通过
 
 桌面 **Project Raidline Debug** 候选 `a3810790d282`。F8 可试烟头细烟、一口吐烟和烟圈。Windows 定向 76/76 通过，已完成透明层对照与隔离档核验。用户已验收并要求提交合并。[试玩与验证](../exec-plans/active/dynamic-smoke-batch2.md)
