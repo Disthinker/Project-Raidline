@@ -65,6 +65,8 @@ struct RaidLightConeVisibilityUiTestAccess
     static auto& explosionSmoke(App &a) {return a.explosionSmoke_;}
     static auto& smokeScreen(App &a) {return a.smokeScreenVfx_;}
     static auto& fieldEffects(App &a) {return a.fieldPixelEffects_;}
+    static auto& groundFire(App &a) {return a.hybridGroundFire_;}
+    static void fullFrame(App &a) {a.render();}
     static auto swapCasings(App &a,std::vector<FieldPixelEffects::Casing> replacement={}) {
         return std::exchange(a.fieldPixelEffects_.casings_,std::move(replacement));
     }
@@ -2239,6 +2241,226 @@ TEST_F(PlayerMuzzleConsoleIntegrationTest, F8DecorativeSmokeUsesBothWorldViewsAn
         ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
         const auto screenshot=std::filesystem::path(output).parent_path()/"f8-controls.bmp";
         ASSERT_TRUE(SDL_SaveBMP(target.get(),screenshot.string().c_str()));
+    }
+}
+
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, HybridFireFollowsBarrelReceiptAndSharesPausedOpticState)
+{
+    A::muzzleConsole(*app,{440,532});
+    auto &session=A::flow(*app).gameSession();
+    const auto &world=session.world();
+    auto &fire=A::groundFire(*app);
+    const auto &smoke=A::explosionSmoke(*app);
+    ASSERT_EQ(session.developerLightingPreset(),DeveloperLightingPreset::HybridFireMelee);
+    ASSERT_EQ(world.volatileBarrels().size(),8U);
+    ASSERT_TRUE(equippedAsset(session.profile(),EquipmentSlotKind::QuickMelee));
+    ASSERT_TRUE(fire.ready());
+    GameplayInput input;
+    input.aimWorldPosition=kDeveloperFireCenters.front();
+    const auto tick=[&](int count) {
+        while (count-- > 0) A::muzzleTick(*app,input,1.F/60.F);
+    };
+    tick(40);
+    input.firePressed=input.fireJustPressed=true;
+    tick(1);
+    input.firePressed=input.fireJustPressed=false;
+    tick(95);
+    ASSERT_TRUE(world.volatileBarrels().front().spent);
+    ASSERT_EQ(smoke.activeCount(),1U);
+    ASSERT_EQ(fire.activeCount(),1U);
+    EXPECT_TRUE(world.explosionsLastUpdate().empty());
+
+    const auto capture=[&] {
+        EXPECT_TRUE(SDL_RenderPresent(renderer.get()));
+        const auto *p=static_cast<const Uint8 *>(target->pixels);
+        return std::vector<Uint8>{p,p+target->pitch*target->h};
+    };
+    const auto save=[&](const char *name) {
+        if (const auto *root=std::getenv("RAIDLINE_HYBRID_FIRE_EVIDENCE"))
+            EXPECT_TRUE(SDL_SaveBMP(target.get(),(std::filesystem::path(root)/name).string().c_str()));
+    };
+    const auto center=opticTestPlayerCenter(world);
+    A::fullFrame(*app);
+    const auto ordinary=capture();
+    save("hybrid-fire-world.bmp");
+    const auto view=weaponOpticProjection(WeaponOpticMode::Low,center,world.raidSpaceWorldSize(),
+        kOpticTestWindow,raidWorldToScreen(*input.aimWorldPosition,ordinaryOpticTestCamera(world)));
+    ASSERT_TRUE(A::paintOptic(*app,view));
+    const auto scoped=capture();
+    save("hybrid-fire-optic.bmp");
+    const auto highView=weaponOpticProjection(WeaponOpticMode::High,center,world.raidSpaceWorldSize(),
+        kOpticTestWindow,raidWorldToScreen(*input.aimWorldPosition,ordinaryOpticTestCamera(world)));
+    ASSERT_TRUE(A::paintOptic(*app,highView));
+    const auto high=capture();
+    A::sampleMuzzleOnly(*app,input);
+    ASSERT_TRUE(A::paintOptic(*app,view));
+    EXPECT_TRUE(capture()==scoped);
+    fire.clear();
+    ASSERT_TRUE(A::paintOptic(*app,view));
+    EXPECT_TRUE(capture()!=scoped);
+    ASSERT_TRUE(A::paintOptic(*app,highView));
+    EXPECT_TRUE(capture()!=high);
+    A::fullFrame(*app);
+    EXPECT_TRUE(capture()!=ordinary);
+    A::paintLightingPanel(*app);
+    capture();
+    save("hybrid-fire-f8.bmp");
+    A::muzzleConsole(*app,{620,570});
+    EXPECT_EQ(fire.activeCount(),0U);
+    EXPECT_FALSE(session.world().volatileBarrels().front().spent);
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, HybridMeleeDrawsARealMissAndUsesBothDirections)
+{
+    A::muzzleConsole(*app,{440,532});
+    const auto &world=A::flow(*app).gameSession().world();
+    const auto center=opticTestPlayerCenter(world);
+    GameplayInput input;
+    const auto tick=[&](int n) { while (n-- > 0) A::muzzleTick(*app,input,1.F/60.F); };
+    const auto &melee=world.melee();
+    const auto capture=[&] {
+        A::fullFrame(*app);
+        const auto *p=static_cast<const Uint8 *>(target->pixels);
+        return std::vector<Uint8>{p,p+target->pitch*target->h};
+    };
+    for (const float direction : {1.F,-1.F}) {
+        input.aimWorldPosition={center.x+185.F*direction,center.y};
+        tick(50);
+        input.meleeJustPressed=true;
+        tick(1);
+        EXPECT_TRUE(melee.result().attempted);
+        EXPECT_FALSE(melee.result().contact);
+        EXPECT_GT(direction*melee.swingDirection().x,.8F);
+        input.meleeJustPressed=false;
+        tick(4);
+        ASSERT_GT(melee.swingSeconds(),0.F);
+        const auto active=capture();
+        if (const auto *root=std::getenv("RAIDLINE_HYBRID_FIRE_EVIDENCE")) {
+            const auto path=std::filesystem::path(root)/(direction>0 ? "hybrid-melee-right.bmp" : "hybrid-melee-left.bmp");
+            EXPECT_TRUE(SDL_SaveBMP(target.get(),path.string().c_str()));
+        }
+        const_cast<WorldMeleeRuntime &>(melee).clearSwingPresentation();
+        EXPECT_TRUE(capture()!=active);
+    }
+    tick(50);
+    input.meleeHeavyHeld=input.meleeHeavyJustPressed=true;
+    tick(1);
+    input.meleeHeavyJustPressed=false;
+    tick(5);
+    EXPECT_FALSE(melee.heavySwing());
+    input.meleeHeavyHeld=false;
+    tick(1);
+    EXPECT_EQ(melee.swingSeconds(),0.F);
+    input.meleeHeavyHeld=input.meleeHeavyJustPressed=true;
+    tick(1);
+    input.meleeHeavyJustPressed=false;
+    tick(29);
+    EXPECT_TRUE(melee.heavySwing());
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, HybridFireBudgetFarAndWallOcclusion)
+{
+    auto &fire=A::groundFire(*app);
+    const auto open=RaidSpaceBlockerIndex::build({1280,720},{});
+    const std::array blockers{BallisticBlocker{1,{{656,0},{12,720}}}};
+    const auto walled=RaidSpaceBlockerIndex::build({1280,720},blockers);
+    ASSERT_TRUE(open && walled);
+    constexpr Vec2 origin{635,440};
+    fire.accept(1,origin);
+    fire.accept(1,origin);
+    EXPECT_EQ(fire.activeCount(),1U);
+    // First rising stream is only promoted into the near-player budget.
+    for (int i=0;i<90;++i) fire.advance(1.F/60.F,{10,10});
+    EXPECT_EQ(fire.accentCount(),0U);
+    std::size_t peak{};
+    for (int i=0;i<120;++i) {
+        fire.advance(1.F/60.F,origin);
+        peak=std::max(peak,fire.accentCount());
+    }
+    EXPECT_GT(peak,0U);
+    EXPECT_LE(peak,HybridGroundFire::kAccentLimit);
+    const auto paint=[&](const RaidSpaceBlockerIndex &walls) {
+        SDL_SetRenderDrawColor(renderer.get(),0,0,0,255);
+        SDL_RenderClear(renderer.get());
+        const auto visible=[](Vec2) { return true; };
+        fire.drawGround(renderer.get(),walls,visible);
+        fire.draw(renderer.get(),walls,visible,false);
+        fire.draw(renderer.get(),walls,visible,true);
+        EXPECT_TRUE(SDL_RenderPresent(renderer.get()));
+        std::size_t count{};
+        const auto *pixels=static_cast<const Uint8 *>(target->pixels);
+        for (int y=390;y<490;++y) for(int x=656;x<730;++x) {
+            const auto *pixel=pixels+y*target->pitch+x*4;
+            count+=pixel[0]!=0 || pixel[1]!=0 || pixel[2]!=0;
+        }
+        return count;
+    };
+    EXPECT_GT(paint(*open),40U);
+    EXPECT_EQ(paint(*walled),0U);
+    fire.advance(5.F,origin);
+    EXPECT_EQ(fire.activeCount(),0U);
+    fire.accept(1,origin);
+    EXPECT_EQ(fire.activeCount(),0U);
+    fire.clear();
+    fire.accept(1,origin);
+    EXPECT_EQ(fire.activeCount(),1U);
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, HybridFireMeasureZeroOneFourEight)
+{
+    const auto *root=std::getenv("RAIDLINE_HYBRID_FIRE_EVIDENCE");
+    if (!root) return;
+    A::muzzleConsole(*app,{440,532});
+    const auto &world=A::flow(*app).gameSession().world();
+    // Sample all eight fire sources at near-player distance, with the same
+    // full App render (including HUD and software Present) across all loads.
+    ASSERT_TRUE(const_cast<Player &>(world.player()).setPosition({940,585}));
+    GameplayInput input;
+    input.aimWorldPosition={1110,600};
+    const auto tick=[&] { A::muzzleTick(*app,input,1.F/60.F); };
+    const auto p95=[](std::array<double,120> values) {
+        std::ranges::sort(values);
+        return values[113];
+    };
+    const auto seconds=[](auto begin,auto end) {
+        return std::chrono::duration<double,std::milli>(end-begin).count();
+    };
+    auto &fire=A::groundFire(*app);
+    const auto &walls=world.raidPresentationBlockers();
+    std::ofstream log(std::filesystem::path(root)/"fire-p95.csv");
+    ASSERT_TRUE(log);
+    log<<"count,fx_update_and_submit_ms_p95,full_software_frame_ms_p95,peak_accents\n";
+    for (unsigned count : {0U,1U,4U,8U}) {
+        if (count) A::muzzleConsole(*app,{620,532});
+        ASSERT_EQ(fire.activeCount(),count);
+        for (int i=0;i<63;++i) { tick(); A::fullFrame(*app); }
+        std::array<double,120> measured{};
+        std::size_t peak{};
+        for (auto &duration : measured) {
+            const auto begin=std::chrono::steady_clock::now();
+            tick();
+            A::fullFrame(*app);
+            duration=seconds(begin,std::chrono::steady_clock::now());
+            peak=std::max(peak,fire.accentCount());
+        }
+        const double full=p95(measured);
+        fire.clear();
+        for (unsigned i=0;i<count;++i) fire.accept((1ULL<<62)+i+1,kDeveloperFireCenters[i]);
+        const auto observer=opticTestPlayerCenter(world);
+        const auto visible=[](Vec2) { return true; };
+        for (int i=0;i<63;++i) fire.advance(1.F/60.F,observer);
+        for (auto &duration : measured) {
+            SDL_RenderClear(renderer.get());
+            const auto begin=std::chrono::steady_clock::now();
+            fire.advance(1.F/60.F,observer);
+            fire.drawGround(renderer.get(),walls,visible);
+            fire.draw(renderer.get(),walls,visible,false);
+            fire.draw(renderer.get(),walls,visible,true);
+            duration=seconds(begin,std::chrono::steady_clock::now());
+            ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+        }
+        log<<count<<','<<p95(measured)<<','<<full<<','<<peak<<'\n';
     }
 }
 

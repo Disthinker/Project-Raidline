@@ -1,7 +1,9 @@
 #include "app.h"
+#include "alpha_content_ids.h"
 #include <fmt/format.h>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 void App::renderProfileMeleeDetails(const AssetRecord &asset, const ItemDefinition &definition)
 {
@@ -29,21 +31,57 @@ void App::renderProfileMeleeDetails(const AssetRecord &asset, const ItemDefiniti
 
 void App::renderMeleeSwing(const WorldMeleeRuntime &melee)
 {
-    if(melee.swingSeconds()<=0)return;
-    const auto origin=melee.swingOrigin(),direction=melee.swingDirection();
+    if (melee.swingSeconds()<=0.F) return;
+    const auto origin=melee.swingOrigin(), direction=melee.swingDirection();
+    const auto *asset=gameSession_.profile().assets.find(melee.swingAssetId());
+    const bool sharp=asset && asset->definitionId==alpha_content::utilityKnife;
+    const float progress=1.F-melee.swingSeconds()/WorldMeleeRuntime::kSwingSeconds;
+    // The strike is already active on the first draw. Seed the visible ramp
+    // with the opening part of the sweep so even that frame has a readable tip.
+    const float age=std::lerp(.024F,WorldMeleeRuntime::kSwingSeconds,progress);
     const float heading=std::atan2(direction.y,direction.x);
-    SDL_BlendMode previous;SDL_GetRenderDrawBlendMode(renderer_,&previous);SDL_SetRenderDrawBlendMode(renderer_,SDL_BLENDMODE_BLEND);
-    const auto alpha = static_cast<Uint8>(180 * std::clamp(melee.swingSeconds() / 0.15F, 0.0F, 1.0F));
-    if (melee.heavySwing())
-        SDL_SetRenderDrawColor(renderer_, 248, 172, 91, alpha);
-    else
-        SDL_SetRenderDrawColor(renderer_, 223, 216, 188, alpha);
-    Vec2 last{};
-    for(int n=0;n<=12;++n){const float angle=heading-0.785398163F+n*1.570796327F/12;
-        const Vec2 p{origin.x+std::cos(angle)*72,origin.y+std::sin(angle)*72};
-        if(n)SDL_RenderLine(renderer_,last.x,last.y,p.x,p.y);last=p;}
-    const float sweep=heading-0.785398163F+(1-melee.swingSeconds()/0.15F)*1.570796327F;
-    SDL_RenderLine(renderer_,origin.x,origin.y,origin.x+std::cos(sweep)*72,origin.y+std::sin(sweep)*72);
+    const float arc=melee.swingAngleDegrees() * (std::numbers::pi_v<float>/180.F);
+    const float facing=direction.x<0.F ? -1.F : 1.F;
+    const bool heavy=melee.heavySwing();
+    const float reach=melee.swingRange();
+    if (reach<=0.F || arc<=0.F) return;
+
+    // The game currently provides the active sweep and reach, without authored
+    // held-melee socket frames. Sample that existing sweep with a short trail.
+    const float start=std::max(0.F,age-.075F);
+    const float fade=std::min(1.F,melee.swingSeconds()/.067F);
+    const float width=std::clamp(reach*.078F,4.5F,8.1F)*(sharp?.94F:1.08F)*(heavy?1.25F:1.F);
+    constexpr std::size_t samples=9;
+    const auto &walls=playerSmokeGeometry();
+    std::array<SDL_Vertex,samples*2> vertices{};
+    std::array<int,(samples-1)*6> indices{};
+    std::array<bool,samples> visible{};
+    std::size_t indexCount{};
+    for (std::size_t n=0;n<samples;++n) {
+        const float u=static_cast<float>(n)/(samples-1);
+        const float t=std::lerp(start,age,u)/WorldMeleeRuntime::kSwingSeconds;
+        const float theta=heading+facing*arc*(t-.5F);
+        const Vec2 normal{std::cos(theta),std::sin(theta)};
+        const Vec2 tip{origin.x+normal.x*reach,origin.y+normal.y*reach};
+        const float radius=.5F*std::min(width,reach*arc*(age-start)*2.8F) *
+            std::min({1.F,.12F+u*1.9F,.34F+(1.F-u)*3.5F});
+        const SDL_FColor color=sharp ? SDL_FColor{.87F,.86F,.76F,.87F*fade}
+                                    : SDL_FColor{.79F,.72F,.58F,.82F*fade};
+        const Vec2 inside{tip.x-normal.x*radius,tip.y-normal.y*radius};
+        const Vec2 outside{tip.x+normal.x*radius,tip.y+normal.y*radius};
+        visible[n]=walls.hasLineOfSight(origin,inside) && walls.hasLineOfSight(origin,outside);
+        vertices[n*2]={{inside.x,inside.y},color,{}};
+        vertices[n*2+1]={{outside.x,outside.y},color,{}};
+        if (!n || !visible[n-1] || !visible[n]) continue;
+        const int i=static_cast<int>(n*2);
+        for (const int v : {i-2,i-1,i,i,i-1,i+1}) indices[indexCount++]=v;
+    }
+    if (!indexCount) return;
+    SDL_BlendMode previous{};
+    SDL_GetRenderDrawBlendMode(renderer_,&previous);
+    SDL_SetRenderDrawBlendMode(renderer_,SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(renderer_,nullptr,vertices.data(),static_cast<int>(vertices.size()),
+                       indices.data(),static_cast<int>(indexCount));
     SDL_SetRenderDrawBlendMode(renderer_,previous);
 }
 

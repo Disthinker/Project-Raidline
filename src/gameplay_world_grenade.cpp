@@ -183,7 +183,7 @@ bool GameplayWorld::commitPreparedGrenadeExplosion(const GrenadeExplosionPlan &p
     emitGrenadeNoise(plan.explosion.landing.point,plan.explosion.landing.use.noiseRadius);
     lastGrenadeExplosion_=plan.explosion;grenadeFlashSeconds_=0.25F;grenadeExplodedLastUpdate_=true;
     const auto& landing=plan.explosion.landing;
-    explosionPresentation_.push_back({plan.explosion.id,landing.point,landing.space});
+    explosionPresentation_.push_back({plan.explosion.id,landing.point,landing.space,plan.barrelId != 0});
     if (plan.barrelId)
     {
         std::ranges::find(volatileBarrels_, plan.barrelId, &RaidVolatileBarrelSpawn::id)->spent = true;

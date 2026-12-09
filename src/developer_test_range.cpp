@@ -71,6 +71,9 @@ bool equipLightingKit(ProfileState &profile, DeveloperLightingPreset preset)
         gun->chamberedRound = ammunition;
         gun->fireMode = WeaponFireMode::SemiAutomatic;
     }
+    if (preset == DeveloperLightingPreset::HybridFireMelee)
+        static_cast<void>(equip(alpha_content::utilityKnife,EquipmentSlotKind::QuickMelee));
+
     const auto &flare = content.item(kThrownIlluminationItemId);
     const auto pocket = ProfileContainerId::compartment(rig, 0);
     const auto fit = findFirstProfileFit(profile, content, pocket, flare, ItemOrientation::Degrees0);
@@ -81,6 +84,13 @@ bool equipLightingKit(ProfileState &profile, DeveloperLightingPreset preset)
 
 void configureLightingGeometry(RaidWorldConfig &config, DeveloperLightingPreset preset)
 {
+    if (preset == DeveloperLightingPreset::HybridFireMelee) {
+        config.playerSpawn={646,559};
+        config.ballisticBlockers={{101,{{922,387},{12,48}}}};
+        for (std::size_t i=0; i<kDeveloperFireCenters.size(); ++i)
+            config.volatileBarrels.push_back({static_cast<std::uint32_t>(i+1),kDeveloperFireCenters[i]});
+        return;
+    }
     if (preset == DeveloperLightingPreset::FourEffects) {
         config.playerSpawn={548,593};
         config.developerImpactTarget=true;
@@ -157,11 +167,13 @@ bool GameSession::startDeveloperRange(std::optional<DeveloperLightingPreset> lig
     if (lighting) {
         if (!equipLightingKit(candidate,*lighting)) return false;
         const bool impact = isDeveloperImpactPreset(lighting);
-        const bool day = *lighting == DeveloperLightingPreset::Day || *lighting == DeveloperLightingPreset::FourEffects || impact;
+        const bool day = *lighting == DeveloperLightingPreset::Day || *lighting == DeveloperLightingPreset::FourEffects ||
+                         *lighting == DeveloperLightingPreset::HybridFireMelee || impact;
         candidate.worldClock.elapsedWorldMinutes = (day ? 12 : 22) * kWorldMinutesPerHour;
         candidateWorld->setRaidDaylight(day);
         GameplayInput initial;
-        initial.aimWorldPosition = impact ? kDeveloperImpactTargetCenter : Vec2{985,640};
+        initial.aimWorldPosition = impact ? kDeveloperImpactTargetCenter :
+            *lighting == DeveloperLightingPreset::HybridFireMelee ? kDeveloperFireCenters.front() : Vec2{985,640};
         initial.interactJustPressed = *lighting == DeveloperLightingPreset::DarkRoom ||
                                       *lighting == DeveloperLightingPreset::SmokeRoom;
         candidateWorld->update(initial, 0.001F);

@@ -25,6 +25,7 @@ struct ExplosionPresentation {
     std::uint64_t id{};
     Vec2 point{};
     RaidSpaceDefinitionId space;
+    bool volatileBarrel{};
 };
 struct GrenadeRuntimeCheckpoint
 {

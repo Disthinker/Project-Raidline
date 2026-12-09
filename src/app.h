@@ -41,6 +41,7 @@
 #include "player_muzzle_vfx.h"
 #include "player_decorative_smoke.h"
 #include "explosion_smoke_c.h"
+#include "hybrid_ground_fire.h"
 #include "smoke_screen_vfx.h"
 #include "raid_blood_vfx.h"
 #include "field_pixel_effects.h"
@@ -741,6 +742,8 @@ private:
     PlayerMuzzleVfx muzzleVfx_;
     PlayerDecorativeSmoke decorativeSmoke_;
     ExplosionSmokeC explosionSmoke_;
+    HybridGroundFire hybridGroundFire_;
+    unsigned developerFireCount_{};
     SmokeScreenVfx smokeScreenVfx_;
     std::string smokeScreenSpace_;
     RaidBloodVfx raidBloodVfx_;

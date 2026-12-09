@@ -33,7 +33,12 @@ public:
     void cancelHeavyCharge() noexcept { heavyChargeSeconds_.reset(); }
     [[nodiscard]] bool blocksActions(float frameSeconds=0) const noexcept;
     [[nodiscard]] bool restoreRecovery(float seconds) noexcept;
+    static constexpr float kSwingSeconds = 0.15F;
+    void clearSwingPresentation() noexcept { swingSeconds_ = 0.F; }
     [[nodiscard]] float swingSeconds() const noexcept {return swingSeconds_;}
+    [[nodiscard]] float swingRange() const noexcept {return swingRange_;}
+    [[nodiscard]] float swingAngleDegrees() const noexcept {return swingAngleDegrees_;}
+    [[nodiscard]] std::uint64_t swingAssetId() const noexcept {return swingAssetId_;}
     [[nodiscard]] Vec2 swingOrigin() const noexcept {return swingOrigin_;}
     [[nodiscard]] Vec2 swingDirection() const noexcept {return swingDirection_;}
 private:
@@ -43,6 +48,8 @@ private:
     float recovery_{},swingSeconds_{};
     std::optional<float> heavyChargeSeconds_;
     bool swingHeavy_{};
+    float swingRange_{},swingAngleDegrees_{};
+    std::uint64_t swingAssetId_{};
     Vec2 swingOrigin_{},swingDirection_{1,0};
     MeleeAttackResult result_;
     std::vector<EnemyRemovalFact> removals_;

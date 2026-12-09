@@ -500,6 +500,16 @@ assets:
       head_pools: assets/vfx/four_effects_v1/head-pools.bin
       settled_infected: assets/vfx/four_effects_v1/settled-infected.png
 
+  - id: hybrid_ground_fire_v1
+    family: vfx
+    type: runtime_reference_art
+    status: approved_offline
+    approved_in_batch: RL-HYBRID-FIRE-MELEE-v1
+    final:
+      clusters: assets/vfx/hybrid_fire_v1/hybrid-fire-clusters.png
+      cluster_layout: assets/vfx/hybrid_fire_v1/clusters.json
+      near_accents: assets/vfx/hybrid_fire_v1/accents.png
+
 deferred_families:
   - character_layers
   - weapon_attachments
