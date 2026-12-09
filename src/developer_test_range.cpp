@@ -89,12 +89,16 @@ void configureLightingGeometry(RaidWorldConfig &config, DeveloperLightingPreset 
         config.initialEnemies = {EnemySpawn{{center.x-size.x*.5F,center.y-size.y*.5F},size,28}};
         return;
     }
-    config.playerSpawn = kDeveloperLightingSpawn;
-    std::vector<BallisticBlocker> walls{
-        {101, {{865, 400}, {24, 180}}},
-        {102, {{865, 700}, {24, 180}}}
-    };
-    if (preset != DeveloperLightingPreset::DarkRoom) {
+    const bool smokeRoom = preset == DeveloperLightingPreset::SmokeRoom;
+    config.playerSpawn = smokeRoom ? kDeveloperSmokeSpawn : kDeveloperLightingSpawn;
+    std::vector<BallisticBlocker> walls;
+    if (smokeRoom) {
+        walls = {{101, {{865, 299}, {10, 322}}}, {102, {{865, 661}, {10, 324}}},
+                 {kDeveloperLightingDoorId, kDeveloperSmokeDoor}};
+    } else {
+        walls = {{101, {{865, 400}, {24, 180}}}, {102, {{865, 700}, {24, 180}}}};
+    }
+    if (preset != DeveloperLightingPreset::DarkRoom && !smokeRoom) {
         config.ballisticBlockers = std::move(walls);
         return;
     }
@@ -103,9 +107,10 @@ void configureLightingGeometry(RaidWorldConfig &config, DeveloperLightingPreset 
         {111, {{370, 275}, {1110, 24}}}, {112, {{370, 985}, {1110, 24}}},
         {113, {{370, 299}, {24, 686}}}, {114, {{1456, 299}, {24, 686}}}
     });
+    const ContentRect exit = smokeRoom ? ContentRect{{645, 610}, {52, 64}} : ContentRect{{0, 0}, {1, 1}};
     config.interiors.push_back({RaidSpaceDefinitionId{"space.debug.lighting_room"}, "暗室", true,
         config.worldSize, {config.playerSpawn, {90, 90}}, config.playerSpawn, config.playerSpawn,
-        {{0, 0}, {1, 1}}, {}, std::move(walls), RaidLightEnvironment::WeakIndoor});
+        exit, {}, std::move(walls), RaidLightEnvironment::WeakIndoor});
 }
 }
 
@@ -144,7 +149,8 @@ bool GameSession::startDeveloperRange(std::optional<DeveloperLightingPreset> lig
         candidateWorld->setRaidDaylight(day);
         GameplayInput initial;
         initial.aimWorldPosition = impact ? kDeveloperImpactTargetCenter : Vec2{985,640};
-        initial.interactJustPressed = *lighting == DeveloperLightingPreset::DarkRoom;
+        initial.interactJustPressed = *lighting == DeveloperLightingPreset::DarkRoom ||
+                                      *lighting == DeveloperLightingPreset::SmokeRoom;
         candidateWorld->update(initial, 0.001F);
         if (initial.interactJustPressed && candidateWorld->inOutdoorRaidSpace()) return false;
     }
@@ -170,7 +176,10 @@ bool GameSession::developerLightingDoorOpen() const noexcept
 
 bool GameSession::toggleDeveloperLightingDoor()
 {
-    return developerLightingPreset_ && world_->toggleDeveloperLightingDoor();
+    if (!developerLightingPreset_) return false;
+    const Rect door = developerLightingPreset_ == DeveloperLightingPreset::SmokeRoom
+        ? kDeveloperSmokeDoor : kDeveloperLightingDoor;
+    return world_->toggleDeveloperLightingDoor(door);
 }
 
 bool GameSession::triggerDeveloperExplosionSmoke()

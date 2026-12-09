@@ -1,6 +1,10 @@
+# 烟幕弹第四批 · 人工验收通过
+
+桌面 **Project Raidline Debug** 已切换到候选 `05dceb78eba7`。F8 选择「门口烟幕」，再开始三源烟幕，原速核对融合、门洞与停供。普通出击也已启用同一效果。用户已验收并要求提交合并。Windows 提交前全量 CTest 3702/3702 通过，保留独立试玩档和上一版回滚。[试玩与验证](../exec-plans/active/dynamic-smoke-batch4.md)
+
 # 爆炸烟和地尘 C 版 · 人工验收通过
 
-桌面 **Project Raidline Debug** 已切换到程序 `ec167eebd41b`，使用独立试玩档。用户已验收并要求提交合并。Windows 提交前全量 CTest 3698/3698 通过。主菜单按 **F8** 选择场景，再按 **F8** 点「爆炸烟尘」，用原速核对尘沿、余烟和墙门遮挡。[试玩与验证](../exec-plans/active/dynamic-smoke-batch3c.md)
+上一版桌面候选为 `ec167eebd41b`，使用独立试玩档。用户已验收并要求提交合并。Windows 提交前全量 CTest 3698/3698 通过。主菜单按 **F8** 选择场景，再按 **F8** 点「爆炸烟尘」，用原速核对尘沿、余烟和墙门遮挡。[试玩与验证](../exec-plans/active/dynamic-smoke-batch3c.md)
 
 # 装饰烟效第二批 · 人工验收通过
 

@@ -6106,6 +6106,7 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         muzzleVfx_.clear();
         decorativeSmoke_.clear();
         explosionSmoke_.clear();
+        clearRaidSmokePresentation();
         currentMuzzle_.reset();
         muzzleSpace_.clear();
         raidBloodVfx_.clear();
@@ -6119,6 +6120,7 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
                 raidBloodVfx_.accept(hit,world.raidSpaceWorldSize(),world.weaponLightWalls());
         }
     }
+    if (scene == GameFlowState::Raid) advanceRaidSmokePresentation(deltaTime);
     if (playerWeaponLayer_.valid() && (scene == GameFlowState::Base || scene == GameFlowState::Raid))
     {
         playerWeaponPose_.update(gameSession_.authoredWeaponPoseInput(input), deltaTime);
@@ -8273,7 +8275,7 @@ void App::renderBackground(bool drawOutdoorDetails, bool terrainOnly,
         {
             using Material = FrontierSurfaceArt::SampleMaterial;
             frontierSurfaceArt_.drawMaterialSample(renderer_, Material::Concrete, floor);
-            if (*preset != DeveloperLightingPreset::DarkRoom)
+            if (*preset != DeveloperLightingPreset::DarkRoom && *preset != DeveloperLightingPreset::SmokeRoom)
             {
                 const SDL_FRect verge{0, 0, size.x, size.y * 0.25F};
                 frontierSurfaceArt_.drawMaterialSample(renderer_, Material::Grass, verge);
@@ -15544,7 +15546,7 @@ void App::renderUnscopedRaidWorld()
         renderParticles();
         renderNoiseDecoyWorld();
         renderRaidBloodAir();
-        if (smoke) {
+        if (smoke || smokeScreenVfx_.active()) {
             renderRaidSmokeCover(visible);
             renderPlayer();
         }
@@ -15755,6 +15757,7 @@ void App::releaseRenderResources()
     muzzleVfx_ = {};
     decorativeSmoke_.clear();
     explosionSmoke_ = {};
+    clearRaidSmokePresentation();
     catalogWeaponIcons_.clear();
     catalogWorldIcons_.clear();
     playerAtlas_.reset();

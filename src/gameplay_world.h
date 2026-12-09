@@ -291,7 +291,7 @@ public:
     [[nodiscard]] const std::vector<TrainingCorpseDeathFact> &trainingCorpseDeaths() const noexcept { return trainingCorpseDeaths_; }
     void acknowledgeTrainingCorpseDeaths() noexcept { trainingCorpseDeaths_.clear(); }
     GameplayWorld();
-    [[nodiscard]] bool toggleDeveloperLightingDoor();
+    [[nodiscard]] bool toggleDeveloperLightingDoor(Rect doorBounds);
     [[nodiscard]] bool resetDeveloperRangeEnemies(const EnemyCombatDefinition &definition,
         std::size_t pad, std::size_t count);
 

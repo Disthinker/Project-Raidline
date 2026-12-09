@@ -1,5 +1,7 @@
 #include "app.h"
 
+#include "developer_test_range.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -59,34 +61,6 @@ std::vector<SDL_Vertex> smokeShadow(Vec2 observer, const SmokeCloud &cloud,
     return vertices;
 }
 
-void drawSmokeCloud(SDL_Renderer *renderer, const SmokeCloud &cloud)
-{
-    constexpr unsigned segments = 28;
-    constexpr float tau = 2.0F * std::numbers::pi_v<float>;
-    const auto puff = [&](Vec2 center, float radius, float opacity) {
-        std::array<SDL_Vertex, segments + 1> vertices{};
-        std::array<int, segments * 3> indices{};
-        vertices[0] = {{center.x,center.y}, {.76F,.80F,.79F,opacity}, {}};
-        for (unsigned i = 0; i < segments; ++i) {
-            const float a = tau * i / segments;
-            vertices[i+1] = {{center.x + radius*std::cos(a),center.y + radius*std::sin(a)},
-                {.63F,.69F,.69F,0}, {}};
-            indices[3*i+1] = static_cast<int>(i+1);
-            indices[3*i+2] = static_cast<int>(1+(i+1)%segments);
-        }
-        SDL_RenderGeometry(renderer, nullptr, vertices.data(), static_cast<int>(vertices.size()),
-            indices.data(), static_cast<int>(indices.size()));
-    };
-    const float t = static_cast<float>(cloud.remainingSeconds);
-    const float fade = std::clamp(t, .24F, 1.0F);
-    puff(cloud.point, cloud.radius, .72F*fade);
-    for (unsigned i = 0; i < 6; ++i) {
-        const float a = tau*i/6.0F + .07F*t;
-        const float offset = cloud.radius*(.40F + .04F*std::sin(t + i));
-        puff({cloud.point.x + offset*std::cos(a), cloud.point.y + offset*std::sin(a)},
-            .59F*cloud.radius, .48F*fade);
-    }
-}
 }
 
 bool App::activeRaidSmoke() const
@@ -135,9 +109,59 @@ void App::renderAreaThrowableIcon(const ItemDefinition &item,SDL_FRect bounds,Ui
     SDL_RenderLine(renderer_,x+3*unit,y-8*unit,x+7*unit,y-5*unit);
 }
 
+void App::clearRaidSmokePresentation()
+{
+    smokeScreenVfx_.clear();
+    smokeScreenSpace_.clear();
+    developerSmokeSeconds_.reset();
+}
+
+void App::advanceRaidSmokePresentation(float seconds)
+{
+    const auto &world = gameSession_.world();
+    const auto &space = world.activeRaidSpaceId();
+    if (space.value() != smokeScreenSpace_) {
+        smokeScreenVfx_.clear();
+        if (!smokeScreenSpace_.empty()) developerSmokeSeconds_.reset();
+        smokeScreenSpace_ = space.value();
+    }
+    if (!(seconds > 0.F) || !std::isfinite(seconds)) return;
+
+    static_assert(RaidSmokeRuntime::kCapacity <= kDeveloperSmokeSources.size());
+    std::array<Vec2, kDeveloperSmokeSources.size()> sources;
+    std::size_t count = 0;
+    const auto preset = gameSession_.developerLightingPreset();
+    const bool smokeRoom = lightingConsoleEnabled_ && preset == DeveloperLightingPreset::SmokeRoom &&
+                           !world.inOutdoorRaidSpace();
+    float wind = world.inOutdoorRaidSpace() ? 15.F : 0.F;
+    if (smokeRoom) {
+        wind = 14.F;
+        if (developerSmokeSeconds_) {
+            *developerSmokeSeconds_ += seconds;
+            if (*developerSmokeSeconds_ >= kDeveloperSmokeStopSeconds) {
+                developerSmokeSeconds_.reset();
+            } else {
+                for (std::size_t i = 0; i < kDeveloperSmokeSources.size(); ++i)
+                    if (*developerSmokeSeconds_ >= kDeveloperSmokeStartSeconds[i])
+                        sources[count++] = kDeveloperSmokeSources[i];
+            }
+        }
+    } else {
+        for (const auto &cloud : world.smoke().clouds())
+            if (cloud.space == space) sources[count++] = cloud.point;
+    }
+    if (lightingConsoleEnabled_ && preset) wind = lightingConsoleSmokeWind_.value_or(wind);
+    if (count != 0 || smokeScreenVfx_.active())
+        smokeScreenVfx_.advance(seconds, std::span<const Vec2>(sources.data(), count), wind,
+                                world.raidPresentationBlockers());
+}
+
 void App::renderRaidSmokeCover(Rect visible)
 {
-    if (!activeRaidSmoke()) return;
+    if (!activeRaidSmoke()) {
+        if (smokeScreenVfx_.active()) smokeScreenVfx_.draw(renderer_, visible);
+        return;
+    }
     const auto &world = gameSession_.world();
     const auto &player = world.player();
     const Vec2 observer{player.position().x + player.size()*.5F, player.position().y + player.size()*.5F};
@@ -181,10 +205,8 @@ void App::renderRaidSmokeCover(Rect visible)
                 indices.data(), static_cast<int>(indices.size()));
         }
     }
-    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-    for (const SmokeCloud &cloud : world.smoke().clouds())
-        if (cloud.space == world.activeRaidSpaceId()) drawSmokeCloud(renderer_, cloud);
     SDL_SetRenderDrawBlendMode(renderer_, blend);
+    if (smokeScreenVfx_.active()) smokeScreenVfx_.draw(renderer_, visible);
 }
 
 void App::renderRaidAreaThrows()

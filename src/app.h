@@ -41,6 +41,7 @@
 #include "player_muzzle_vfx.h"
 #include "player_decorative_smoke.h"
 #include "explosion_smoke_c.h"
+#include "smoke_screen_vfx.h"
 #include "raid_blood_vfx.h"
 #include "authored_weapon_pose.h"
 #include "ui_text_renderer.h"
@@ -648,6 +649,8 @@ private:
     void renderNoiseDecoyWorld();
     [[nodiscard]] bool activeRaidSmoke() const;
     void renderRaidSmokeCover(Rect visible);
+    void advanceRaidSmokePresentation(float seconds);
+    void clearRaidSmokePresentation();
     void renderRaidAreaThrows();
     void renderRaidAlarmDevices();
     void renderRaidFireZones();
@@ -702,6 +705,7 @@ private:
     bool lightingConsoleBlockers_{};
     float lightingConsoleAmbient_{0.25F};
     std::optional<float> lightingConsoleSmokeWind_;
+    std::optional<double> developerSmokeSeconds_;
     bool routeLightingConsoleEvent(const SDL_Event &event);
     void renderLightingConsole();
     void renderLightingConsoleDiagnostics();
@@ -736,6 +740,8 @@ private:
     PlayerMuzzleVfx muzzleVfx_;
     PlayerDecorativeSmoke decorativeSmoke_;
     ExplosionSmokeC explosionSmoke_;
+    SmokeScreenVfx smokeScreenVfx_;
+    std::string smokeScreenSpace_;
     RaidBloodVfx raidBloodVfx_;
     std::optional<Vec2> currentMuzzle_;
     std::string muzzleSpace_;

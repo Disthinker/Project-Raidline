@@ -62,6 +62,8 @@ struct RaidLightConeVisibilityUiTestAccess
     static const PlayerMuzzleVfx &smoke(const App &a) {return a.muzzleVfx_;}
     static auto& decorativeSmoke(App &a) {return a.decorativeSmoke_;}
     static auto& explosionSmoke(App &a) {return a.explosionSmoke_;}
+    static auto& smokeScreen(App &a) {return a.smokeScreenVfx_;}
+    static bool smokeSupply(const App &a) {return a.developerSmokeSeconds_.has_value();}
     static void paintLightingPanel(App &a) {a.renderLightingConsole();}
     static void seedSpaceSmoke(App &a,Vec2 at) {
         a.samplePlayerMuzzle(0.F);
@@ -2210,6 +2212,162 @@ TEST_F(PlayerMuzzleConsoleIntegrationTest, F8ExplosionUsesCommittedGrenadeInBoth
     EXPECT_TRUE(pixels()!=scope) << "Explosion smoke changed no optic-view pixels";
     A::muzzleConsole(*app,{620,570});
     EXPECT_EQ(smoke.activeCount(),0U);
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, F8SmokeRoomUsesRealDoorAndSharesPausedFieldWithOptics)
+{
+    A::muzzleConsole(*app,{620,356});
+    auto &session = A::flow(*app).gameSession();
+    auto &world = session.world();
+    auto &smoke = A::smokeScreen(*app);
+    ASSERT_EQ(session.developerLightingPreset(), DeveloperLightingPreset::SmokeRoom);
+    ASSERT_FALSE(world.inOutdoorRaidSpace());
+    ASSERT_FALSE(session.developerLightingDoorOpen());
+    EXPECT_FALSE(world.raidPresentationBlockers().hasLineOfSight({833,640},{915,640}));
+
+    GameplayInput input;
+    input.aimWorldPosition = {915,640};
+    const auto tick = [&] (int frames) {
+        for (int i=0; i<frames; ++i) A::muzzleTick(*app,input,1.F/60);
+    };
+    const auto pixels = [&] {
+        EXPECT_TRUE(SDL_RenderPresent(renderer.get()));
+        const auto *data = static_cast<const Uint8*>(target->pixels);
+        return std::vector<Uint8>{data,data+target->pitch*target->h};
+    };
+    const auto save = [&] (const char *name) {
+        if (const auto *folder = std::getenv("RAIDLINE_SMOKE_SCREEN_EVIDENCE")) {
+            ASSERT_TRUE(SDL_RenderPresent(renderer.get()));
+            const auto path = std::filesystem::path(folder)/name;
+            ASSERT_TRUE(SDL_SaveBMP(target.get(),path.string().c_str()));
+        }
+    };
+
+    tick(1);
+    A::muzzleConsole(*app,{620,356});
+    ASSERT_TRUE(A::smokeSupply(*app));
+    tick(20);
+    EXPECT_FALSE(smoke.active());
+    tick(222);
+    ASSERT_TRUE(smoke.active());
+    EXPECT_TRUE(world.smoke().clouds().empty());
+    A::scene(*app);
+    save("smoke-f8-closed.bmp");
+    A::paintLightingPanel(*app);
+    save("smoke-f8-controls.bmp");
+
+    A::muzzleConsole(*app,{820,402});
+    ASSERT_TRUE(session.developerLightingDoorOpen());
+    EXPECT_TRUE(world.raidPresentationBlockers().hasLineOfSight({833,640},{915,640}));
+    tick(150);
+    A::muzzleConsole(*app,{620,356});
+    ASSERT_FALSE(A::smokeSupply(*app));
+    tick(36);
+    ASSERT_TRUE(smoke.active()) << "Stopping supply must preserve the visible tail";
+
+    A::scene(*app);
+    const auto ordinary = pixels();
+    save("smoke-f8-open-tail.bmp");
+    const auto center = opticTestPlayerCenter(world);
+    const auto view = weaponOpticProjection(WeaponOpticMode::Low,center,world.raidSpaceWorldSize(),
+        kOpticTestWindow,raidWorldToScreen(*input.aimWorldPosition,ordinaryOpticTestCamera(world)));
+    ASSERT_TRUE(A::paintOptic(*app,view));
+    const auto scoped = pixels();
+    save("smoke-f8-optic-tail.bmp");
+    A::sampleMuzzleOnly(*app,input);
+    ASSERT_TRUE(A::paintOptic(*app,view));
+    EXPECT_TRUE(pixels()==scoped) << "A paused draw advanced the smoke";
+
+    smoke.clear();
+    A::scene(*app);
+    EXPECT_TRUE(pixels()!=ordinary) << "The ordinary view omitted the field";
+    ASSERT_TRUE(A::paintOptic(*app,view));
+    EXPECT_TRUE(pixels()!=scoped) << "The optic view omitted the field";
+
+    A::muzzleConsole(*app,{620,356});
+    tick(66);
+    ASSERT_TRUE(smoke.active());
+    const auto portals = world.visibleRaidSpacePortals();
+    ASSERT_EQ(portals.size(),1U);
+    ASSERT_TRUE(portals.front().returnsOutside);
+    const auto bounds = portals.front().bounds;
+    const float half = world.player().size() * .5F;
+    ASSERT_TRUE(const_cast<Player &>(world.player()).setPosition(
+        {bounds.position.x+bounds.size.x*.5F-half,bounds.position.y+bounds.size.y*.5F-half}));
+    ASSERT_TRUE(world.raidSpacePortalInteractionInRange());
+    auto leave = input;
+    leave.interactJustPressed = true;
+    A::muzzleTick(*app,leave,1.F/60);
+    EXPECT_TRUE(world.inOutdoorRaidSpace());
+    EXPECT_FALSE(smoke.active());
+    EXPECT_FALSE(A::smokeSupply(*app));
+    A::muzzleConsole(*app,{620,356});
+    EXPECT_FALSE(session.world().inOutdoorRaidSpace());
+    EXPECT_FALSE(session.developerLightingDoorOpen());
+}
+
+TEST_F(PlayerMuzzleConsoleIntegrationTest, CommittedCanisterPresentsAfterLandingAndKeepsTailWhenTheZoneExpires)
+{
+    const auto &content = publishedContentRegistry();
+    const auto &item = content.item(ItemDefinitionId{"item.throwable.smoke_canister"});
+    ASSERT_TRUE(item.smokeUse);
+    auto profile = makeNewAlphaProfile("smoke-screen-ordinary-raid",content);
+    profile.tutorial = TutorialProgress::Complete;
+    const auto &rig = content.item(ItemDefinitionId{"item.container.chest_rig_small"});
+    const auto rigId = profile.assets.create(rig,EquippedAssetLocation{EquipmentSlotKind::ChestRig});
+    const auto pocket = ProfileContainerId::compartment(rigId,0);
+    const auto fit = findFirstProfileFit(profile,content,pocket,item,ItemOrientation::Degrees0);
+    ASSERT_TRUE(fit);
+    const auto smokeId = profile.assets.create(item,StoredAssetLocation{pocket,*fit},1);
+    const auto saves = temporary.path()/"ordinary-raid";
+    ASSERT_TRUE(SaveRepository{saves}.save(profile,content.contentVersion()).succeeded);
+    auto &flow = A::flow(*app);
+    flow.configurePersistence(saves);
+    ASSERT_TRUE(flow.continueGame());
+    ASSERT_TRUE(flow.deploy(MapDefinitionId{"map.v0.test"}));
+    auto &session = flow.gameSession();
+    auto &world = session.world();
+    auto &smoke = A::smokeScreen(*app);
+    const auto center = opticTestPlayerCenter(world);
+    GameplayInput input;
+    std::optional<SmokeLanding> landing;
+    for (const auto step : {Vec2{180,0},Vec2{0,180},Vec2{-180,0},Vec2{0,-180}}) {
+        input.aimWorldPosition = {center.x+step.x,center.y+step.y};
+        landing = world.previewSmoke(*input.aimWorldPosition,*item.smokeUse);
+        if (landing) break;
+    }
+    ASSERT_TRUE(landing);
+    const auto point = landing->point;
+    ASSERT_TRUE(session.beginThrowableSelection());
+    const auto receipt = session.throwThrowable(smokeId,*input.aimWorldPosition,
+        {session.profile().revision,"throw-ordinary-smoke-sdl"});
+    ASSERT_TRUE(receipt.succeeded) << receipt.message;
+    EXPECT_EQ(session.profile().assets.find(smokeId),nullptr);
+    for (int i=0; i<24; ++i) A::muzzleTick(*app,input,1.F/60);
+    EXPECT_TRUE(world.smoke().flight());
+    EXPECT_FALSE(smoke.active());
+
+    for (int i=0; i<270; ++i) A::muzzleTick(*app,input,1.F/60);
+    ASSERT_EQ(world.smoke().clouds().size(),1U);
+    EXPECT_EQ(world.smoke().clouds().front().point.x,point.x);
+    EXPECT_EQ(world.smoke().clouds().front().point.y,point.y);
+    EXPECT_TRUE(world.smokeBlocksSight({point.x-170,point.y},{point.x+170,point.y}));
+    ASSERT_TRUE(smoke.active());
+
+    for (int i=0; i<230; ++i) A::muzzleTick(*app,input,1.F/60);
+    EXPECT_TRUE(world.smoke().clouds().empty());
+    EXPECT_FALSE(world.smokeBlocksSight({point.x-170,point.y},{point.x+170,point.y}));
+    ASSERT_TRUE(smoke.active());
+    const auto capture = [&] {
+        EXPECT_TRUE(SDL_RenderPresent(renderer.get()));
+        const auto *pixels = static_cast<const Uint8*>(target->pixels);
+        return std::vector<Uint8>{pixels,pixels+target->pitch*target->h};
+    };
+    A::scene(*app);
+    const auto tail = capture();
+    smoke.clear();
+    A::scene(*app);
+    EXPECT_TRUE(capture()!=tail) << "The ordinary view omitted the tail when gameplay cover stopped";
 }
 
 TEST_F(PlayerMuzzleConsoleIntegrationTest, RecoilFollowsEquippedGunAndInstalledPartAtNormalSpeed)

@@ -165,7 +165,8 @@ void App::handleLightingConsoleClick(MousePosition position)
     if (!action || !lightingConsoleEnabled_) return;
     auto preset = gameSession_.developerLightingPreset();
     if (!preset && *action != A::Day && *action != A::Night &&
-        *action != A::DarkRoom && *action != A::Impact && *action != A::ImpactLarge && *action != A::MuzzleCross && *action != A::Close) return;
+        *action != A::DarkRoom && *action != A::Impact && *action != A::ImpactLarge &&
+        *action != A::SmokeScreen && *action != A::MuzzleCross && *action != A::Close) return;
     switch (*action) {
     case A::Close:
         developerRangePanelOpen_ = false;
@@ -186,6 +187,19 @@ void App::handleLightingConsoleClick(MousePosition position)
     case A::SmokeRing:
         decorativeSmoke_.blowRing(developerSmokeSockets().mouth);
         developerRangePanelOpen_=false;
+        return;
+    case A::SmokeScreen:
+        if (preset != DeveloperLightingPreset::SmokeRoom || gameSession_.world().inOutdoorRaidSpace()) {
+            preset = DeveloperLightingPreset::SmokeRoom;
+            break;
+        }
+        if (developerSmokeSeconds_) {
+            developerSmokeSeconds_.reset();
+        } else {
+            smokeScreenVfx_.clear();
+            developerSmokeSeconds_ = 0.;
+        }
+        developerRangePanelOpen_ = false;
         return;
     case A::ExplosionSmoke:
         if (explosionSmoke_.ready() && gameSession_.triggerDeveloperExplosionSmoke()) {
@@ -228,6 +242,7 @@ void App::handleLightingConsoleClick(MousePosition position)
         if (gameFlow_.leaveDeveloperRange()) {
             decorativeSmoke_.clear();
             explosionSmoke_.clear();
+            clearRaidSmokePresentation();
             raidBloodVfx_.clear();
             lightingConsoleSmokeWind_.reset();
             developerRangePanelOpen_ = false;
@@ -246,10 +261,12 @@ void App::handleLightingConsoleClick(MousePosition position)
         return;
     }
     lightingConsoleAmbient_ = (*preset == DeveloperLightingPreset::Day || isDeveloperImpactPreset(preset)) ? 0.94F :
-        *preset == DeveloperLightingPreset::Night ? 0.25F : 0.07F;
+        *preset == DeveloperLightingPreset::Night ? 0.25F :
+        *preset == DeveloperLightingPreset::SmokeRoom ? 0.55F : 0.07F;
     muzzleVfx_.clear();
     decorativeSmoke_.clear();
     explosionSmoke_.clear();
+    clearRaidSmokePresentation();
     raidBloodVfx_.clear();
     gunsmithArt_.invalidateProfileCache();
     currentMuzzle_.reset();
@@ -298,8 +315,14 @@ void App::renderLightingConsole()
     button(A::Dim, "调暗", active && lightingConsoleAmbient_ > 0.02F);
     button(A::Brighten, "调亮", active && lightingConsoleAmbient_ < 1.0F);
 
-    uiFinalText(renderer_, uiTextRenderer_, {376,348,348,26}, "诊断与遮挡", 14, 1, muted);
-    button(A::ExplosionSmoke, "爆炸烟尘", active && !isDeveloperImpactPreset(preset) && explosionSmoke_.ready());
+    const bool smokeRoom = preset == DeveloperLightingPreset::SmokeRoom &&
+                           !gameSession_.world().inOutdoorRaidSpace();
+    uiFinalText(renderer_, uiTextRenderer_, {376,348,168,26}, "诊断与遮挡", 14, 1, muted);
+    button(A::SmokeScreen, smokeRoom ? (developerSmokeSeconds_ ? "停止供烟" : "开始三源烟幕")
+                                    : "门口烟幕",
+           true, smokeRoom && developerSmokeSeconds_.has_value());
+    button(A::ExplosionSmoke, "爆炸烟尘",
+           active && !smokeRoom && !isDeveloperImpactPreset(preset) && explosionSmoke_.ready());
     button(A::Observation, lightingConsoleObservation_ && active ? "观察线：开" : "观察线：关", active, active && lightingConsoleObservation_);
     button(A::Blockers, lightingConsoleBlockers_ && active ? "遮挡框：开" : "遮挡框：关", active, active && lightingConsoleBlockers_);
     button(A::Door, active && !gameSession_.developerLightingDoorOpen() ? "打开门扇" : "关闭门扇", active);
@@ -313,6 +336,7 @@ void App::renderLightingConsole()
     const std::string_view hint = !uiMessage_.empty() ? std::string_view{uiMessage_} :
         muzzleCross_ ? "青色＋ 当前枪口   ·   橙色× 上次击发" :
         isDeveloperImpactPreset(preset) ? "MP5 默认单发   ·   B 切射击模式   ·   1 切步枪开镜" :
+        smokeRoom ? "门扇可随时开关   ·   右键瞄准   ·   F8 返回调试台" :
         active ? "U 开关手电   ·   右键瞄准   ·   F8 返回调试台" :
                  "选择场景即可携带手电、低倍镜和照明弹进入。";
     uiFinalText(renderer_, uiTextRenderer_, {376,516,528,30}, hint, 15, 2, muted);
