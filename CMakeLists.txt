@@ -1157,6 +1157,8 @@ if(MSVC)
     target_compile_options(SaveRepositoryTest PRIVATE /bigobj)
     # App owns the live game state and can exceed the normal COFF debug section limit.
     set_property(SOURCE src/app.cpp APPEND PROPERTY COMPILE_OPTIONS /bigobj)
+    # Full MSVC debug information for the save schema also exceeds the COFF limit.
+    set_property(SOURCE src/save_repository.cpp APPEND PROPERTY COMPILE_OPTIONS /bigobj)
 endif()
 raidline_add_test(
     ChestRigLayoutTest

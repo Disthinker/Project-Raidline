@@ -27,3 +27,8 @@
 道路、草土和铺装使用现有资源。建筑、家具与部分作业物使用功能占位图形。用户于 2026-12-10 验收候选 `678c61dc20ce`，授权提交、推送及创建 PR，并要求 Windows 和 Ubuntu 检查通过后合并。
 
 基线为已合并 PR #238 的 `41c95553c297`。 [批准方案](<E:/美术资源生成/outputs/RL-HOME-TOWN-FULL-v3.0/实施方案.md>) · [定向回归](<E:/RaidlineBuild/verification/home-town-full-v3/final-focused.log>) · [全量回归](<E:/RaidlineBuild/verification/home-town-full-v3/full-ctest.log>) · [地图画面](<E:/RaidlineBuild/verification/home-town-full-v3/visual/town-map.png>) · [候选指纹](<E:/RaidlineBuild/verification/home-town-full-v3/candidate.json>) · [入口核对](<E:/RaidlineBuild/verification/home-town-full-v3/desktop-receipt.json>)
+
+## Windows CI 构建修正
+
+PR #239 的 Windows Debug 编译在存档实现上报告 MSVC C1128。仅为这一源文件使用大对象格式 `/bigobj`，保留调试信息、已有断言及性能门槛。桌面试玩程序继续使用已验收的 `678c61dc20ce`。[首次构建日志](https://github.com/Disthinker/Project-Raidline/actions/runs/48456268571/job/148845096227)
+本机使用完整调试信息单独编译该文件成功。重新构建并执行 Windows 全量 CTest，3729/3729 通过。
