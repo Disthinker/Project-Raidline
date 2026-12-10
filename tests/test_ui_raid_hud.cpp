@@ -1,4 +1,5 @@
 #include "app.h"
+#include "home_town_rooms.h"
 #include "alpha_content_ids.h"
 #include "inventory_domain.h"
 #include "test_temp_directory.h"
@@ -31,6 +32,15 @@ struct UiRaidHudTestAccess {
     static void range(App &a){a.developerRangePanelOpen_=true;a.renderDeveloperRangePanel();a.developerRangePanelOpen_=false;}
     static void developer(App &a){a.developerWeaponPanelOpen_=true;a.renderDeveloperWeaponPanel();a.developerWeaponPanelOpen_=false;}
     static void performance(App &a){a.developerPerformanceOverlayOpen_=true;a.framePerformance_.record({.21F,2.40F,3.20F,10.86F,16.67F});a.refreshDeveloperPerformanceOverlay();a.renderDeveloperPerformanceOverlay();a.developerPerformanceOverlayOpen_=false;}
+    static bool loadTownTextures(App &a){return a.loadTextures();}
+    static void street(App &a){a.renderBaseWorld();}
+    static bool townOptic(App &app, WeaponOpticMode mode, Vec2 aim) {
+        const auto &world = app.gameFlow_.baseWorld();
+        const Vec2 center{world.playerPosition().x + world.playerSize().x/2,
+                          world.playerPosition().y + world.playerSize().y/2};
+        const auto projection = weaponOpticProjection(mode,center,world.worldSize(),{1280,720},aim);
+        return app.renderWeaponOpticWorld(projection,true,projection.screenToWorld(aim));
+    }
     static void home(App &a){a.tacticalMapOpen_=true;a.renderHomeRegionMap();a.tacticalMapOpen_=false;}
     static void tactical(App &a){a.tacticalMapOpen_=true;a.renderRaidTacticalMap();a.tacticalMapOpen_=false;}
     static void loading(App &a,float progress){a.renderRaidLoadingScreen(publishedContentRegistry().maps().front(),{progress,RaidDeploymentProgressStage::BuildingWorld});}
@@ -854,4 +864,56 @@ TEST_F(UiRaidHudTest, WorldLabelsAvoidAvatarWithoutRelocatingOffscreenInformatio
         const auto shifted = uiFinalWorldLabelBounds({2190, 835, width, 18}, {2200, 820, 64, 80}, shiftedView);
         EXPECT_FLOAT_EQ(shifted.x, 2200 - width - 8); EXPECT_FLOAT_EQ(shifted.y, 835);
     }
+}
+
+TEST_F(UiRaidHudTest, FixedTownMapShowsWestArrivalAndBothPoliceExits)
+{
+    auto &flow = A::flow(*app);
+    ASSERT_TRUE(flow.returnToMainMenu());
+    const auto trial = path / "town";
+    flow.configurePersistence(trial);
+    ASSERT_TRUE(flow.startNewGame("fixed-town-arrival",true,kFixedHomeTownLayout));
+    A::text(*app).setLanguage(UiLanguage::SimplifiedChinese);
+    const char *output = std::getenv("RAIDLINE_TOWN_REVIEW_DIR");
+    if (output && *output) {
+        std::filesystem::create_directories(output);
+        ASSERT_TRUE(A::loadTownTextures(*app));
+        clear();
+        A::street(*app);
+        ASSERT_TRUE(SDL_RenderPresent(renderer));
+        ASSERT_TRUE(IMG_SavePNG(surface,(std::filesystem::path(output)/"town-west-arrival.png").string().c_str()));
+        std::filesystem::copy_file(trial / "profile.json",
+            std::filesystem::path(output) / "west-arrival.json",std::filesystem::copy_options::overwrite_existing);
+    }
+    clear();
+    A::home(*app);
+    ASSERT_TRUE(SDL_RenderPresent(renderer));
+    EXPECT_GT(bright({192,114,896,504}),300U);
+    if (output && *output)
+        ASSERT_TRUE(IMG_SavePNG(surface,(std::filesystem::path(output)/"town-map.png").string().c_str()));
+    const auto *station = findHomeTownRoom("police");
+    ASSERT_NE(station,nullptr);
+    ASSERT_EQ(station->doors.size(),2U);
+    ASSERT_TRUE(flow.baseWorld().setTownRoom(station->id,station->doors[1].insidePoint));
+    if (output && *output) {
+        clear();
+        A::street(*app);
+        ASSERT_TRUE(SDL_RenderPresent(renderer));
+        ASSERT_TRUE(IMG_SavePNG(surface,(std::filesystem::path(output)/"town-police-interior.png").string().c_str()));
+        for (const auto mode : {WeaponOpticMode::Low, WeaponOpticMode::High}) {
+            clear();
+            ASSERT_TRUE(A::townOptic(*app,mode,{590,390}));
+            ASSERT_TRUE(SDL_RenderPresent(renderer));
+            const auto filename = mode == WeaponOpticMode::High ? "town-police-high.png" : "town-police-low.png";
+            ASSERT_TRUE(IMG_SavePNG(surface,(std::filesystem::path(output)/filename).string().c_str()));
+        }
+    }
+    clear();
+    A::home(*app);
+    ASSERT_TRUE(SDL_RenderPresent(renderer));
+    // Player and both independent exits are projected from their actual room coordinates.
+    EXPECT_GT(bright({200,290,200,150}),4U);
+    EXPECT_GT(bright({600,520,145,95}),4U);
+    if (output && *output)
+        ASSERT_TRUE(IMG_SavePNG(surface,(std::filesystem::path(output)/"town-police-map.png").string().c_str()));
 }

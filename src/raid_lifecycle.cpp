@@ -2,6 +2,7 @@
 #include "raid_credential_extraction.h"
 #include "tactical_device_domain.h"
 #include "raid_lifecycle.h"
+#include "home_town_progress.h"
 #include "weapon_ammo_domain.h"
 #include "base_wish_expedition.h"
 
@@ -966,7 +967,7 @@ DeployReceipt executeDeploy(
     const auto &effects=profile.basePlayerEffects;
     if(profile.baseReloadRecovery || (effects && (effects->grenade.flight || effects->grenade.fuse || effects->grenade.explosion || effects->noiseDecoy.flight || effects->noiseDecoy.source)))
         return deployFailure(RaidLifecycleError::InvalidCommand,"Finish the Base player action before deploying",profile.revision);
-    if (!profile.homeFounding.established)
+    if (!profile.homeFounding.established || !homeTownExpeditionReady(profile))
         return deployFailure(RaidLifecycleError::InvalidCommand,
             "Establish your main base before deploying", profile.revision);
     if (profile.baseSiege.warningActive || profile.activeBaseDefense)

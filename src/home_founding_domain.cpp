@@ -1,10 +1,12 @@
 #include "home_founding_domain.h"
+#include "home_town_progress.h"
 #include "base_facility_layout_domain.h"
+#include "alpha_content_ids.h"
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
-const std::array<HomePlotDefinition, 3> &homePlotDefinitions() {
+const std::array<HomePlotDefinition, 3> &homePlotDefinitions(std::uint32_t layoutVersion) {
   static const std::array<HomePlotDefinition, 3> plots{
       {{"home_plot.open_ground",
         "OPEN GROUND",
@@ -26,20 +28,38 @@ const std::array<HomePlotDefinition, 3> &homePlotDefinitions() {
         {{{6330, 650}, {200, 150}},
          {{5960, 1140}, {180, 140}},
          {{7100, 1140}, {200, 120}}}}}};
-  return plots;
+  static const std::array<HomePlotDefinition,3> town{{
+      {"home_plot.town_a","基地 A","北侧住宅与院地，邻近田地与北路。",
+       {{5520,160},{1920,1040}},{6420,960},{{{5940,320},{620,300}}}},
+      {"home_plot.town_b","基地 B","中心连续仓房，留有装卸通道和可修缮房间。",
+       {{4960,3920},{2720,1280}},{6090,4770},
+       {{{6680,4100},{730,310}},{{6680,4450},{730,285}},{{6680,4780},{730,240}}}},
+      {"home_plot.town_c","基地 C","西南小院，靠近食品店和西侧民房。",
+       {{800,5840},{1440,1120}},{1480,6750},{{{1000,6010},{410,245}}}},
+  }};
+  return layoutVersion == kFixedHomeTownLayout ? town : plots;
 }
 
-const HomePlotDefinition *homePlotDefinition(std::string_view id) {
-  for (const auto &plot : homePlotDefinitions())
+const HomePlotDefinition *homePlotDefinition(std::string_view id, std::uint32_t layoutVersion) {
+  for (const auto &plot : homePlotDefinitions(layoutVersion))
     if (plot.id == id)
       return &plot;
   return nullptr;
 }
 
 ProfileState makeNewHomeProfile(std::string profileId,
-                                const ContentRegistry &content) {
+                                const ContentRegistry &content, std::uint32_t layoutVersion) {
   auto profile = makeNewAlphaProfile(std::move(profileId), content);
-  profile.homeFounding = {false, false, {}, 2};
+  profile.homeFounding = {false, false, {}, layoutVersion};
+  if (layoutVersion == kFixedHomeTownLayout) {
+    profile.assets = AssetRegistry{};
+    const auto starter = [&] (const ItemDefinitionId &id, EquipmentSlotKind slot) {
+      static_cast<void>(profile.assets.create(content.item(id), EquippedAssetLocation{slot}));
+    };
+    starter(alpha_content::utilityKnife, EquipmentSlotKind::QuickMelee);
+    starter(alpha_content::backpack, EquipmentSlotKind::Backpack);
+    starter(alpha_content::chestRig, EquipmentSlotKind::ChestRig);
+  }
   profile.regionalOperations.technologyCore.baseSiteDefinitionId = {};
   profile.basePopulation = BasePopulationState{0U, 0U};
   profile.baseWorkforce = {std::nullopt, std::nullopt};
@@ -69,7 +89,7 @@ HomeFoundingPlan queryHomeFounding(const ProfileState &profile,
     return {false, "A main base is already established"};
   if (!validHomeFoundingState(profile))
     return {false, "Invalid pre-base state"};
-  const auto *plot = homePlotDefinition(plotId);
+  const auto *plot = homePlotDefinition(plotId, profile.homeFounding.layoutVersion);
   if (region != kFoundingRegion || !plot)
     return {false, "Invalid founding plot"};
   const float dx = playerCenter.x - plot->corePosition.x;
@@ -80,7 +100,7 @@ HomeFoundingPlan queryHomeFounding(const ProfileState &profile,
   for (const auto &[id, asset] : profile.assets.records()) {
     static_cast<void>(id);
     const auto *ground = std::get_if<BaseGroundAssetLocation>(&asset.location);
-    if (ground && ground->baseSiteDefinitionId == region &&
+    if (ground && ground->townRoomId.empty() && ground->baseSiteDefinitionId == region &&
         ground->position.x >= plot->bounds.position.x &&
         ground->position.y >= plot->bounds.position.y &&
         ground->position.x <= plot->bounds.position.x + plot->bounds.size.x &&
@@ -132,16 +152,17 @@ executeHomeFounding(ProfileState &profile, const ContentRegistry &content,
 
 bool validHomeFoundingState(const ProfileState &profile) {
   const auto version = profile.homeFounding.layoutVersion;
-  if (version != 1U && version != 2U)
+  if (!validHomeTownProgress(profile.homeFounding)) return false;
+  if (version != 1U && version != kLegacyHomeSurveyLayout && version != kFixedHomeTownLayout)
     return false;
   if (version == 1U && (!profile.homeFounding.established ||
                         !profile.homeFounding.plots.empty()))
     return false;
-  if (version == 2U && profile.homeFounding.established &&
+  if (version != 1U && profile.homeFounding.established &&
       profile.homeFounding.plots.empty())
     return false;
   for (const auto &[region, plot] : profile.homeFounding.plots)
-    if (region != kFoundingRegion || !homePlotDefinition(plot))
+    if (region != kFoundingRegion || !homePlotDefinition(plot, version))
       return false;
   if (profile.homeFounding.established)
     return true;

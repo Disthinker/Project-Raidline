@@ -14,6 +14,8 @@
 #include "gameplay_input.h"
 #include "home_perimeter_domain.h"
 #include "home_region_layout.h"
+#include "home_town_rooms.h"
+#include "home_founding_types.h"
 #include "raid_space_spatial_index.h"
 #include "rect.h"
 #include "vec2.h"
@@ -91,10 +93,19 @@ public:
     void configureSite(
         std::string_view siteDefinitionId,
         std::vector<BaseFacilitySpatialOverride> overrides,
-        std::string plotId = {});
+        std::string plotId = {},
+        std::uint32_t layoutVersion = kLegacyHomeSurveyLayout);
     [[nodiscard]] bool surveying() const noexcept { return plotId_ == "survey"; }
     [[nodiscard]] bool hasFoundingPlots() const noexcept { return !plotId_.empty(); }
     [[nodiscard]] const std::string &plotId() const noexcept { return plotId_; }
+    [[nodiscard]] const HomeTownRoom *townRoom() const noexcept { return townRoom_; }
+    [[nodiscard]] const HomeTownDoor *nearbyTownDoor() const;
+    [[nodiscard]] const HomeTownRoom *townDoorRoom(const HomeTownDoor &) const;
+    [[nodiscard]] bool setTownRoom(std::string_view roomId, Vec2 playerCenter,
+        std::span<const HomeTownEnemyState> savedEnemies = {}, bool initialized = false);
+    [[nodiscard]] std::vector<HomeTownEnemyState> townRoomEnemySnapshots() const;
+    void setTownClearanceStage(unsigned stage);
+    void emitTownWorkNoise(Vec2 source, float radius) { emitNoise(source, radius); }
 
     [[nodiscard]] std::optional<BaseFacilityKind> update(
         const BaseInput &input,
@@ -278,6 +289,11 @@ private:
     mutable std::uint64_t playerEffectsGeometryKey_{};
     mutable RaidVisibilityBoundsQuery observationBounds_;
     std::string plotId_;
+    const HomeTownRoom *townRoom_{};
+    EnemyRoster<Vec2> parkedOutdoorEnemies_;
+    unsigned townClearanceStage_{};
+    [[nodiscard]] HomeRegionSafetyZone safetyAt(Vec2 point) const noexcept;
+    std::uint32_t foundingLayoutVersion_{kLegacyHomeSurveyLayout};
     HomeRegionLayout layout_;
     Vec2 playerPosition_{};
     Vec2 playerSize_{40.0F, 52.0F};

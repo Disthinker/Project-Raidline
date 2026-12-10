@@ -1,0 +1,138 @@
+#include "home_town_progress.h"
+#include "alpha_content_ids.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+
+namespace {
+struct Supply { const char* id; unsigned quantity; };
+struct Cache { std::string_view room; std::array<Supply,3> supplies; };
+constexpr Cache caches[] = {
+    {"food", {{{"item.loot.canned_meal",2},{"item.loot.sealed_water",1},{}}}},
+    {"supermarket", {{{"item.loot.sealed_water",2},{"item.loot.cleaning_supplies",1},{}}}},
+    {"repair", {{{"item.loot.machine_tool_set",1},{"item.loot.scrap_parts",1},{}}}},
+    {"electronics", {{{"item.battery.universal",1},{"item.loot.copper_wire_spool",1},{}}}},
+    {"pharmacy", {{{"item.medical.bandage_basic",1},{"item.medical.painkiller_basic",1},{}}}},
+    {"clothes", {{{"item.container.backpack_small",1},{},{}}}},
+    {"school", {{{"item.loot.book_basic",1},{},{}}}},
+    {"clinic", {{{"item.medical.bandage_basic",1},{},{}}}},
+    {"house", {{{"item.loot.canned_meal",1},{},{}}}},
+    {"market", {{{"item.loot.cola_basic",1},{"item.loot.sealed_water",1},{}}}},
+    {"apartments", {{{"item.loot.sealed_water",1},{},{}}}},
+    {"factory", {{{"item.loot.industrial_fasteners",1},{"item.loot.scrap_parts",1},{}}}},
+    {"police", {{{"item.weapon.g17",1},{"item.magazine.9mm_15_pistol",1},{"item.ammunition.9mm_basic",6}}}},
+};
+
+bool fitCarried(ProfileState &profile, const ContentRegistry &content, const ItemDefinition &item, unsigned count) {
+    // A new gun or pack may be too big for a free pocket. Use its empty equipment slot first.
+    if (count==1 && item.equipmentSlot && !equippedAsset(profile,*item.equipmentSlot)) {
+        static_cast<void>(profile.assets.create(item,EquippedAssetLocation{*item.equipmentSlot}));
+        return true;
+    }
+    for (auto slot : {EquipmentSlotKind::Backpack,EquipmentSlotKind::ChestRig}) {
+        const auto owner=equippedAsset(profile,slot);
+        if (!owner) continue;
+        const auto &container=content.item(profile.assets.find(*owner)->definitionId);
+        for (std::uint32_t part=0; part<container.containerCompartments.size(); ++part) {
+            const auto destination=ProfileContainerId::compartment(*owner,part);
+            for (auto orientation : {ItemOrientation::Degrees0,ItemOrientation::Degrees90}) {
+                if (orientation==ItemOrientation::Degrees90 && !item.canRotate) continue;
+                const auto pos=findFirstProfileFit(profile,content,destination,item,orientation);
+                if (!pos) continue;
+                const auto id=profile.assets.create(item,StoredAssetLocation{destination,*pos},count);
+                profile.assets.findMutable(id)->orientation=orientation;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool withinMap(Vec2 pos) {
+    return std::isfinite(pos.x) && std::isfinite(pos.y) && pos.x>=0 && pos.y>=0 &&
+        pos.x<=12800 && pos.y<=7200;
+}
+}
+
+bool homeTownRoomKnown(std::string_view id) {
+    return (id!="market" && std::any_of(std::begin(caches),std::end(caches),[&](const Cache &cache){return cache.room==id;})) ||
+        id=="home_plot.town_a" || id=="home_plot.town_b" || id=="home_plot.town_c";
+}
+
+bool homeTownExpeditionReady(const ProfileState &p) {
+    return p.homeFounding.layoutVersion!=kFixedHomeTownLayout ||
+        (p.homeFounding.established && p.homeFounding.town.returnedFood &&
+         p.homeFounding.town.clearanceSeconds>=kHomeTownClearTotalSeconds);
+}
+
+bool validHomeTownProgress(const HomeFoundingState &f) {
+    const auto &t=f.town;
+    if (f.layoutVersion!=kFixedHomeTownLayout) return t==HomeTownProgress{};
+    if ((!t.roomId.empty() && !homeTownRoomKnown(t.roomId)) ||
+        !withinMap(t.playerPosition) || !withinMap(t.devicePosition) || !std::isfinite(t.clearanceSeconds) ||
+        t.clearanceSeconds<0 || t.clearanceSeconds>kHomeTownClearTotalSeconds ||
+        (!t.deviceRepaired && t.clearanceSeconds>0) ||
+        (t.returnedFood && (!f.established || !t.depletedRooms.contains("food"))) ||
+        t.openedDoors.size()>64 || t.roomEnemies.size()>16) return false;
+    if (t.freightRoomRestored && (!f.plots.contains(kFoundingRegion) || f.plots.at(kFoundingRegion)!="home_plot.town_b")) return false;
+    for (const auto &id:t.depletedRooms) if (id!="market" && !homeTownRoomKnown(id)) return false;
+    for (const auto &[id,enemies]:t.roomEnemies) {
+        if ((!homeTownRoomKnown(id) && id!="street") || enemies.size()>24) return false;
+        std::set<std::uint32_t> unique;
+        for (const auto &enemy:enemies)
+            if (!unique.insert(enemy.localId).second || !withinMap(enemy.position) || enemy.health<0) return false;
+    }
+    return true;
+}
+
+HomeTownActionResult homeTownSearch(ProfileState &profile,const ContentRegistry &content,std::string_view room) {
+    const auto &f=profile.homeFounding;
+    if (profile.pendingRaid || f.layoutVersion!=kFixedHomeTownLayout || room.empty() ||
+        (room=="market" ? !f.town.roomId.empty() : room!=f.town.roomId))
+        return {false,"请进入建筑后搜寻"};
+    const auto cache=std::find_if(std::begin(caches),std::end(caches),[&](const Cache &s){return s.room==room;});
+    if (cache==std::end(caches)) return {false,"这里没有公共物资"};
+    if (f.town.depletedRooms.contains(std::string(room))) return {false,"物资已取走"};
+    if (profile.revision==std::numeric_limits<ProfileRevision>::max()) return {false,"存档版本已满"};
+    ProfileState candidate=profile;
+    for (const auto &s:cache->supplies) {
+        if (!s.id) continue;
+        const auto &item=content.item(ItemDefinitionId{s.id});
+        unsigned remaining=s.quantity;
+        while (remaining) {
+            const unsigned count=std::min(remaining,item.maxStackSize);
+            if (!count || !fitCarried(candidate,content,item,count)) return {false,"随身空间不足，物资仍在原处"};
+            remaining-=count;
+        }
+    }
+    candidate.homeFounding.town.depletedRooms.emplace(room);
+    ++candidate.revision;
+    profile=std::move(candidate);
+    return {true,room=="food" ? "已取得罐头和水，带回选定家址" :
+                 room=="police" ? "已取得手枪、弹匣和 6 发弹药" : "物资已装入随身装备"};
+}
+
+HomeTownActionResult homeTownDeliverFood(ProfileState &profile,const ContentRegistry &content) {
+    const auto &f=profile.homeFounding;
+    if (profile.pendingRaid || f.layoutVersion!=kFixedHomeTownLayout || !f.established ||
+        !f.town.depletedRooms.contains("food")) return {false,"先去食品店取粮并确认家址"};
+    if (f.town.returnedFood) return {false,"首批口粮已入库"};
+    if (profile.revision==std::numeric_limits<ProfileRevision>::max()) return {false,"存档版本已满"};
+    const auto &food=content.item(ItemDefinitionId{"item.loot.canned_meal"});
+    const auto ids=carriedAssetIds(profile);
+    for (const auto id:ids) {
+        const auto *record=profile.assets.find(id);
+        if (record->definitionId!=food.definitionId) continue;
+        const auto destination=ProfileContainerId::stash();
+        const auto pos=findFirstProfileFit(profile,content,destination,food,ItemOrientation::Degrees0);
+        if (!pos) return {false,"仓库空间不足，请先腾出一格"};
+        auto *transfer=profile.assets.findMutable(id);
+        transfer->location=StoredAssetLocation{destination,*pos};
+        transfer->orientation=ItemOrientation::Degrees0;
+        profile.homeFounding.town.returnedFood=true;
+        ++profile.revision;
+        return {true,"口粮已送入家中仓库"};
+    }
+    return {false,"随身需要至少一份罐头"};
+}

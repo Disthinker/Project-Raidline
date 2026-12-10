@@ -2,6 +2,7 @@
 
 #include "base_construction_domain.h"
 #include "base_ground_domain.h"
+#include "home_town_rooms.h"
 
 #include <algorithm>
 #include <array>
@@ -268,9 +269,14 @@ void initializeBaseFacilityLayouts(
         {
             const BaseFacilityDefinitionId definitionId{
                 facility.definitionId};
-            if (profile.baseConstruction.facilities.contains(definitionId))
-                siteLayout.try_emplace(
-                    definitionId, facility.normalizedCenter);
+            if (profile.baseConstruction.facilities.contains(definitionId)) {
+                Vec2 center=facility.normalizedCenter;
+                const auto plot=profile.homeFounding.plots.find(site.id);
+                if (profile.homeFounding.layoutVersion==kFixedHomeTownLayout &&
+                    plot!=profile.homeFounding.plots.end())
+                    center=homeTownFacilityCenter(plot->second,facility.definitionId).value_or(center);
+                siteLayout.try_emplace(definitionId,center);
+            }
         }
     }
 }

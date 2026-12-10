@@ -8,6 +8,10 @@
 #include "game_session.h"
 #include "game_flow_ui_command.h"
 
+inline constexpr Vec2 kHomeTownMarketStall{4540.F,2780.F};
+inline constexpr Vec2 kHomeTownWarehouseAnnex{1110.F,630.F};
+inline constexpr Vec2 kHomeTownCulvertWork{12170.F,3520.F};
+
 enum class GameFlowState
 {
     MainMenu,
@@ -34,7 +38,8 @@ public:
 
     void configurePersistence(std::filesystem::path directory);
 
-    [[nodiscard]] bool startNewGame(std::string profileId, bool survey = false);
+    [[nodiscard]] bool startNewGame(std::string profileId, bool survey = false,
+                                    std::uint32_t layoutVersion = kLegacyHomeSurveyLayout);
     [[nodiscard]] bool establishHome(std::string_view plotId);
     [[nodiscard]] bool continueGame();
     [[nodiscard]] ProfileUiSubmission requestBaseWorldUiCommand(const BaseWorldUiCommand &, std::string transactionId);
@@ -49,6 +54,7 @@ public:
         std::vector<RaidSquadLoadout> squad = {},
         std::optional<RaidSquadRole> specialistRescue = std::nullopt);
     [[nodiscard]] bool completeDeploy(std::uint64_t requestId);
+    [[nodiscard]] ProfileUiSubmission requestWorldDurabilityBarrier();
     [[nodiscard]] bool completeReturnToMainMenu(std::uint64_t requestId);
     [[nodiscard]] bool completeReturnToBase(std::uint64_t requestId);
     [[nodiscard]] bool completeEnterDeveloperRange(std::uint64_t requestId);
@@ -70,6 +76,10 @@ public:
     void updateBase(
         const BaseInput &input,
         float deltaTime);
+
+    [[nodiscard]] std::string townInteractionPrompt() const;
+    [[nodiscard]] std::string takeTownNotice();
+    [[nodiscard]] std::optional<Rect> townTowBounds() const noexcept;
 
     void closeBaseFacility() noexcept;
 
@@ -174,6 +184,20 @@ public:
 
 private:
     void syncBaseWorldSite();
+    void resetTownInteraction();
+    void restoreTownSpace();
+    void updateTownAction(BaseInput &input, float seconds);
+    void updateTownTow(Vec2 oldPlayerCenter);
+    void syncTownEnemies();
+    bool storeTownScene();
+    void switchTownDoor();
+    std::string townNotice_;
+    std::string townHoldTarget_;
+    float townHoldSeconds_{};
+    float townClearRemainder_{};
+    bool townTowing_{};
+    Vec2 townTowCenter_{};
+    float townTowTravel_{};
     [[nodiscard]] BaseGroundAccess baseGroundAccess() const noexcept;
     [[nodiscard]] BaseGroundAccess baseGroundPlacementAccess(
         Vec2 worldPosition) const;

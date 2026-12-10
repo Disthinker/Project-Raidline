@@ -15,8 +15,12 @@ enum class HomeRegionDistrictKind : std::uint8_t
     Highway,
     OpenGround,
     Greenbelt,
-    RoadsideService
+    RoadsideService,
+    TownField,
+    TownLandmark
 };
+
+enum class HomeTownRisk : std::uint8_t { Low, Medium, High };
 
 struct HomeRegionDistrictSnapshot
 {
@@ -24,6 +28,9 @@ struct HomeRegionDistrictSnapshot
     HomeRegionDistrictKind kind{HomeRegionDistrictKind::OpenGround};
     ContentRect bounds;
     Vec2 labelPosition{};
+    std::string_view displayName{};
+    HomeTownRisk risk{HomeTownRisk::Low};
+    std::string_view stableId{};
 
     friend bool operator==(
         const HomeRegionDistrictSnapshot &left,
@@ -32,7 +39,8 @@ struct HomeRegionDistrictSnapshot
         return left.instanceId == right.instanceId &&
             left.kind == right.kind && left.bounds == right.bounds &&
             left.labelPosition.x == right.labelPosition.x &&
-            left.labelPosition.y == right.labelPosition.y;
+            left.labelPosition.y == right.labelPosition.y && left.displayName == right.displayName &&
+            left.risk == right.risk && left.stableId == right.stableId;
     }
 };
 
@@ -51,6 +59,7 @@ struct HomeRegionLayout
     std::vector<RaidOutdoorPropSnapshot> props;
     std::vector<ContentRect> movementBlockers;
     std::uint64_t layoutHash{};
+    RaidGeneratedMapLayout fixedTownArt;
 
 };
 
@@ -58,10 +67,12 @@ struct HomeRegionLayout
     std::string_view siteDefinitionId);
 
 [[nodiscard]] HomeRegionLayout generateFoundingHomeRegionLayout(
-    std::string_view siteDefinitionId, std::string_view plotId);
+    std::string_view siteDefinitionId, std::string_view plotId, std::uint32_t layoutVersion = 2U);
+void updateTownCulvertGeometry(HomeRegionLayout &, unsigned clearedStages);
 
 [[nodiscard]] std::uint64_t homeRegionLayoutHash(
     const HomeRegionLayout &layout) noexcept;
 
 [[nodiscard]] const char *homeRegionDistrictName(
     HomeRegionDistrictKind kind) noexcept;
+[[nodiscard]] std::string_view homeRegionDistrictLabel(const HomeRegionDistrictSnapshot &) noexcept;

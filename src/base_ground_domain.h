@@ -22,6 +22,7 @@ struct BaseGroundAccess
     float interactionRange{72.0F};
     std::optional<BaseGroundPlacementContext> placementContext;
     bool managementAccess{};
+    std::string townRoomId;
 };
 
 struct DropBaseGroundAssetCommand
@@ -113,17 +114,19 @@ struct BaseGroundAssetProjection
 [[nodiscard]] std::vector<BaseGroundAssetProjection>
 projectBaseGroundAssets(
     const ProfileState &profile,
-    const RegionalBaseSiteDefinitionId &siteDefinitionId);
+    const RegionalBaseSiteDefinitionId &siteDefinitionId,
+    std::string_view townRoomId = {});
 
 [[nodiscard]] std::vector<ContentRect>
 projectBaseGroundMovementBlockers(
     const ProfileState &profile,
     const ContentRegistry &content,
-    const RegionalBaseSiteDefinitionId &siteDefinitionId);
+    const RegionalBaseSiteDefinitionId &siteDefinitionId,
+    std::string_view townRoomId = {});
 
 [[nodiscard]] std::optional<BaseGroundAssetProjection>
 nearestBaseGroundAsset(
     const ProfileState &profile,
     const RegionalBaseSiteDefinitionId &siteDefinitionId,
     Vec2 point,
-    float maximumDistance) noexcept;
+    float maximumDistance, std::string_view townRoomId = {}) noexcept;

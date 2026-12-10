@@ -1,5 +1,6 @@
 // Implementation of the App class
 #include "app.h"
+#include "home_town_rooms.h"
 #include "ui_field_canvas.h"
 #include "ui_pixel_font.h"
 #include "ui_raid_world_viewport.h"
@@ -2542,7 +2543,7 @@ void App::handlePauseMenuCommand(PauseMenuCommand command)
             break;
         }
         if(gameSession_.developerRangeActive())static_cast<void>(gameFlow_.leaveDeveloperRange());
-        trackProfileUiSubmission(gameSession_.requestWorldDurabilityBarrier(),[this](const ProfileUiCompletion &completion) {
+        trackProfileUiSubmission(gameFlow_.requestWorldDurabilityBarrier(),[this](const ProfileUiCompletion &completion) {
             if(!completion.succeeded){uiMessage_=completion.message;return;}
             if(!gameFlow_.completeReturnToMainMenu(completion.requestId)){uiMessage_="CHANGES SAVED | REOPEN THE PAGE";return;}
             closeInventory();medicalWheelOpen_=false;medicalWheelOptions_.clear();cancelMagazineWheel();cancelThrowableUi();
@@ -2629,7 +2630,7 @@ void App::handleMainMenuCommand(MainMenuCommand command)
         const auto ticks = std::chrono::system_clock::now()
             .time_since_epoch().count();
         if (!gameFlow_.startNewGame(
-                "profile-" + std::to_string(ticks), true))
+                "profile-" + std::to_string(ticks), true, kFixedHomeTownLayout))
         {
             uiMessage_ = gameSession_.persistenceMessage();
             return;
@@ -3262,6 +3263,8 @@ void App::updateBase(float deltaTime)
     const auto actionMessageBefore=gameSession_.persistenceMessage();
     if(profileUiBusy())return;
     gameFlow_.updateBase(input, deltaTime);
+    if (auto notice = gameFlow_.takeTownNotice(); !notice.empty())
+        uiMessage_ = std::move(notice);
     samplePlayerWeaponPose(input, deltaTime);
     if((input.cycleFireModeJustPressed || !input.raidReloadIntents.empty() ||
         input.lightJustPressed || input.lightJustReleased || input.weaponSlotJustPressed) &&
@@ -4243,7 +4246,7 @@ void App::requestQuitAfterInventory()
     }
     if(gameFlow_.state()==GameFlowState::MainMenu){running_=false;return;}
     if(gameSession_.developerRangeActive())static_cast<void>(gameFlow_.leaveDeveloperRange());
-    trackProfileUiSubmission(gameSession_.requestWorldDurabilityBarrier(),[this](const ProfileUiCompletion &completion) {
+    trackProfileUiSubmission(gameFlow_.requestWorldDurabilityBarrier(),[this](const ProfileUiCompletion &completion) {
         if(completion.succeeded)running_=false;else uiMessage_=completion.message;
     });
 }
@@ -5367,12 +5370,13 @@ void App::processEvents()
             !gameFlow_.activeBaseFacility() &&
             event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
         {
-            if (event.key.scancode == SDL_SCANCODE_E && gameFlow_.baseWorld().surveying())
+            if (event.key.scancode == SDL_SCANCODE_E && gameFlow_.baseWorld().surveying() &&
+                !gameFlow_.baseWorld().townRoom())
             {
                 const auto &world = gameFlow_.baseWorld();
                 const Vec2 center{world.playerPosition().x + world.playerSize().x*0.5F,
                     world.playerPosition().y + world.playerSize().y*0.5F};
-                for (const auto &plot : homePlotDefinitions())
+                for (const auto &plot : homePlotDefinitions(world.layout().layoutVersion))
                 {
                     const float dx = center.x - plot.corePosition.x, dy = center.y - plot.corePosition.y;
                     if (dx*dx + dy*dy <= 140.0F*140.0F)
@@ -5568,7 +5572,7 @@ void App::processEvents()
 
         if (gameFlow_.state() == GameFlowState::Base &&
             gameSession_.playerGameplayContext().coreBuildAvailable &&
-            !pauseMenu_.isOpen() &&
+            !gameFlow_.baseWorld().townRoom() && !pauseMenu_.isOpen() &&
             event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
             event.key.scancode == SDL_SCANCODE_B)
         {
@@ -6003,7 +6007,7 @@ void App::handleDeveloperPanelClick(MousePosition position)
     case DeveloperPanelActionKind::EnterTestRange:
         if(gameSession_.developerRangeActive()) {
             static_cast<void>(gameFlow_.leaveDeveloperRange());developerRangePanelOpen_=false;developerWeaponPanelOpen_=false;
-        } else trackProfileUiSubmission(gameSession_.requestWorldDurabilityBarrier(),[this](const ProfileUiCompletion &completion) {
+        } else trackProfileUiSubmission(gameFlow_.requestWorldDurabilityBarrier(),[this](const ProfileUiCompletion &completion) {
             if(!completion.succeeded){uiMessage_=completion.message;return;}
             if(!gameFlow_.completeEnterDeveloperRange(completion.requestId)){uiMessage_="RANGE REQUIRES AN IDLE BASE";return;}
             closeInventory();tacticalMapOpen_=false;medicalWheelOpen_=false;developerWeaponPanelOpen_=false;
@@ -10893,7 +10897,7 @@ UiVisibilityField playerVisibilityField(Vec2 center, Vec2 aim, Vec2 facing, floa
 }
 }
 
-void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
+void App::renderBaseOutdoorGeometry(Rect visible, bool terrainOnly)
 {
     const BaseWorld &world = gameFlow_.baseWorld();
     const Vec2 worldSize = world.worldSize();
@@ -10926,7 +10930,15 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
             span.length * cellWidth + 0.5F, cellHeight + 0.5F};
         SDL_RenderFillRect(renderer_, &bounds);
     }
-    for (const RaidOutdoorRoadCell &road : projection.roadCells)
+    if (layout.layoutVersion == kFixedHomeTownLayout)
+    {
+        const ContentRect ground{{0,0},worldSize};
+        const ContentRect view{visible.position,visible.size};
+        frontierSurfaceArt_.draw(renderer_,layout.fixedTownArt,ground,view,
+            static_cast<int>(layout.columns),static_cast<int>(layout.rows),0);
+        frontierRoadArt_.draw(renderer_,layout.fixedTownArt,ground,view,&frontierSurfaceArt_);
+    }
+    else for (const RaidOutdoorRoadCell &road : projection.roadCells)
     {
         if (road.kind == RaidOutdoorRoadKind::Primary)
             SDL_SetRenderDrawColor(renderer_, 91, 91, 83, 255);
@@ -10957,7 +10969,7 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
     SDL_RenderRect(renderer_, &parcel);
 
     if (world.hasFoundingPlots())
-        for (const auto &plot : homePlotDefinitions())
+        for (const auto &plot : homePlotDefinitions(world.layout().layoutVersion))
         {
             const SDL_FRect bounds{plot.bounds.position.x,plot.bounds.position.y,plot.bounds.size.x,plot.bounds.size.y};
             SDL_SetRenderDrawColor(renderer_, 165,180,120,180);
@@ -11086,6 +11098,17 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
         }
 
     }
+    if (layout.layoutVersion == kFixedHomeTownLayout)
+        renderHomeTownStreetDetails(visible);
+}
+
+void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
+{
+    const BaseWorld &world = gameFlow_.baseWorld();
+    if (const auto *room = world.townRoom())
+        renderHomeTownInterior(*room);
+    else
+        renderBaseOutdoorGeometry(visible, terrainOnly);
 
     const auto &observation = world.observation();
     const bool walkingView = !baseConstructionPanelOpen_ && !basePlacementState_ && !baseFixedFacilityPlacementState_;
@@ -11173,8 +11196,8 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
         renderProfileAsset(*asset, bounds, cellSize, 255, false, false);
     }
 
-    renderBaseFortifications(walkingView);
-    if (walkingView) renderEmptyPlayerCorpses(true);
+    if (!world.townRoom()) renderBaseFortifications(walkingView);
+    if (walkingView && !world.townRoom()) renderEmptyPlayerCorpses(true);
     if (!terrainOnly) renderBaseWorldActivity(visible, drawAvatar);
 }
 
@@ -11251,27 +11274,32 @@ void App::renderBaseWorldActivity(Rect visible, bool drawAvatar)
 void App::renderBaseLandmarks(Rect visible, bool useVisibility)
 {
     const auto &world = gameFlow_.baseWorld();
+    if (world.layout().layoutVersion == kFixedHomeTownLayout) {
+        renderHomeTownSigns(visible, useVisibility);
+        if (world.townRoom()) return;
+    }
     const auto &projection = world.outdoorPresentation({visible.position, visible.size});
     const auto pointVisible = [&](Vec2 p) {
         return !useVisibility || raidVisibilityV6_.visiblePoint(p);
     };
-    if (world.surveying() && pointVisible(kFoundingCamp.position))
-        renderWorldLabel(kFoundingCamp.position.x, kFoundingCamp.position.y - 26,
+    const auto camp = world.baseParcel().position;
+    if (world.surveying() && pointVisible(camp))
+        renderWorldLabel(camp.x, camp.y - 26,
             "TEMPORARY SUPPLY POINT - SHARED STASH");
     if (world.hasFoundingPlots())
-        for (const auto &plot : homePlotDefinitions()) {
+        for (const auto &plot : homePlotDefinitions(world.layout().layoutVersion)) {
             const Vec2 label{plot.bounds.position.x + 24, plot.bounds.position.y + 24};
             if (pointVisible(label)) renderWorldLabel(label.x, label.y, plot.name.data());
             if (world.surveying() && pointVisible(plot.corePosition))
                 renderWorldLabel(plot.corePosition.x - 120, plot.corePosition.y + 34, "E INSPECT BASE SITE");
         }
-    for (const auto &prop : projection.props) {
+    if (world.layout().layoutVersion != kFixedHomeTownLayout) for (const auto &prop : projection.props) {
         if (!useVisibility || raidVisibilityV6_.visibleLandmarkFace({prop.bounds.position, prop.bounds.size}))
             renderWorldLabel(prop.bounds.position.x + 3, prop.bounds.position.y + 3, raidOutdoorPropLabel(prop.kind));
     }
     for (const auto &district : projection.districts) {
         if (pointVisible(district.labelPosition))
-            renderWorldLabel(district.labelPosition.x, district.labelPosition.y, homeRegionDistrictName(district.kind));
+            renderWorldLabel(district.labelPosition.x, district.labelPosition.y, homeRegionDistrictLabel(district));
     }
     const auto &profile = gameSession_.profile();
     const auto &registry = publishedContentRegistry();
@@ -11411,6 +11439,8 @@ void App::renderBaseWorldInteractionHud()
             ? fmt::format(fmt::runtime(zh ? "E · 拾取 {} ×{}" : "E · Pick up {} ×{}"), name, ground->quantity)
             : fmt::format(fmt::runtime(zh ? "E · 打开 {}" : "E · Open {}"), name);
     }
+    else if (const auto townPrompt = gameFlow_.townInteractionPrompt(); !townPrompt.empty())
+        prompt = townPrompt;
     else if (const auto facility = world.interactableFacility())
         prompt = fmt::format(fmt::runtime(zh ? "E · 打开 {}" : "E · Open {}"),
             uiBaseFacilityShortName(*facility, uiTextRenderer_.language()));
@@ -12668,6 +12698,10 @@ void App::renderHomeRegionMap()
                           static_cast<float>(kWindowHeight)};
     const SDL_FRect panel{104.0F, 54.0F, 1072.0F, 612.0F};
     const SDL_FRect chart{192.0F, 114.0F, 896.0F, 504.0F};
+    if (const auto *room = world.townRoom()) {
+        renderHomeTownRoomMap(*room, panel, chart);
+        return;
+    }
     const float cellWidth = chart.w / static_cast<float>(layout.columns);
     const float cellHeight = chart.h / static_cast<float>(layout.rows);
     const auto screenPoint = [chart, worldSize](Vec2 point)
@@ -12710,8 +12744,8 @@ void App::renderHomeRegionMap()
         const SDL_FRect terrain{
             chart.x + static_cast<float>(span.firstColumn) * cellWidth,
             chart.y + static_cast<float>(span.row) * cellHeight,
-            static_cast<float>(span.length) * cellWidth + 0.25F,
-            cellHeight + 0.25F};
+            std::ceil(static_cast<float>(span.length) * cellWidth),
+            std::ceil(cellHeight)};
         SDL_RenderFillRect(renderer_, &terrain);
     }
 
@@ -12726,8 +12760,8 @@ void App::renderHomeRegionMap()
         const SDL_FRect roadCell{
             chart.x + static_cast<float>(road.column) * cellWidth,
             chart.y + static_cast<float>(road.row) * cellHeight,
-            cellWidth + 0.25F,
-            cellHeight + 0.25F};
+            std::ceil(cellWidth),
+            std::ceil(cellHeight)};
         SDL_RenderFillRect(renderer_, &roadCell);
     }
 
@@ -12750,12 +12784,12 @@ void App::renderHomeRegionMap()
     SDL_SetRenderDrawColor(renderer_, 126, 224, 174, 255);
     SDL_RenderRect(renderer_, &baseBounds);
     if (world.hasFoundingPlots())
-        for (const auto &plot : homePlotDefinitions())
+        for (const auto &plot : homePlotDefinitions(world.layout().layoutVersion))
         {
             const auto bounds = screenRect(plot.bounds);
             SDL_SetRenderDrawColor(renderer_,210,201,129,240);
             SDL_RenderRect(renderer_, &bounds);
-            uiFinalTextAt(renderer_,uiTextRenderer_,bounds.x,std::min(chart.y+chart.h-18.0F,bounds.y+bounds.h+4.0F),plot.name.data(),std::max(40.0F, 1136.0F-(bounds.x)),11,1);
+            uiFinalTextAt(renderer_,uiTextRenderer_,bounds.x+4,std::min(chart.y+chart.h-18.0F,layout.layoutVersion==kFixedHomeTownLayout ? bounds.y+4 : bounds.y+bounds.h+4),plot.name.data(),std::max(40.0F, 1136.0F-(bounds.x)),11,1);
         }
     for (const BaseFacility &facility : world.facilities())
     {
@@ -12787,10 +12821,15 @@ void App::renderHomeRegionMap()
 
     for (const HomeRegionDistrictSnapshot &district : layout.districts)
     {
-        const Vec2 label = district.kind == HomeRegionDistrictKind::Base
+        Vec2 label = district.kind == HomeRegionDistrictKind::Base
             ? Vec2{baseBounds.x, std::clamp(baseBounds.y+baseBounds.h+4.0F,114.0F,600.0F)}
             : screenPoint(district.labelPosition);
-        uiFinalTextAt(renderer_,uiTextRenderer_,label.x,label.y,homeRegionDistrictName(district.kind),std::max(40.0F, 1136.0F-(label.x)),11,1);
+        if (layout.layoutVersion == kFixedHomeTownLayout) {
+            if (district.stableId == "electronics" || district.stableId == "clothes")
+                label.y += 14;
+            if (district.stableId == "east_culvert") label.x = std::min(label.x, chart.x+chart.w-56);
+        }
+        uiFinalTextAt(renderer_,uiTextRenderer_,label.x,label.y,homeRegionDistrictLabel(district),std::max(40.0F, 1136.0F-(label.x)),11,1);
     }
 
     for (const BaseGroundAssetProjection &ground :
@@ -12811,8 +12850,10 @@ void App::renderHomeRegionMap()
     SDL_RenderLine(renderer_, player.x, player.y - 7.0F,
                    player.x, player.y + 7.0F);
 
-    uiFinalTextAt(renderer_,uiTextRenderer_,144.0F,76.0F,"HOME REGION MAP | M/ESC CLOSE | WORLD CONTINUES",992,15,1);
-    uiFinalTextAt(renderer_,uiTextRenderer_,144.0F,638.0F,world.canAccessStash()
+    uiFinalTextAt(renderer_,uiTextRenderer_,144.0F,76.0F,layout.layoutVersion==kFixedHomeTownLayout ? "小镇地图  ·  M / Esc 关闭" : "HOME REGION MAP | M/ESC CLOSE | WORLD CONTINUES",992,15,1);
+    if (world.layout().layoutVersion == kFixedHomeTownLayout)
+        uiFinalTextAt(renderer_,uiTextRenderer_,144,638,homeTownMapObjective(),992,13,1);
+    else uiFinalTextAt(renderer_,uiTextRenderer_,144.0F,638.0F,world.canAccessStash()
             ? "WAREHOUSE LINK: CONNECTED INSIDE BASE PARCEL"
             : "WAREHOUSE LINK: DISCONNECTED OUTSIDE BASE PARCEL",992,12,1);
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
@@ -14450,7 +14491,7 @@ void App::renderBase()
     renderBaseDefenseHud();
     if (homeFoundingPrompt_)
     {
-        const auto *plot = homePlotDefinition(*homeFoundingPrompt_);
+        const auto *plot = homePlotDefinition(*homeFoundingPrompt_,founding.layoutVersion);
         if (plot)
         {
             uiFinalPanel(renderer_, {310,220,660,255}, true);

@@ -5,6 +5,8 @@
 #include "game_session.h"
 #include "base_defense_preparation.h"
 #include "home_founding_domain.h"
+#include "home_town_progress.h"
+#include "alpha_content_ids.h"
 
 #include "base_construction_domain.h"
 #include "base_emergency_power_domain.h"
@@ -167,7 +169,10 @@ std::optional<BaseFacilityKind> GameSession::updateBaseWorld(
     const bool needsPerimeter = !profile_.homePerimeter.activeOuting &&
         (existingPerimeter == profile_.homePerimeter.sites.end() ||
          existingPerimeter->second.cycleIndex != homePerimeterCycleIndex(profile_.worldClock));
-    if (profile_.homeFounding.established && !baseDefenseActive() && needsPerimeter)
+    const bool indoors=baseWorld.townRoom()!=nullptr;
+    const bool fixedTown=profile_.homeFounding.layoutVersion==kFixedHomeTownLayout &&
+        perimeterSite==kFoundingRegion && !baseDefenseActive();
+    if (profile_.homeFounding.established && !baseDefenseActive() && !fixedTown && needsPerimeter)
     {
         ProfileState candidate = profile_;
         std::erase_if(candidate.baseCorpses,[&](const auto &corpse){return corpse.activity.activity==WeaponActionActivity::BaseDaily && corpse.activity.baseSiteDefinitionId==perimeterSite;});
@@ -198,12 +203,20 @@ std::optional<BaseFacilityKind> GameSession::updateBaseWorld(
     }
     const auto perimeterSnapshot = profile_.homePerimeter.sites.find(
         perimeterSite);
-    baseWorld.configureHomePerimeter(
+    if (!fixedTown) baseWorld.configureHomePerimeter(
         perimeterSnapshot == profile_.homePerimeter.sites.end()
             ? nullptr : &perimeterSnapshot->second);
     const auto restorePerimeterRuntime = [&]()
     {
         baseWorld.discardUncommittedShot();
+        if (fixedTown) {
+            const auto &town=profile_.homeFounding.town;
+            const auto saved=town.roomEnemies.find(indoors ? town.roomId : "street");
+            const auto center=playerGameplayContext().playerCenter;
+            if (saved!=town.roomEnemies.end())
+                static_cast<void>(baseWorld.setTownRoom(town.roomId,center,saved->second,true));
+            return;
+        }
         baseWorld.configureHomePerimeter(nullptr);
         const auto persisted = profile_.homePerimeter.sites.find(perimeterSite);
         if (persisted != profile_.homePerimeter.sites.end())
@@ -215,8 +228,8 @@ std::optional<BaseFacilityKind> GameSession::updateBaseWorld(
             projectBaseGroundMovementBlockers(
                 profile_,
                 publishedContentRegistry(),
-                RegionalBaseSiteDefinitionId{baseWorld.siteDefinitionId()}));
-        if (!baseWorld.configureFortifications(profile_.baseFortifications, publishedContentRegistry()))
+                RegionalBaseSiteDefinitionId{baseWorld.siteDefinitionId()}, profile_.homeFounding.town.roomId));
+        if (!indoors && !baseWorld.configureFortifications(profile_.baseFortifications, publishedContentRegistry()))
         {
             persistenceMessage_ = "Invalid base fortification projection";
             return std::nullopt;
@@ -434,6 +447,60 @@ std::optional<BaseFacilityKind> GameSession::updateBaseWorld(
     {
         finishBaseDefenseFrame(baseWorld, deltaTime);
         if(baseDefenseActive())finishBasePlayerFrame(input,deltaTime,weaponActionDelta);
+        return facility;
+    }
+    if (fixedTown) {
+        const auto &content=publishedContentRegistry();
+        const auto damage=baseWorld.perimeterDamageObservation();
+        const bool hasHit=damage && damage->baseDamage>0;
+        if (baseWorld.melee().result().attempted)
+            static_cast<void>(commitPlayerMelee(baseWorld,true));
+        if (hasHit || dailyGrenadeDamage || !baseWorld.perimeterRemovalsLastUpdate().empty()) {
+            ProfileState candidate=profile_;
+            auto &town=candidate.homeFounding.town;
+            town.roomEnemies[indoors ? town.roomId : "street"]=baseWorld.townRoomEnemySnapshots();
+            town.playerPosition=playerGameplayContext().playerCenter; town.hasPlayerPosition=true;
+            for (const auto &enemy:baseWorld.perimeterRemovalsLastUpdate()) {
+                if (enemy.reason!=EnemyRemovalReason::Death) continue;
+                const auto identity="town-removed:"+town.roomId+":"+std::to_string(enemy.id);
+                if (!candidate.committedTransactions.insert(identity).second) continue;
+                static_cast<void>(candidate.assets.create(content.item(alpha_content::lootScrap),
+                    BaseGroundAssetLocation{perimeterSite,enemy.position,town.roomId}));
+            }
+            const auto hit=[&](const IncomingDamageCommand &command) {
+                const auto receipt=executeIncomingDamageForHomePerimeterCandidate(candidate,content,command,
+                    {candidate.revision,nextRaidTransaction("town-room-hit")},perimeterSite);
+                if (!receipt.succeeded) {persistenceMessage_=receipt.message; return false;}
+                lastIncomingDamage_=receipt.resolution;
+                return true;
+            };
+            if (dailyGrenadeDamage && !hit(*dailyGrenadeDamage)) return facility;
+            if (hasHit && candidate.currentHealth>0 && !hit({damage->baseDamage,damage->region,damage->penetration,
+                damage->armorDamage,damage->weakPoint,{}})) return facility;
+            const bool rescued=candidate.currentHealth<=0;
+            if (rescued) {
+                // The survey has no Base clock/economy yet. Use the same rescue health
+                // as a normal outing while preserving its zero-clock invariant.
+                if (candidate.homeFounding.established && homePerimeterOutingActive(candidate,perimeterSite) &&
+                    !prepareDailyOutingEndCandidate(candidate,baseWorld,true)) return facility;
+                candidate.currentHealth=kHomePerimeterRescueHealth; candidate.medicalStatus={};
+                auto point=kHomeTownSurveyCamp.position;
+                point.x+=kHomeTownSurveyCamp.size.x/2; point.y+=kHomeTownSurveyCamp.size.y/2;
+                if (candidate.homeFounding.established)
+                    point=homePlotDefinition(candidate.homeFounding.plots.at(kFoundingRegion),kFixedHomeTownLayout)->corePosition;
+                town.roomId.clear(); town.playerPosition=point;
+                candidate.basePlayerEffects.reset();
+            }
+            if (candidate.revision==profile_.revision) ++candidate.revision;
+            if (!commitProfileCandidate(std::move(candidate),rescued)) {restorePerimeterRuntime();return facility;}
+            worldClockDirty_=true;
+            if (rescued) {
+                raidActionState_.cancel(); cancelPlayerControlIntent();
+                static_cast<void>(baseWorld.setTownRoom({},profile_.homeFounding.town.playerPosition));
+            } else if (hasHit) baseWorld.applyPlayerImpactSlow(.18F);
+        }
+        finishBasePlayerFrame(input,deltaTime,weaponActionDelta);
+        finishBaseDailyFrame();
         return facility;
     }
     if (!profile_.homeFounding.established) {
@@ -929,7 +996,7 @@ bool GameSession::hasSavedProfile() const
            saveRepository_->primaryExists();
 }
 
-bool GameSession::startNewProfile(std::string profileId, bool survey)
+bool GameSession::startNewProfile(std::string profileId, bool survey, std::uint32_t layoutVersion)
 {
     if (!drainProfileWritersForReplacement()) return false;
     baseDefenseWriter_.reset();
@@ -941,9 +1008,9 @@ bool GameSession::startNewProfile(std::string profileId, bool survey)
     std::string saveMessage;
     try
     {
-        candidate = (survey ? makeNewHomeProfile : makeNewAlphaProfile)(
-            std::move(profileId),
-            publishedContentRegistry());
+        const auto &content = publishedContentRegistry();
+        candidate = survey ? makeNewHomeProfile(std::move(profileId), content, layoutVersion)
+                           : makeNewAlphaProfile(std::move(profileId), content);
     }
     catch (const std::exception &error)
     {
@@ -993,6 +1060,62 @@ bool GameSession::establishHome(std::string_view plotId,
         CommandContext{profile_.revision, nextRaidTransaction("home-founding")});
     if (!receipt.succeeded) { persistenceMessage_ = receipt.message; return false; }
     return receipt.alreadyCommitted || commitProfileCandidate(std::move(candidate));
+}
+
+HomeTownActionResult GameSession::searchHomeTownRoom(std::string_view roomId)
+{
+    if (profileUiCommitPending()) return {false,"正在保存"};
+    ProfileState candidate=profile_;
+    auto result=homeTownSearch(candidate,publishedContentRegistry(),roomId);
+    if (result.succeeded && !commitProfileCandidate(std::move(candidate))) return {false,persistenceMessage_};
+    return result;
+}
+
+HomeTownActionResult GameSession::deliverHomeTownFood()
+{
+    if (profileUiCommitPending()) return {false,"正在保存"};
+    ProfileState candidate=profile_;
+    auto result=homeTownDeliverFood(candidate,publishedContentRegistry());
+    if (result.succeeded && !commitProfileCandidate(std::move(candidate))) return {false,persistenceMessage_};
+    return result;
+}
+
+HomeTownActionResult GameSession::saveHomeTownProgress(const HomeTownProgress &town)
+{
+    if (profileUiCommitPending() || profile_.pendingRaid || profile_.homeFounding.layoutVersion!=kFixedHomeTownLayout)
+        return {false,"当前无法保存小镇进度"};
+    const auto &previous=profile_.homeFounding.town;
+    if (previous==town) return {true,{}};
+    if (profile_.revision==std::numeric_limits<ProfileRevision>::max()) return {false,"存档版本已满"};
+    auto candidate=profile_;
+    candidate.homeFounding.town=town;
+    candidate.homeFounding.town.depletedRooms=previous.depletedRooms;
+    candidate.homeFounding.town.returnedFood=previous.returnedFood;
+    candidate.homeFounding.town.freightRoomRestored=previous.freightRoomRestored;
+    if (previous.roomId!=town.roomId) candidate.basePlayerEffects.reset();
+    else if (basePlayerWorld_ && !captureBasePlayerEffects(candidate))
+        return {false,"无法保存当前动作"};
+    if (!validHomeTownProgress(candidate.homeFounding)) return {false,"小镇状态无效"};
+    ++candidate.revision;
+    if (!commitProfileCandidate(std::move(candidate))) return {false,persistenceMessage_};
+    return {true,{}};
+}
+
+HomeTownActionResult GameSession::restoreTownWarehouse(Vec2 crateCenter)
+{
+    const auto &f=profile_.homeFounding;
+    if (profileUiCommitPending() || profile_.pendingRaid || f.layoutVersion!=kFixedHomeTownLayout ||
+        !f.established || f.town.roomId!="home_plot.town_b" || f.town.freightRoomRestored ||
+        !f.plots.contains(kFoundingRegion) || f.plots.at(kFoundingRegion)!=f.town.roomId ||
+        !std::isfinite(crateCenter.x) || !std::isfinite(crateCenter.y) ||
+        profile_.revision==std::numeric_limits<ProfileRevision>::max()) return {false,"此仓房无法修缮"};
+    auto candidate=profile_;
+    static_cast<void>(candidate.assets.create(publishedContentRegistry().item(ItemDefinitionId{"item.container.base_storage_crate"}),
+        BaseGroundAssetLocation{kFoundingRegion,crateCenter,f.town.roomId}));
+    candidate.homeFounding.town.freightRoomRestored=true;
+    ++candidate.revision;
+    if (!commitProfileCandidate(std::move(candidate))) return {false,persistenceMessage_};
+    return {true,"仓房已修缮，可使用独立储物箱"};
 }
 
 bool GameSession::dismissHomeHints()
@@ -1373,7 +1496,7 @@ bool GameSession::cancelActiveRaidAction()
         if (profile_.pendingRaid) command.newFallbackDrop=command.oldFallbackDrop=raidMagazineDrop();
         else {
             const AssetLocation drop=developerRange_ ? AssetLocation{TrainingDroppedMagazineLocation{context.activity.activityId,context.playerCenter}}
-                : AssetLocation{BaseGroundAssetLocation{context.activity.baseSiteDefinitionId,context.playerCenter}};
+                : AssetLocation{BaseGroundAssetLocation{context.activity.baseSiteDefinitionId,context.playerCenter,profile_.homeFounding.town.roomId}};
             command.newWorldFallbackDrop=command.oldWorldFallbackDrop=drop;
         }
         const auto receipt = executeRaidReloadCancel(profile_, publishedContentRegistry(), command,
@@ -1423,7 +1546,7 @@ bool GameSession::advanceRaidWeaponAction(float deltaTime, bool interrupted)
         if (stage == RaidReloadStage::RemoveOld && urgent) {
             if (profile_.pendingRaid) command.drop=raidMagazineDrop();
             else command.worldDrop=developerRange_ ? AssetLocation{TrainingDroppedMagazineLocation{context.activity.activityId,context.playerCenter}}
-                : AssetLocation{BaseGroundAssetLocation{context.activity.baseSiteDefinitionId,context.playerCenter}};
+                : AssetLocation{BaseGroundAssetLocation{context.activity.baseSiteDefinitionId,context.playerCenter,profile_.homeFounding.town.roomId}};
         }
         const auto receipt = executeRaidReloadStage(profile_, publishedContentRegistry(), command,
             {profile_.revision, reload->plan.binding.actionId + "/" + std::to_string(index)},

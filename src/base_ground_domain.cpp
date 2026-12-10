@@ -74,6 +74,7 @@ bool accessMatchesActiveBase(
         access.baseSiteDefinitionId !=
             (profile.homeFounding.established
                 ? profile.regionalOperations.technologyCore.baseSiteDefinitionId : kFoundingRegion) ||
+        access.townRoomId != profile.homeFounding.town.roomId ||
         !finitePoint(access.playerCenter) ||
         !finitePoint(access.dropPosition) ||
         !std::isfinite(access.interactionRange) ||
@@ -154,6 +155,7 @@ bool placeableAssetFits(
         const auto *ground = std::get_if<BaseGroundAssetLocation>(
             &other.location);
         if (ground == nullptr ||
+            ground->townRoomId != access.townRoomId ||
             ground->baseSiteDefinitionId != access.baseSiteDefinitionId)
         {
             continue;
@@ -200,7 +202,8 @@ BaseGroundPlan containerAccessPlan(
     const auto *ground = std::get_if<BaseGroundAssetLocation>(
         &container->location);
     if (ground == nullptr ||
-        ground->baseSiteDefinitionId != access.baseSiteDefinitionId ||
+        ground->townRoomId != access.townRoomId ||
+            ground->baseSiteDefinitionId != access.baseSiteDefinitionId ||
         distanceSquared(ground->position, access.playerCenter) >
             access.interactionRange * access.interactionRange)
     {
@@ -391,7 +394,7 @@ BaseGroundReceipt applyDrop(
             definition,
             BaseGroundAssetLocation{
                 command.access.baseSiteDefinitionId,
-                command.access.dropPosition},
+                command.access.dropPosition, command.access.townRoomId},
             requested,
             asset->reliefBatchId);
         AssetRecord *split = candidate.assets.findMutable(splitId);
@@ -401,7 +404,7 @@ BaseGroundReceipt applyDrop(
     }
     asset->location = BaseGroundAssetLocation{
         command.access.baseSiteDefinitionId,
-        command.access.dropPosition};
+        command.access.dropPosition, command.access.townRoomId};
     asset->orientation = command.orientation;
     return BaseGroundReceipt{
         true, false, DomainErrorCode::None, {}, candidate.revision,
@@ -432,6 +435,7 @@ BaseGroundReceipt applyPickup(
     const auto *ground = std::get_if<BaseGroundAssetLocation>(
         &asset->location);
     if (ground == nullptr ||
+        ground->townRoomId != command.access.townRoomId ||
         ground->baseSiteDefinitionId != command.access.baseSiteDefinitionId ||
         (!command.access.managementAccess &&
          distanceSquared(ground->position, command.access.playerCenter) >
@@ -580,6 +584,7 @@ BaseGroundReceipt applyReposition(
     const auto *ground = std::get_if<BaseGroundAssetLocation>(
         &asset->location);
     if (ground == nullptr ||
+        ground->townRoomId != command.access.townRoomId ||
         ground->baseSiteDefinitionId != command.access.baseSiteDefinitionId)
     {
         return failure(
@@ -611,7 +616,7 @@ BaseGroundReceipt applyReposition(
     }
     asset->location = BaseGroundAssetLocation{
         command.access.baseSiteDefinitionId,
-        command.access.dropPosition};
+        command.access.dropPosition, command.access.townRoomId};
     asset->orientation = command.orientation;
     return BaseGroundReceipt{
         true, false, DomainErrorCode::None, {}, candidate.revision,
@@ -766,7 +771,7 @@ InventoryReceipt executeBaseGroundContainerInventory(
 
 std::vector<BaseGroundAssetProjection> projectBaseGroundAssets(
     const ProfileState &profile,
-    const RegionalBaseSiteDefinitionId &siteDefinitionId)
+    const RegionalBaseSiteDefinitionId &siteDefinitionId, std::string_view townRoomId)
 {
     std::vector<BaseGroundAssetProjection> result;
     for (const auto &[id, asset] : profile.assets.records())
@@ -774,7 +779,7 @@ std::vector<BaseGroundAssetProjection> projectBaseGroundAssets(
         const auto *ground =
             std::get_if<BaseGroundAssetLocation>(&asset.location);
         if (ground == nullptr ||
-            ground->baseSiteDefinitionId != siteDefinitionId)
+            ground->baseSiteDefinitionId != siteDefinitionId || ground->townRoomId != townRoomId)
             continue;
         result.push_back(BaseGroundAssetProjection{
             id, asset.definitionId, asset.quantity, asset.orientation,
@@ -786,7 +791,7 @@ std::vector<BaseGroundAssetProjection> projectBaseGroundAssets(
 std::vector<ContentRect> projectBaseGroundMovementBlockers(
     const ProfileState &profile,
     const ContentRegistry &content,
-    const RegionalBaseSiteDefinitionId &siteDefinitionId)
+    const RegionalBaseSiteDefinitionId &siteDefinitionId, std::string_view townRoomId)
 {
     std::vector<ContentRect> result;
     for (const auto &[id, asset] : profile.assets.records())
@@ -795,7 +800,7 @@ std::vector<ContentRect> projectBaseGroundMovementBlockers(
         const auto *ground =
             std::get_if<BaseGroundAssetLocation>(&asset.location);
         if (ground == nullptr ||
-            ground->baseSiteDefinitionId != siteDefinitionId)
+            ground->baseSiteDefinitionId != siteDefinitionId || ground->townRoomId != townRoomId)
         {
             continue;
         }
@@ -817,7 +822,7 @@ std::optional<BaseGroundAssetProjection> nearestBaseGroundAsset(
     const ProfileState &profile,
     const RegionalBaseSiteDefinitionId &siteDefinitionId,
     Vec2 point,
-    float maximumDistance) noexcept
+    float maximumDistance, std::string_view townRoomId) noexcept
 {
     std::optional<BaseGroundAssetProjection> result;
     float best = maximumDistance * maximumDistance;
@@ -826,7 +831,7 @@ std::optional<BaseGroundAssetProjection> nearestBaseGroundAsset(
         const auto *ground =
             std::get_if<BaseGroundAssetLocation>(&asset.location);
         if (ground == nullptr ||
-            ground->baseSiteDefinitionId != siteDefinitionId)
+            ground->baseSiteDefinitionId != siteDefinitionId || ground->townRoomId != townRoomId)
             continue;
         const float distance = distanceSquared(point, ground->position);
         if (distance <= best)

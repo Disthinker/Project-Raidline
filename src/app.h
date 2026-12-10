@@ -177,6 +177,8 @@ struct BaseOperationNotice
 
 struct UiWeaponOpticView;
 
+struct HomeTownRoom;
+
 class App
 {
 public:
@@ -963,6 +965,12 @@ private:
         const RaidDeploymentProgress &progress);
     void renderBase();
     void renderBaseWorld();
+    void renderBaseOutdoorGeometry(Rect visible, bool terrainOnly);
+    void renderHomeTownStreetDetails(Rect visible);
+    void renderHomeTownInterior(const HomeTownRoom &room);
+    void renderHomeTownSigns(Rect visible, bool useVisibility);
+    void renderHomeTownRoomMap(const HomeTownRoom &room, SDL_FRect panel, SDL_FRect chart);
+    [[nodiscard]] std::string_view homeTownMapObjective() const;
     void renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar = true);
     void renderBaseWorldActivity(Rect visible, bool drawAvatar);
     void renderBaseLandmarks(Rect visible, bool useVisibility);

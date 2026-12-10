@@ -9,20 +9,25 @@ namespace
 {
 bool nonnegative(double value, double maximum) { return std::isfinite(value) && value >= 0 && value <= maximum; }
 bool point(Vec2 p, Vec2 size) { return std::isfinite(p.x) && std::isfinite(p.y) && p.x >= 0 && p.y >= 0 && p.x <= size.x && p.y <= size.y; }
+RaidSpaceDefinitionId effectSpace(const BasePlayerEffectsRecovery &recovery,const ProfileState &profile) {
+    if (profile.homeFounding.layoutVersion==kFixedHomeTownLayout && recovery.scope.baseSiteDefinitionId==kFoundingRegion &&
+        !profile.homeFounding.town.roomId.empty()) return RaidSpaceDefinitionId{"home_town."+profile.homeFounding.town.roomId};
+    return RaidSpaceDefinitionId{"base_space."+std::string{recovery.scope.baseSiteDefinitionId.value()}};
+}
 bool sameNoise(const NoiseDecoyUseDefinition &a, const NoiseDecoyUseDefinition &b)
 { return a.range == b.range && a.flightSeconds == b.flightSeconds && a.radius == b.radius && a.durationSeconds == b.durationSeconds && a.pulseIntervalSeconds == b.pulseIntervalSeconds; }
-bool landing(const GrenadeLanding &v, const BasePlayerEffectsRecovery &r, const ContentRegistry &content)
+bool landing(const GrenadeLanding &v, const BasePlayerEffectsRecovery &r, const ProfileState &profile,const ContentRegistry &content)
 {
     return !v.effectIdentity.empty() && v.effectIdentity.size() <= 512 &&
-        v.space == RaidSpaceDefinitionId{"base_space." + std::string{r.scope.baseSiteDefinitionId.value()}} &&
+        v.space == effectSpace(r,profile) &&
         point(v.origin, r.worldSize) && point(v.point, r.worldSize) && v.use.valid() &&
         std::hypot(v.point.x-v.origin.x, v.point.y-v.origin.y) <= v.use.range + 0.01F &&
         std::any_of(content.items().begin(), content.items().end(), [&](const auto &item) { return item.grenadeUse && *item.grenadeUse == v.use; });
 }
-bool landing(const NoiseDecoyLanding &v, const BasePlayerEffectsRecovery &r, const ContentRegistry &content)
+bool landing(const NoiseDecoyLanding &v, const BasePlayerEffectsRecovery &r, const ProfileState &profile,const ContentRegistry &content)
 {
     return !v.effectIdentity.empty() && v.effectIdentity.size() <= 512 &&
-        v.space == RaidSpaceDefinitionId{"base_space." + std::string{r.scope.baseSiteDefinitionId.value()}} &&
+        v.space == effectSpace(r,profile) &&
         point(v.origin, r.worldSize) && point(v.point, r.worldSize) &&
         std::any_of(content.items().begin(), content.items().end(), [&](const auto &item) { return item.noiseDecoyUse && sameNoise(*item.noiseDecoyUse, v.use); });
 }
@@ -32,8 +37,7 @@ bool validIlluminationLanding(const ThrownIlluminationLanding &value,
 {
     if (!supportsThrownIlluminationContent(content.contentVersion()) || !value.valid() ||
         !profile.committedTransactions.contains(value.effectIdentity) ||
-        value.space != RaidSpaceDefinitionId{
-            "base_space." + std::string{recovery.scope.baseSiteDefinitionId.value()}} ||
+        value.space != effectSpace(recovery,profile) ||
         !point(value.origin, recovery.worldSize) || !point(value.point, recovery.worldSize))
         return false;
 
@@ -112,13 +116,13 @@ ProfileValidationResult validateBasePlayerEffectsRecovery(const BasePlayerEffect
     const auto &g=r.grenade;
     if (!g.nextExplosionId || unsigned(g.flight.has_value())+unsigned(g.fuse.has_value())+unsigned(g.explosion.has_value())>1)
         return fail("invalid Base grenade recovery phases");
-    if (g.flight && (!landing(g.flight->landing,r,content) || !nonnegative(g.flight->elapsed,g.flight->landing.use.flightSeconds))) return fail("invalid Base grenade flight recovery");
-    if (g.fuse && (!landing(g.fuse->landing,r,content) || !nonnegative(g.fuse->elapsed,g.fuse->landing.use.fuseSeconds))) return fail("invalid Base grenade fuse recovery");
-    if (g.explosion && (!landing(g.explosion->landing,r,content) || !g.explosion->id || g.explosion->id >= g.nextExplosionId)) return fail("invalid Base pending grenade recovery");
+    if (g.flight && (!landing(g.flight->landing,r,profile,content) || !nonnegative(g.flight->elapsed,g.flight->landing.use.flightSeconds))) return fail("invalid Base grenade flight recovery");
+    if (g.fuse && (!landing(g.fuse->landing,r,profile,content) || !nonnegative(g.fuse->elapsed,g.fuse->landing.use.fuseSeconds))) return fail("invalid Base grenade fuse recovery");
+    if (g.explosion && (!landing(g.explosion->landing,r,profile,content) || !g.explosion->id || g.explosion->id >= g.nextExplosionId)) return fail("invalid Base pending grenade recovery");
     const auto &n=r.noiseDecoy;
     if (!n.nextSourceId || n.investigations.size()>10000) return fail("invalid Base decoy high-water recovery");
-    if (n.flight && (!landing(n.flight->landing,r,content) || !nonnegative(n.flight->elapsed,n.flight->landing.use.flightSeconds))) return fail("invalid Base decoy flight recovery");
-    if (n.source && (!landing(n.source->landing,r,content) || !n.source->id || n.source->id >= n.nextSourceId ||
+    if (n.flight && (!landing(n.flight->landing,r,profile,content) || !nonnegative(n.flight->elapsed,n.flight->landing.use.flightSeconds))) return fail("invalid Base decoy flight recovery");
+    if (n.source && (!landing(n.source->landing,r,profile,content) || !n.source->id || n.source->id >= n.nextSourceId ||
         !nonnegative(n.source->elapsed,n.source->landing.use.durationSeconds) || !n.source->pulses || n.source->pulses>32)) return fail("invalid Base decoy source recovery");
     const auto &illumination = r.thrownIllumination;
     if (illumination.flight && illumination.source)
@@ -142,7 +146,7 @@ ProfileValidationResult validateBasePlayerEffectsRecovery(const BasePlayerEffect
     std::set<CombatTargetId> ids;
     for (const auto &item:n.investigations)
         if (!item.targetId || !ids.insert(item.targetId).second || !item.investigation.source || item.investigation.source>=n.nextSourceId ||
-            item.investigation.space != RaidSpaceDefinitionId{"base_space."+std::string{r.scope.baseSiteDefinitionId.value()}} ||
+            item.investigation.space != effectSpace(r,profile) ||
             !point(item.investigation.point,r.worldSize) || !point(item.investigation.home,r.worldSize) ||
             (!item.investigation.returning && (!n.source || item.investigation.source != n.source->id))) return fail("invalid Base decoy listener recovery");
     return {true,{}};

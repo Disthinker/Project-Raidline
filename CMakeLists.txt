@@ -318,6 +318,8 @@ add_library(raidline_domain STATIC
     src/weapon_supply_projection.h
     src/base_wish_expedition.cpp
     src/home_founding_domain.cpp
+    src/home_town_progress.cpp
+    src/home_town_rooms.cpp
     src/home_founding_domain.h
     src/home_founding_types.h
     src/base_wish_expedition.h
@@ -504,6 +506,7 @@ add_library(raidline_services STATIC
     src/base_facility_management.cpp
     src/base_facility_management.h
     src/game_flow.cpp
+    src/game_flow_town.cpp
     src/game_flow.h
     src/game_session.cpp
     src/game_session_squad.cpp
@@ -546,6 +549,7 @@ add_library(raidline_sdl_client STATIC
     src/app_base_fortification.cpp
     src/base_fortification_build_ui.h
     src/app.cpp
+    src/app_home_town.cpp
     src/frontier_road_art.cpp
     src/frontier_surface_art.cpp
     src/authored_player_sprite.h

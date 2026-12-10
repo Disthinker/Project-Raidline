@@ -1,3 +1,7 @@
+# 固定初始小镇 v3.0 · 人工验收通过
+
+桌面 **Project Raidline Debug** 指向 `678c61dc20ce`，选择「继续游戏」从小镇西口开始。三址建家、15 处室内、食品店回粮、派出所首枪和工厂清路已接入，使用独立试玩档。Windows 全量 3729/3729 通过，用户已完成试玩验收。[试玩路线与 15 项核对](../exec-plans/active/home-town-full-v3.md)
+
 # 四项实战特效 v1.2 · 人工验收通过
 
 桌面 **Project Raidline Debug** 使用已验收候选 `c5927948c4db`。货架与托盘命中、爆头血泊、近身脚步和抛壳已完成玩家验收。Windows 本地全量 CTest 3709/3709 通过。独立试玩档和 v1.1 回滚已核对。[验收与验证](../exec-plans/active/four-effects-v1.md)
