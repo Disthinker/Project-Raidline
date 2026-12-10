@@ -1,4 +1,5 @@
 #include "game_session.h"
+#include "home_town_progress.h"
 #include "base_world.h"
 #include "base_emergency_power_domain.h"
 #include "raid_fire_support_domain.h"
@@ -113,6 +114,10 @@ std::shared_ptr<PreparedPlayerTransition> GameSession::prepareAlphaDeployment(
     const auto intelligence=request.intelligence;auto selfRecoveryRecordId=request.selfRecoveryRecordId;
     auto outpostRestorationId=request.outpostRestorationId;auto baseSiteClearanceId=request.baseSiteClearanceId;
     auto basePerimeterSweepId=request.basePerimeterSweepId;
+    if (!homeTownExpeditionReady(profile_)) {
+        persistenceMessage_="远征需先选址、带粮回家并清通东口";
+        return {};
+    }
     if (alphaRaidActive_ || profile_.pendingRaid.has_value() || baseDefenseActive() || seed == 0 ||
         mapDefinitionId.value().empty())
     {

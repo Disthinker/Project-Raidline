@@ -286,9 +286,11 @@ IncomingDamageReceipt executeIncomingDamageForHomePerimeterCandidate(
         return failure(DomainErrorCode::InvalidTransaction, "transaction ID must not be empty",
                        privateCandidate.revision);
     }
+    const bool inTown=site==kFoundingRegion && privateCandidate.homeFounding.layoutVersion==kFixedHomeTownLayout;
+    const bool activeOuting=privateCandidate.homePerimeter.activeOuting &&
+        privateCandidate.homePerimeter.activeOuting->baseSiteDefinitionId==site;
     if (site.value().empty() || privateCandidate.pendingRaid ||
-        privateCandidate.activeBaseDefense || !privateCandidate.homePerimeter.activeOuting ||
-        privateCandidate.homePerimeter.activeOuting->baseSiteDefinitionId != site)
+        privateCandidate.activeBaseDefense || (!activeOuting && !inTown))
     {
         return failure(DomainErrorCode::IllegalDestination,
                        "incoming perimeter damage requires the real site's active Base outing",

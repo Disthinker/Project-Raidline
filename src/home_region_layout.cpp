@@ -321,9 +321,160 @@ HomeRegionLayout generateHomeRegionLayout(std::string_view siteDefinitionId)
     return layout;
 }
 
-HomeRegionLayout generateFoundingHomeRegionLayout(
-    std::string_view siteDefinitionId, std::string_view plotId)
+namespace
 {
+using Road = RaidRoadSegment;
+using Kind = RaidOutdoorRoadKind;
+using Risk = HomeTownRisk;
+
+constexpr std::array kTownRoads{
+    Road{0,55,10,55,Kind::Primary}, Road{10,55,32,55,Kind::Primary},
+    Road{32,55,75,55,Kind::Primary}, Road{75,55,126,55,Kind::Primary},
+    Road{126,55,158,55,Kind::Primary}, Road{158,55,179,55,Kind::Primary},
+    Road{179,55,200,55,Kind::Primary}, Road{126,24,126,55,Kind::Secondary},
+    Road{126,55,126,89,Kind::Secondary}, Road{179,55,179,78,Kind::Secondary},
+    Road{73,24,100,24,Kind::Access}, Road{100,19,100,24,Kind::Access},
+    Road{100,24,126,24,Kind::Access}, Road{126,24,184,24,Kind::Access},
+    Road{184,24,184,30,Kind::Access}, Road{158,40,158,55,Kind::Access},
+    Road{158,24,158,40,Kind::Access},
+    Road{158,40,164,40,Kind::Access}, Road{10,55,10,89,Kind::Access},
+    Road{10,89,10,105,Kind::Access}, Road{10,105,12,105,Kind::Access},
+    Road{10,89,32,89,Kind::Access}, Road{32,55,32,89,Kind::Access},
+    Road{32,89,49,89,Kind::Access}, Road{49,89,49,104,Kind::Access},
+    Road{49,89,126,89,Kind::Access}, Road{49,104,183,104,Kind::Access},
+    Road{183,96,183,104,Kind::Access}, Road{75,55,75,73,Kind::Access},
+    Road{75,73,78,73,Kind::Access},
+};
+
+struct TownPlace
+{
+    std::string_view id;
+    std::string_view name;
+    ContentRect bounds;
+    Risk risk;
+};
+
+constexpr std::array kTownPlaces{
+    TownPlace{"food","食品店",{{2240,3980},{1090,650}},Risk::Low},
+    TownPlace{"supermarket","超市",{{10320,3860},{1010,820}},Risk::Medium},
+    TownPlace{"repair","维修店",{{8290,4020},{395,640}},Risk::Medium},
+    TownPlace{"electronics","电子店",{{8715,4020},{395,640}},Risk::Medium},
+    TownPlace{"pharmacy","药店",{{9140,4020},{395,640}},Risk::Medium},
+    TownPlace{"clothes","服装店",{{9565,4020},{395,640}},Risk::Medium},
+    TownPlace{"market","集市",{{4300,2500},{1320,710}},Risk::Medium},
+    TownPlace{"school","小学",{{6800,1850},{1120,1150}},Risk::Medium},
+    TownPlace{"clinic","诊所",{{1500,2220},{1300,760}},Risk::Low},
+    TownPlace{"house","民房",{{900,4620},{500,650}},Risk::Low},
+    TownPlace{"apartments","居民区",{{8460,5200},{1470,980}},Risk::Medium},
+    TownPlace{"police","派出所",{{10560,1960},{1600,1070}},Risk::High},
+    TownPlace{"factory","工厂",{{10560,5080},{1680,1040}},Risk::High},
+    TownPlace{"fields_west","田地",{{400,260},{3920,1250}},Risk::Low},
+    TownPlace{"fields_north","田地",{{5160,1280},{1160,760}},Risk::Low},
+    TownPlace{"fields_south","田地",{{3430,6730},{4800,380}},Risk::Low},
+    TownPlace{"east_culvert","东口涵桥",{{12230,3240},{530,530}},Risk::Medium},
+};
+
+ContentRect townRoadBounds(const Road &road)
+{
+    const float half=64.F*raidRoadHalfWidthTiles(road.kind);
+    return {{road.x1*64.F-half,road.y1*64.F-half},
+        {(road.x2-road.x1)*64.F+2.F*half,(road.y2-road.y1)*64.F+2.F*half}};
+}
+
+bool townContains(ContentRect bounds, Vec2 p)
+{
+    return p.x>=bounds.position.x && p.x<bounds.position.x+bounds.size.x &&
+           p.y>=bounds.position.y && p.y<bounds.position.y+bounds.size.y;
+}
+
+HomeRegionLayout generateFixedHomeTown(std::string_view site, std::string_view plotId)
+{
+    using Prop = RaidOutdoorPropKind;
+    HomeRegionLayout layout;
+    layout.siteDefinitionId=site;
+    layout.layoutVersion=kFixedHomeTownLayout;
+    const auto *selected=homePlotDefinition(plotId,kFixedHomeTownLayout);
+    layout.baseParcel=selected ? selected->bounds : kHomeTownSurveyCamp;
+    layout.districts.push_back({1,HomeRegionDistrictKind::Base,layout.baseParcel,
+        layout.baseParcel.position,selected ? std::string_view{} : "西口",Risk::Low});
+    const auto prop=[&](Prop kind, ContentRect bounds) {
+        layout.props.push_back({static_cast<std::uint32_t>(1+layout.props.size()),kind,
+            RaidOutdoorPropState::Weathered,bounds,0,true});
+        layout.movementBlockers.push_back(bounds);
+    };
+    for (const auto &place : kTownPlaces) {
+        const bool field=place.id.starts_with("fields_");
+        layout.districts.push_back({static_cast<std::uint16_t>(1+layout.districts.size()),
+            field ? HomeRegionDistrictKind::TownField : HomeRegionDistrictKind::TownLandmark,
+            place.bounds,{place.bounds.position.x+12,place.bounds.position.y-38},
+            place.name,place.risk,place.id});
+        if (field || place.id=="east_culvert") continue;
+        if (place.id=="market") {
+            for (const float x : {4400.F,4860.F,5290.F}) prop(Prop::Debris,{{x,2630},{240,100}});
+        } else if (place.id=="apartments") {
+            for (const float x : {8500.F,9360.F}) prop(Prop::Warehouse,{{x,5280},{525,690}});
+        } else prop(place.id=="factory" ? Prop::Factory : Prop::Warehouse,place.bounds);
+    }
+    for (const auto &plot : homePlotDefinitions(kFixedHomeTownLayout))
+        for (const auto &structure : plot.fixedBlockers) prop(Prop::Warehouse,structure);
+    updateTownCulvertGeometry(layout,0);
+
+    std::array<ContentRect,kTownRoads.size()> roads{};
+    std::transform(kTownRoads.begin(),kTownRoads.end(),roads.begin(),townRoadBounds);
+    std::vector<bool> occupied(kColumns*kRows);
+    for (std::uint32_t row=0;row<kRows;++row) for (std::uint32_t col=0;col<kColumns;++col) {
+        const Vec2 mid{(col+.5F)*kCellSize,(row+.5F)*kCellSize};
+        RaidTerrainKind terrain=RaidTerrainKind::Grass;
+        for (const auto &district : layout.districts) if (townContains(district.bounds,mid)) {
+            terrain=district.kind==HomeRegionDistrictKind::TownField ? RaidTerrainKind::Dirt : RaidTerrainKind::Concrete;
+            break;
+        }
+        for (std::size_t i=0;i<roads.size();++i) if (townContains(roads[i],mid)) {
+            appendRoadCell(layout,occupied,col,row,kTownRoads[i].kind);
+            terrain=RaidTerrainKind::Asphalt;
+            break;
+        }
+        auto &spans=layout.terrainSpans;
+        if (!spans.empty() && spans.back().row==row && spans.back().kind==terrain) ++spans.back().length;
+        else spans.push_back({static_cast<std::uint16_t>(row),static_cast<std::uint16_t>(col),1,terrain});
+    }
+    auto &art=layout.fixedTownArt;
+    art.layoutVersion=kFixedHomeTownLayout;
+    art.terrainSpans=layout.terrainSpans;
+    art.roadCells=layout.roadCells;
+    art.roadNetwork.assign(kTownRoads.begin(),kTownRoads.end());
+    layout.layoutHash=homeRegionLayoutHash(layout);
+    art.layoutHash=layout.layoutHash;
+    return layout;
+}
+} // namespace
+
+void updateTownCulvertGeometry(HomeRegionLayout &layout,unsigned clearedStages)
+{
+    using Kind = RaidOutdoorPropKind;
+    struct Obstacle { Kind kind; ContentRect bounds; };
+    constexpr std::array obstacles{
+        Obstacle{Kind::Truck,{{12330,3310},{140,190}}},
+        Obstacle{Kind::Container,{{12320,3540},{120,150}}},
+        Obstacle{Kind::RoadBarrier,{{12440,3264},{150,512}}}
+    };
+    constexpr unsigned firstId=1000;
+    for (unsigned i=0;i<obstacles.size();++i) {
+        const auto id=firstId+i;
+        const auto &obstacle=obstacles[i];
+        std::erase_if(layout.props,[id](const auto &prop){return prop.instanceId==id;});
+        std::erase(layout.movementBlockers,obstacle.bounds);
+        if (i>=clearedStages) {
+            layout.props.push_back({id,obstacle.kind,RaidOutdoorPropState::Weathered,obstacle.bounds,0,true});
+            layout.movementBlockers.push_back(obstacle.bounds);
+        }
+    }
+}
+
+HomeRegionLayout generateFoundingHomeRegionLayout(
+    std::string_view siteDefinitionId, std::string_view plotId, std::uint32_t layoutVersion)
+{
+    if (layoutVersion==kFixedHomeTownLayout) return generateFixedHomeTown(siteDefinitionId,plotId);
     auto layout = generateHomeRegionLayout(siteDefinitionId);
     layout.layoutVersion = 2U;
     const auto *selected = homePlotDefinition(plotId);
@@ -396,6 +547,14 @@ std::uint64_t homeRegionLayoutHash(const HomeRegionLayout &layout) noexcept
         hashFloat(hash, prop.bounds.size.x);
         hashFloat(hash, prop.bounds.size.y);
     }
+    for (const auto &road : layout.fixedTownArt.roadNetwork)
+    {
+        hashValue(hash,road.x1);
+        hashValue(hash,road.y1);
+        hashValue(hash,road.x2);
+        hashValue(hash,road.y2);
+        hashValue(hash,static_cast<std::uint8_t>(road.kind));
+    }
     return hash;
 }
 
@@ -410,6 +569,13 @@ const char *homeRegionDistrictName(HomeRegionDistrictKind kind) noexcept
     case HomeRegionDistrictKind::OpenGround: return "OPEN GROUND";
     case HomeRegionDistrictKind::Greenbelt: return "DRAINAGE GREENBELT";
     case HomeRegionDistrictKind::RoadsideService: return "ROADSIDE SERVICE";
+    case HomeRegionDistrictKind::TownField: return "田地";
+    case HomeRegionDistrictKind::TownLandmark: return "小镇";
     }
     return "UNKNOWN DISTRICT";
+}
+
+std::string_view homeRegionDistrictLabel(const HomeRegionDistrictSnapshot &district) noexcept
+{
+    return district.displayName.empty() ? homeRegionDistrictName(district.kind) : district.displayName;
 }

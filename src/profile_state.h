@@ -136,12 +136,13 @@ struct BaseGroundAssetLocation
 {
     RegionalBaseSiteDefinitionId baseSiteDefinitionId;
     Vec2 position;
+    std::string townRoomId{};
 
     friend bool operator==(
         const BaseGroundAssetLocation &left,
         const BaseGroundAssetLocation &right) noexcept
     {
-        return left.baseSiteDefinitionId == right.baseSiteDefinitionId &&
+        return left.baseSiteDefinitionId == right.baseSiteDefinitionId && left.townRoomId == right.townRoomId &&
             left.position.x == right.position.x &&
             left.position.y == right.position.y;
     }

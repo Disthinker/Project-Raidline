@@ -1,0 +1,11 @@
+#pragma once
+#include "profile_state.h"
+
+inline constexpr float kHomeTownClearStageSeconds = 4.F;
+inline constexpr float kHomeTownClearTotalSeconds = 3.F * kHomeTownClearStageSeconds;
+[[nodiscard]] bool homeTownRoomKnown(std::string_view roomId);
+[[nodiscard]] bool homeTownExpeditionReady(const ProfileState &profile);
+[[nodiscard]] bool validHomeTownProgress(const HomeFoundingState &founding);
+[[nodiscard]] HomeTownActionResult homeTownSearch(
+    ProfileState &profile, const ContentRegistry &content, std::string_view roomId);
+[[nodiscard]] HomeTownActionResult homeTownDeliverFood(ProfileState &profile, const ContentRegistry &content);

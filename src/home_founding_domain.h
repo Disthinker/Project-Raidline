@@ -12,7 +12,8 @@ struct HomeFoundingReceipt {
   std::string message;
 };
 [[nodiscard]] ProfileState makeNewHomeProfile(std::string profileId,
-                                              const ContentRegistry &content);
+                                              const ContentRegistry &content,
+                                              std::uint32_t layoutVersion = kLegacyHomeSurveyLayout);
 [[nodiscard]] HomeFoundingPlan
 queryHomeFounding(const ProfileState &profile, std::string_view plotId,
                   const RegionalBaseSiteDefinitionId &region,

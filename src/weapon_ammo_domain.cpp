@@ -1235,7 +1235,8 @@ bool validWorldDrop(const ProfileState &facts,const ContentRegistry &content,con
     else if(baseActivity(scope))
     {
         const auto *d=std::get_if<BaseGroundAssetLocation>(&location);
-        if(!d || d->baseSiteDefinitionId!=scope.baseSiteDefinitionId || !boundedPoint(d->position,access.worldSize))return false;
+        if(!d || d->baseSiteDefinitionId!=scope.baseSiteDefinitionId || d->townRoomId!=facts.homeFounding.town.roomId ||
+            !boundedPoint(d->position,access.worldSize))return false;
         point=d->position;
     }
     else
@@ -1573,7 +1574,8 @@ InventoryReceipt pickupDroppedMagazine(ProfileState &profile,const ContentRegist
             else if(const auto *drop=std::get_if<TrainingDroppedMagazineLocation>(&asset->location))
             {owned=access.activity && access.activity->activity==WeaponActionActivity::Training && weaponActionScopeMatches(profile,*access.activity) && drop->sessionId==access.activity->activityId;point=drop->position;}
             else if(const auto *drop=std::get_if<BaseGroundAssetLocation>(&asset->location))
-            {owned=access.activity && baseActivity(*access.activity) && weaponActionScopeMatches(profile,*access.activity) && drop->baseSiteDefinitionId==access.activity->baseSiteDefinitionId;point=drop->position;}
+            {owned=access.activity && baseActivity(*access.activity) && weaponActionScopeMatches(profile,*access.activity) &&
+                drop->baseSiteDefinitionId==access.activity->baseSiteDefinitionId && drop->townRoomId==profile.homeFounding.town.roomId;point=drop->position;}
         }
         const auto *view=access.observation;const auto *key=access.currentObservation;
         if(!owned || !view || !key || key->spaceId!=access.spaceId || !view->matches(*key) ||
@@ -1761,7 +1763,7 @@ RaidReloadReceipt recoverBaseReloadInCandidate(ProfileState &candidate,const Con
     RaidReloadBinding binding{"",{},recovery.weaponAssetId,recovery.actionId,
         recovery.newMagazineAssetId,recovery.oldMagazineAssetId,recovery.activity};
     RaidReloadCancelCommand command{binding,{recovery.newSource,recovery.newSourceOrientation},{},{}};
-    command.newWorldFallbackDrop=BaseGroundAssetLocation{recovery.activity.baseSiteDefinitionId,access.playerCenter};
+    command.newWorldFallbackDrop=BaseGroundAssetLocation{recovery.activity.baseSiteDefinitionId,access.playerCenter,candidate.homeFounding.town.roomId};
     command.oldWorldFallbackDrop=command.newWorldFallbackDrop;
     return applyReloadCancel(candidate,candidate,content,command,access);
 }

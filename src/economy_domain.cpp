@@ -1,4 +1,5 @@
 #include "economy_domain.h"
+#include "home_town_progress.h"
 
 #include <algorithm>
 #include <limits>
@@ -159,6 +160,10 @@ EconomyReceipt applyPurchase(
             "supply definition does not exist",
             candidate.revision);
     }
+    if (!homeTownExpeditionReady(candidate) &&
+        !candidate.homeFounding.town.depletedRooms.contains("police") &&
+        (definition->weaponUse || definition->ammunitionUse || definition->magazineUse))
+        return failure(DomainErrorCode::IllegalDestination, "首枪线索在派出所保管点", candidate.revision);
     if (command.quantity == 0 || definition->marketBuyPrice == 0)
     {
         return failure(
@@ -428,7 +433,9 @@ bool isReliefEligible(
     const ProfileState &profile,
     const ContentRegistry &content) noexcept
 {
-    if (hasMinimumRaidCapability(profile, content))
+    if ((!homeTownExpeditionReady(profile) &&
+         !profile.homeFounding.town.depletedRooms.contains("police")) ||
+        hasMinimumRaidCapability(profile, content))
     {
         return false;
     }

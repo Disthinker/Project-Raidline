@@ -5,6 +5,8 @@
 #include "collision.h"
 #include "game_flow.h"
 #include "home_founding_domain.h"
+#include "home_town_progress.h"
+#include "economy_domain.h"
 #include "raid_lifecycle.h"
 #include "raid_optics_legacy_fixture.h"
 #include <chrono>
@@ -48,6 +50,90 @@ TEST(HomeFoundingTest, SurveyIsRealUnestablishedStateWithFiniteAssets) {
   ASSERT_TRUE(restored.profile) << restored.message;
   EXPECT_EQ(profileStateFingerprint(profile),
             profileStateFingerprint(*restored.profile));
+}
+
+TEST(HomeFoundingTest, FixedTownFoodTransferAndClearanceSurviveReloadWithoutAWeapon) {
+  const auto &plots=homePlotDefinitions(kFixedHomeTownLayout);
+  for (const auto &plot:plots) {
+    auto profile=makeNewHomeProfile("town-delivery",content,kFixedHomeTownLayout);
+    ASSERT_TRUE(executeHomeFounding(profile,content,plot.id,kFoundingRegion,plot.corePosition,
+      {profile.revision,"choose"}).succeeded);
+    profile.homeFounding.town.roomId="food";
+    const auto foundFood=homeTownSearch(profile,content,"food");
+    ASSERT_TRUE(foundFood.succeeded)<<foundFood.message;
+    profile.homeFounding.town.roomId.clear();
+    ASSERT_TRUE(homeTownDeliverFood(profile,content).succeeded);
+    ASSERT_FALSE(homeTownDeliverFood(profile,content).succeeded);
+    EXPECT_FALSE(homeTownExpeditionReady(profile));
+    const auto beforeAttempt=profileStateFingerprint(profile);
+    EXPECT_FALSE(executeEconomy(profile,content,PurchaseCommand{alpha_content::pistol,1},
+        {profile.revision,"early-purchase"}).succeeded);
+    EXPECT_FALSE(executeEconomy(profile,content,PurchaseCommand{alpha_content::ammunition,1},
+        {profile.revision,"early-rounds"}).succeeded);
+    EXPECT_FALSE(isReliefEligible(profile,content));
+    EXPECT_EQ(beforeAttempt,profileStateFingerprint(profile));
+    auto &town=profile.homeFounding.town;
+    town.deviceRepaired=true; town.devicePosition={11902,3530}; town.clearanceSeconds=5.5F;
+    town.roomEnemies["police"]={{10001,{300,230},4}}; town.openedDoors.insert("police:side");
+    const auto saved=deserializeProfileEnvelope(serializeProfileEnvelope(profile,content.contentVersion()),content);
+    ASSERT_TRUE(saved.profile)<<saved.message;
+    EXPECT_EQ(profileStateFingerprint(*saved.profile),profileStateFingerprint(profile));
+    EXPECT_FALSE(homeTownExpeditionReady(*saved.profile));
+    auto resumed=*saved.profile;
+    resumed.homeFounding.town.clearanceSeconds=kHomeTownClearTotalSeconds;
+    EXPECT_TRUE(homeTownExpeditionReady(resumed));
+    EXPECT_FALSE(resumed.homeFounding.town.depletedRooms.contains("police"));
+    EXPECT_TRUE(validateProfileState(resumed,content).valid);
+  }
+}
+
+TEST(HomeFoundingTest, FixedTownSearchFinitePerShopAndPoliceGrantOnceAcrossReload) {
+  for (const auto room:{"food","supermarket","repair","electronics","pharmacy","clothes","police","market"}) {
+    auto profile=makeNewHomeProfile("town-search",content,kFixedHomeTownLayout);
+    if (std::string_view(room)!="market") profile.homeFounding.town.roomId=room;
+    const auto result=homeTownSearch(profile,content,room);
+    ASSERT_TRUE(result.succeeded)<<room<<" "<<result.message;
+    const auto saved=deserializeProfileEnvelope(serializeProfileEnvelope(profile,content.contentVersion()),content);
+    ASSERT_TRUE(saved.profile)<<room<<" "<<saved.message;
+    auto reloaded=*saved.profile;
+    const auto before=profileStateFingerprint(reloaded);
+    EXPECT_FALSE(homeTownSearch(reloaded,content,room).succeeded);
+    EXPECT_EQ(before,profileStateFingerprint(reloaded));
+    unsigned guns=0,rounds=0;
+    for (const auto &[id,asset]:reloaded.assets.records()) {
+      if (content.item(asset.definitionId).weaponUse) ++guns;
+      if (content.item(asset.definitionId).ammunitionUse) rounds+=asset.quantity;
+    }
+    const bool police=std::string_view(room)=="police";
+    EXPECT_EQ(guns,police ? 1U : 0U);
+    EXPECT_EQ(rounds,police ? 6U : 0U);
+  }
+}
+
+TEST(HomeFoundingTest, FixedTownPoliceCanInjureAndRescueBeforeFounding) {
+  GameFlow flow;
+  ASSERT_TRUE(flow.startNewGame("town-risk",true,kFixedHomeTownLayout));
+  auto &world=flow.baseWorld();
+  const auto &police=*findHomeTownRoom("police");
+  ASSERT_TRUE(world.setTownRoom("police",police.doors.front().insidePoint));
+  auto &session=flow.gameSession();
+  auto progress=session.profile().homeFounding.town;
+  progress.roomId="police";progress.hasPlayerPosition=true;
+  progress.playerPosition=police.doors.front().insidePoint;
+  ASSERT_TRUE(session.saveHomeTownProgress(progress).succeeded);
+  bool damaged=false;
+  for (int i=0;i<1800 && world.townRoom();++i) {
+    ASSERT_FALSE(world.perimeterEnemies().empty());
+    const auto &enemy=world.perimeterEnemies().front();
+    ASSERT_TRUE(world.restorePlayerBody(enemy.position(),{1,0},0,0,true));
+    flow.updateBase({},.05F);
+    damaged=damaged || session.profile().currentHealth<100;
+  }
+  EXPECT_TRUE(damaged)<<session.persistenceMessage();
+  EXPECT_EQ(world.townRoom(),nullptr)<<session.persistenceMessage();
+  EXPECT_FALSE(session.profile().homeFounding.established);
+  EXPECT_EQ(session.profile().worldClock,WorldClockState{});
+  EXPECT_TRUE(validateProfileState(session.profile(),content).valid);
 }
 
 TEST(HomeFoundingTest, AllPlotsEstablishOnceAndPreserveEveryAsset) {
@@ -472,4 +558,41 @@ TEST(HomeFoundingTest, ExistingConstructionAndPerimeterUseSelectedGeometry) {
                                       plot.bounds),
             HomeRegionSafetyZone::SafeCore);
   EXPECT_EQ(profile.homeFounding.plots.at(kFoundingRegion), plot.id);
+}
+
+// V3 is selected by the real New Game command. Keep the earlier survey
+// factory available to exercise V2 saves without manufacturing migrations.
+TEST(HomeFoundingTest, FixedTownColdStartAndEveryPlotRoundTrip)
+{
+    GameFlow game;
+    ASSERT_TRUE(game.startNewGame("town-new",true,kFixedHomeTownLayout));
+    const auto &profile=game.gameSession().profile();
+    const auto &world=game.baseWorld();
+    EXPECT_EQ(profile.homeFounding.layoutVersion,kFixedHomeTownLayout);
+    EXPECT_EQ(world.layout().layoutVersion,kFixedHomeTownLayout);
+    EXPECT_LT(world.playerPosition().x,500.F);
+    EXPECT_NEAR(world.playerPosition().y,world.worldSize().y/2.F,200.F);
+    const auto knife=equippedAsset(profile,EquipmentSlotKind::QuickMelee);
+    ASSERT_TRUE(knife);
+    EXPECT_EQ(profile.assets.find(*knife)->definitionId,alpha_content::utilityKnife);
+    for (const auto &[id,asset] : profile.assets.records()) {
+        const auto &item=content.item(asset.definitionId);
+        EXPECT_FALSE(item.weaponUse || item.magazineUse || item.ammunitionUse) << id;
+    }
+    const auto &plots=homePlotDefinitions(kFixedHomeTownLayout);
+    for (const auto &plot : plots) {
+        auto selected=profile;
+        const auto accepted=executeHomeFounding(selected,content,plot.id,kFoundingRegion,plot.corePosition,
+            {selected.revision,"town-test-choose"});
+        ASSERT_TRUE(accepted.succeeded) << plot.id << " " << accepted.message;
+        EXPECT_EQ(assets(selected),assets(profile));
+        const auto other=executeHomeFounding(selected,content,plots.front().id,kFoundingRegion,
+            plots.front().corePosition,{selected.revision,"town-test-second"});
+        EXPECT_FALSE(other.succeeded);
+        const auto restored=deserializeProfileEnvelope(
+            serializeProfileEnvelope(selected,content.contentVersion()),content);
+        ASSERT_TRUE(restored.profile) << restored.message;
+        EXPECT_EQ(restored.profile->homeFounding.layoutVersion,kFixedHomeTownLayout);
+        EXPECT_EQ(restored.profile->homeFounding.plots.at(kFoundingRegion),plot.id);
+    }
 }

@@ -1,7 +1,10 @@
 #include <gtest/gtest.h>
 
 #include "game_flow.h"
+#include "home_town_progress.h"
+#include "home_town_rooms.h"
 #include "test_temp_directory.h"
+#include "profile_ui_test_wait.h"
 
 #include <algorithm>
 
@@ -432,4 +435,214 @@ TEST(GameFlowTest, BaseAndRaidCanReturnToMainMenuWithoutSettlement)
     EXPECT_EQ(raid.state(), GameFlowState::MainMenu);
     EXPECT_EQ(raid.gameSession().settlement().state(), settlementBefore);
     EXPECT_EQ(raid.gameSession().state(), GameSessionState::InRaid);
+}
+
+
+namespace {
+void standInTown(GameFlow &flow, Vec2 center)
+{
+    const auto size=flow.baseWorld().playerSize();
+    ASSERT_TRUE(flow.baseWorld().restorePlayerBody({center.x-size.x*.5F,center.y-size.y*.5F},{1,0},0,0));
+}
+
+void useTownAction(GameFlow &flow, int frames=1)
+{
+    for (int frame=0; frame<frames; ++frame) {
+        BaseInput input;
+        input.interactJustPressed=frame==0; input.interactPressed=true;
+        flow.updateBase(input,.05F);
+    }
+    flow.updateBase({},.01F);
+}
+
+void visitTownRoom(GameFlow &flow, const HomeTownRoom &room, std::size_t door=0)
+{
+    ASSERT_FALSE(flow.baseWorld().townRoom());
+    standInTown(flow,room.doors.at(door).outdoorPoint);
+    useTownAction(flow);
+    ASSERT_EQ(flow.baseWorld().townRoom(),&room) << flow.takeTownNotice();
+}
+
+void leaveTownRoom(GameFlow &flow, const HomeTownRoom &room, std::size_t door=0)
+{
+    ASSERT_EQ(flow.baseWorld().townRoom(),&room);
+    standInTown(flow,room.doors.at(door).insidePoint);
+    useTownAction(flow);
+    ASSERT_EQ(flow.baseWorld().townRoom(),nullptr) << flow.takeTownNotice();
+}
+}
+
+TEST(GameFlowTest, TownFoodPickupPersistsInItsRoomAndAllThreeHomesAcceptDelivery)
+{
+    const auto &food=*findHomeTownRoom("food");
+    for (const auto &plot : homePlotDefinitions(kFixedHomeTownLayout)) {
+        SCOPED_TRACE(plot.name);
+        GameFlow flow;
+        ASSERT_TRUE(flow.startNewGame("town-food",true,kFixedHomeTownLayout));
+        EXPECT_FALSE(flow.deploy());
+        visitTownRoom(flow,food);
+        standInTown(flow,food.searchPoint);
+        useTownAction(flow,17);
+        ASSERT_TRUE(flow.gameSession().profile().homeFounding.town.depletedRooms.contains("food")) << flow.takeTownNotice();
+        const auto quantity=flow.gameSession().profile().assets.records().size();
+        useTownAction(flow,17);
+        EXPECT_EQ(flow.gameSession().profile().assets.records().size(),quantity);
+        leaveTownRoom(flow,food);
+        standInTown(flow,plot.corePosition);
+        ASSERT_TRUE(flow.establishHome(plot.id)) << flow.gameSession().persistenceMessage();
+        standInTown(flow,plot.corePosition);
+        useTownAction(flow);
+        EXPECT_TRUE(flow.gameSession().profile().homeFounding.town.returnedFood) << flow.takeTownNotice();
+        EXPECT_FALSE(homeTownExpeditionReady(flow.gameSession().profile()));
+        for (const auto &other : homePlotDefinitions(kFixedHomeTownLayout)) {
+            if (other.id==plot.id) continue;
+            const auto *closed=findHomeTownRoom(other.id);
+            ASSERT_NE(closed,nullptr);
+            standInTown(flow,closed->doors[0].outdoorPoint);
+            useTownAction(flow);
+            EXPECT_EQ(flow.baseWorld().townRoom(),nullptr);
+            EXPECT_NE(flow.townInteractionPrompt().find("院门已锁"),std::string::npos);
+        }
+        const auto *home=findHomeTownRoom(plot.id);
+        ASSERT_NE(home,nullptr);
+        visitTownRoom(flow,*home);
+        standInTown(flow,home->searchPoint);
+        useTownAction(flow);
+        EXPECT_EQ(flow.activeBaseFacility(),BaseFacilityKind::Storage);
+        flow.closeBaseFacility();
+        if (plot.id=="home_plot.town_b") {
+            standInTown(flow,kHomeTownWarehouseAnnex);
+            useTownAction(flow,45);
+            EXPECT_TRUE(flow.gameSession().profile().homeFounding.town.freightRoomRestored) << flow.takeTownNotice();
+            EXPECT_FALSE(flow.baseGroundAssets().empty());
+        }
+    }
+}
+
+TEST(GameFlowTest, TownPoliceTwoDoorsReachOneTimedCacheAndRestoreWorldPosition)
+{
+    const auto &police=*findHomeTownRoom("police");
+    raidline::test::TemporaryDirectory dir;
+    dir.claim("raidline-town-", "police-reload");
+    {
+        GameFlow flow;
+        flow.configurePersistence(dir.path());
+        ASSERT_TRUE(flow.startNewGame("town-police",true,kFixedHomeTownLayout));
+        visitTownRoom(flow,police,1);
+        standInTown(flow,police.searchPoint);
+        useTownAction(flow,20);
+        EXPECT_FALSE(flow.gameSession().profile().homeFounding.town.depletedRooms.contains("police"));
+        useTownAction(flow,55);
+        ASSERT_TRUE(flow.gameSession().profile().homeFounding.town.depletedRooms.contains("police")) << flow.takeTownNotice();
+        ASSERT_TRUE(flow.returnToMainMenu()) << flow.gameSession().persistenceMessage();
+    }
+    GameFlow reload;
+    reload.configurePersistence(dir.path());
+    ASSERT_TRUE(reload.continueGame()) << reload.gameSession().persistenceMessage();
+    ASSERT_EQ(reload.baseWorld().townRoom(),&police);
+    const auto assetCount=reload.gameSession().profile().assets.records().size();
+    useTownAction(reload,54);
+    EXPECT_EQ(reload.gameSession().profile().assets.records().size(),assetCount);
+    leaveTownRoom(reload,police,0);
+    const auto &town=reload.gameSession().profile().homeFounding.town;
+    EXPECT_TRUE(town.openedDoors.contains("police/side"));
+    EXPECT_TRUE(town.openedDoors.contains("police/front"));
+    EXPECT_FLOAT_EQ(town.playerPosition.x,police.doors[0].outdoorPoint.x);
+}
+
+TEST(GameFlowTest, TownFactoryRearAccessWideTowInterruptedCulvertAndReturn)
+{
+    const auto &factory=*findHomeTownRoom("factory");
+    raidline::test::TemporaryDirectory dir;
+    dir.claim("raidline-town-","factory-reload");
+    {
+        GameFlow flow;
+        flow.configurePersistence(dir.path());
+        ASSERT_TRUE(flow.startNewGame("town-factory",true,kFixedHomeTownLayout));
+        const Vec2 device{11456,4920};
+        standInTown(flow,device);
+        useTownAction(flow,44);
+        EXPECT_FALSE(flow.gameSession().profile().homeFounding.town.deviceRepaired);
+        visitTownRoom(flow,factory,1);
+        standInTown(flow,factory.searchPoint);
+        useTownAction(flow,18);
+        ASSERT_TRUE(flow.gameSession().profile().homeFounding.town.depletedRooms.contains("factory")) << flow.takeTownNotice();
+        leaveTownRoom(flow,factory);
+        standInTown(flow,device);
+        useTownAction(flow,45);
+        ASSERT_TRUE(flow.gameSession().profile().homeFounding.town.deviceRepaired) << flow.takeTownNotice();
+        useTownAction(flow);
+        const auto move=[&](BaseInput input,int frames) {
+            for(int i=0;i<frames;++i) flow.updateBase(input,.05F);
+        };
+        BaseInput left; left.moveLeft=true;
+        move(left,50);
+        const auto stopped=flow.townTowBounds();
+        ASSERT_TRUE(stopped);
+        EXPECT_GE(stopped->position.x,11456-128);
+        // After the failed attempt to leave the road, steer back to its
+        // centerline, travel the front road and turn east at the junction.
+        BaseInput right;right.moveRight=true;
+        for(int i=0;i<80 && flow.baseWorld().playerPosition().x+flow.baseWorld().playerSize().x/2<11456;++i) move(right,1);
+        BaseInput up;up.moveUp=true;
+        for(int i=0;i<500 && flow.baseWorld().playerPosition().y+flow.baseWorld().playerSize().y/2>3520;++i) move(up,1);
+        for(int i=0;i<300 && flow.baseWorld().playerPosition().x+flow.baseWorld().playerSize().x/2<12140;++i) move(right,1);
+        ASSERT_NE(flow.townInteractionPrompt().find("货车"),std::string::npos) << flow.townInteractionPrompt();
+        const auto blocked=dir.path()/"profile.tmp.json";
+        ASSERT_TRUE(std::filesystem::create_directory(blocked));
+        useTownAction(flow,15);
+        EXPECT_FLOAT_EQ(flow.gameSession().profile().homeFounding.town.clearanceSeconds,0);
+        ASSERT_TRUE(std::filesystem::remove(blocked));
+        // Use the same explicit retry as the existing save-protection UI;
+        // simulation remains paused while an older checkpoint is blocked.
+        ASSERT_TRUE(flow.gameSession().retryBaseDailySave()) << flow.gameSession().persistenceMessage();
+        useTownAction(flow,95);
+        const float progress=flow.gameSession().profile().homeFounding.town.clearanceSeconds;
+        EXPECT_GE(progress,kHomeTownClearStageSeconds);
+        EXPECT_LT(progress,kHomeTownClearTotalSeconds);
+        ASSERT_TRUE(flow.returnToMainMenu()) << flow.gameSession().persistenceMessage();
+    }
+    GameFlow reload;
+    reload.configurePersistence(dir.path());
+    ASSERT_TRUE(reload.continueGame()) << reload.gameSession().persistenceMessage();
+    const auto progress=reload.gameSession().profile().homeFounding.town.clearanceSeconds;
+    ASSERT_GT(progress,0);
+    reload.updateBase({},.08F);
+    EXPECT_EQ(reload.gameSession().profile().homeFounding.town.clearanceSeconds,progress);
+    useTownAction(reload,245);
+    EXPECT_EQ(reload.gameSession().profile().homeFounding.town.clearanceSeconds,kHomeTownClearTotalSeconds);
+    EXPECT_FALSE(homeTownExpeditionReady(reload.gameSession().profile()));
+    const auto &food=*findHomeTownRoom("food");
+    visitTownRoom(reload,food);
+    standInTown(reload,food.searchPoint);
+    useTownAction(reload,17);
+    leaveTownRoom(reload,food);
+    const auto &plot=homePlotDefinitions(kFixedHomeTownLayout).front();
+    standInTown(reload,plot.corePosition);
+    ASSERT_TRUE(reload.establishHome(plot.id));
+    useTownAction(reload);
+    ASSERT_TRUE(homeTownExpeditionReady(reload.gameSession().profile()));
+    EXPECT_FALSE(reload.gameSession().profile().homeFounding.town.depletedRooms.contains("police"));
+
+    ASSERT_TRUE(reload.deploy()) << reload.gameSession().persistenceMessage();
+    auto &session=reload.gameSession();
+    const auto extraction=session.world().extractionPoint().bounds();
+    ASSERT_TRUE(const_cast<Player&>(session.world().player()).setPosition(extraction.position));
+    for(int i=0;i<60 && reload.state()==GameFlowState::Raid;++i) reload.update({},.1F);
+    ASSERT_TRUE(waitForProfileUiDurability(session));
+    reload.update({},0);
+    ASSERT_EQ(reload.state(),GameFlowState::RaidResult);
+    ASSERT_TRUE(session.profile().lastRaidResult);
+    ASSERT_EQ(session.profile().lastRaidResult->outcome,RaidResultOutcome::Extracted);
+    ASSERT_TRUE(reload.returnToBase());
+    EXPECT_EQ(reload.baseWorld().plotId(),plot.id);
+    EXPECT_TRUE(session.profile().homeFounding.town.returnedFood);
+    EXPECT_TRUE(session.profile().homeFounding.town.depletedRooms.contains("factory"));
+    EXPECT_EQ(session.profile().homeFounding.town.clearanceSeconds,kHomeTownClearTotalSeconds);
+    const auto assets=session.profile().assets.records().size();
+    ASSERT_TRUE(reload.returnToMainMenu());
+    ASSERT_TRUE(reload.continueGame()) << session.persistenceMessage();
+    EXPECT_EQ(session.profile().homeFounding.town.clearanceSeconds,kHomeTownClearTotalSeconds);
+    EXPECT_TRUE(session.profile().homeFounding.town.returnedFood);
+    EXPECT_EQ(session.profile().assets.records().size(),assets);
 }

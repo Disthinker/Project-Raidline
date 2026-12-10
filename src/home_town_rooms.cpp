@@ -1,0 +1,93 @@
+#include "home_town_rooms.h"
+#include "home_founding_types.h"
+
+#include <algorithm>
+#include <array>
+
+namespace {
+using Risk = HomeTownRisk;
+
+HomeTownRoom room(std::string_view id, std::string_view name, Risk risk,
+                  Vec2 size, Vec2 outdoorDoor, Vec2 search, std::string_view container,
+                  std::vector<Rect> partitions, std::vector<HomeTownDoor> extra = {})
+{
+    // Anchors are body centers on the accessible side of a wall. E operates
+    // the threshold; frame edges physically enclose each independent space.
+    const auto [w,h] = size;
+    std::vector<Rect> walls{{{0,0},{w,22}},{{0,h-22},{w,22}},
+                            {{0,22},{22,h-44}},{{w-22,22},{22,h-44}}};
+    walls.insert(walls.end(), partitions.begin(), partitions.end());
+    std::vector<HomeTownDoor> doors{{"front","正门",outdoorDoor,{w*.5F,h-74}}};
+    doors.insert(doors.end(),extra.begin(),extra.end());
+    return {id,name,risk,size,search,container,std::move(walls),std::move(doors)};
+}
+}
+
+std::span<const HomeTownRoom> homeTownRooms()
+{
+    static const std::array rooms{
+        room("food","食品店",Risk::Low,{720,540},{2785,3922},{180,200},"食品货架",
+             {{{60,100},{268,48}},{{432,126},{64,206}}}),
+        room("supermarket","超市",Risk::Medium,{1120,800},{10825,3802},{740,210},"超市货架",
+             {{{220,230},{82,300}},{{470,230},{82,300}},{{720,275},{82,255}}}),
+        room("repair","维修店",Risk::Medium,{680,560},{8488,3962},{210,230},"工具柜",
+             {{{80,140},{234,44}},{{432,208},{96,140}}}),
+        room("electronics","电子店",Risk::Medium,{680,520},{8912,3962},{435,200},"电池柜",
+             {{{370,110},{200,44}},{{105,205},{122,104}}}),
+        room("pharmacy","药店",Risk::Medium,{640,520},{9338,3962},{220,230},"药柜",
+             {{{90,135},{270,46}},{{450,72},{70,205}}}),
+        room("clothes","服装店",Risk::Medium,{720,560},{9762,3962},{520,235},"衣架与背包",
+             {{{430,135},{215,45}},{{185,200},{80,138}}}),
+        room("school","小学",Risk::Medium,{1000,700},{7360,1792},{245,265},"教室储物柜",
+             {{{80,130},{240,56}},{{410,80},{28,226}},{{625,280},{220,50}}}),
+        room("clinic","诊所",Risk::Low,{820,600},{2150,3038},{245,225},"医用柜",
+             {{{118,126},{258,48}},{{470,90},{32,220}},{{570,370},{136,54}}}),
+        room("house","民房",Risk::Low,{640,500},{1150,4562},{202,195},"厨房柜",
+             {{{80,100},{218,46}},{{390,275},{140,65}}}),
+        room("apartments","居民区",Risk::Medium,{880,660},{8762,5222},{623,235},"住户储物柜",
+             {{{530,122},{238,54}},{{385,84},{28,236}},{{120,465},{190,56}}}),
+        room("police","派出所",Risk::High,{1280,860},{11360,3088},{625,380},"保管柜",
+             {{{455,165},{28,180}},{{773,475},{28,310}},{{480,145},{295,32}},
+              {{270,480},{125,46}},{{860,280},{188,52}}},
+             {{"side","侧门",{10502,2560},{76,378}}}),
+        room("factory","工厂",Risk::High,{1360,900},{11456,5022},{865,370},"设备操作台",
+             {{{230,220},{190,117}},{{762,236},{234,60}},{{520,475},{125,119}}},
+             {{"rear","后门",{11712,6178},{680,75}}}),
+        room("home_plot.town_a","北院住宅",Risk::Low,{800,580},{6190,678},{230,228},"家用储物柜",
+             {{{110,112},{242,54}},{{490,260},{140,70}}}),
+        room("home_plot.town_b","中心仓房",Risk::Low,{1360,920},{6622,4260},{902,330},"仓房储物柜",
+             {{{395,95},{34,275}},{{395,555},{34,250}},{{820,95},{34,160}},{{820,486},{34,320}}}),
+        room("home_plot.town_c","西南小院",Risk::Low,{640,480},{1200,6313},{180,220},"小院储物柜",
+             {{{68,108},{210,53}},{{392,253},{118,60}}})
+    };
+    return rooms;
+}
+
+const HomeTownRoom *findHomeTownRoom(std::string_view id)
+{
+    const auto rooms = homeTownRooms();
+    const auto found = std::ranges::find(rooms,id,&HomeTownRoom::id);
+    return found == rooms.end() ? nullptr : &*found;
+}
+
+std::optional<Vec2> homeTownFacilityCenter(std::string_view plotId,std::string_view facilityId)
+{
+    struct Centers { std::string_view facility; Vec2 a,b,c; };
+    static constexpr std::array centers{
+        Centers{"base_facility.warehouse",{200,210},{210,195},{830,455}},
+        Centers{"base_facility.supply",{1560,200},{640,195},{1210,155}},
+        Centers{"base_facility.allocation",{1745,600},{1060,520},{1260,795}},
+        Centers{"base_facility.medical",{1430,800},{1440,865},{1205,476}},
+        Centers{"base_facility.dormitory",{400,760},{640,875},{580,782}},
+        Centers{"base_facility.kitchen_water",{750,650},{220,520},{210,795}},
+        Centers{"base_facility.workshop",{1080,800},{640,535},{915,800}},
+        Centers{"base_facility.generator",{1250,385},{1430,500},{200,550}},
+        Centers{"base_facility.raid_gate",{1210,100},{1170,165},{830,105}}
+    };
+    const auto *plot=homePlotDefinition(plotId,kFixedHomeTownLayout);
+    if (!plot) return std::nullopt;
+    const auto row=std::ranges::find(centers,facilityId,&Centers::facility);
+    if (row==centers.end()) return std::nullopt;
+    const Vec2 point=plotId=="home_plot.town_a" ? row->a : plotId=="home_plot.town_b" ? row->b : row->c;
+    return Vec2{point.x/plot->bounds.size.x,point.y/plot->bounds.size.y};
+}

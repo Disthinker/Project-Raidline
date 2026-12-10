@@ -307,7 +307,12 @@ public:
     void configurePersistence(std::filesystem::path directory);
 
     [[nodiscard]] bool hasSavedProfile() const;
-    [[nodiscard]] bool startNewProfile(std::string profileId, bool survey = false);
+    [[nodiscard]] bool startNewProfile(std::string profileId, bool survey = false,
+                                       std::uint32_t layoutVersion = kLegacyHomeSurveyLayout);
+    [[nodiscard]] HomeTownActionResult searchHomeTownRoom(std::string_view roomId);
+    [[nodiscard]] HomeTownActionResult deliverHomeTownFood();
+    [[nodiscard]] HomeTownActionResult restoreTownWarehouse(Vec2 crateCenter);
+    [[nodiscard]] HomeTownActionResult saveHomeTownProgress(const HomeTownProgress &);
     [[nodiscard]] bool establishHome(std::string_view plotId,
         const RegionalBaseSiteDefinitionId &region, Vec2 playerCenter);
     [[nodiscard]] bool dismissHomeHints();

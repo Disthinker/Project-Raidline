@@ -1,0 +1,170 @@
+#include "app.h"
+#include "home_town_rooms.h"
+#include "home_town_progress.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+void fill(SDL_Renderer *renderer, SDL_FRect rect, SDL_Color color)
+{
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    SDL_RenderFillRect(renderer, &rect);
+}
+
+bool visible(Rect view, Vec2 p, float margin = 0)
+{
+    return p.x + margin >= view.position.x && p.y + margin >= view.position.y &&
+        p.x - margin <= view.position.x + view.size.x &&
+        p.y - margin <= view.position.y + view.size.y;
+}
+
+SDL_Color doorColor(HomeTownRisk risk)
+{
+    switch (risk) {
+    case HomeTownRisk::High: return {212, 107, 79, 255};
+    case HomeTownRisk::Medium: return {201, 174, 108, 255};
+    default: return {130, 194, 164, 255};
+    }
+}
+
+void threshold(SDL_Renderer *renderer, Vec2 p, HomeTownRisk risk, bool opened)
+{
+    fill(renderer, {p.x - 24, p.y - 8, 48, 16}, {42, 50, 50, 255});
+    if (opened) {
+        fill(renderer, {p.x - 24, p.y - 16, 5, 21}, doorColor(risk));
+        fill(renderer, {p.x + 19, p.y - 16, 5, 21}, doorColor(risk));
+    } else {
+        fill(renderer, {p.x - 23, p.y - 6, 46, 5}, doorColor(risk));
+    }
+    fill(renderer, {p.x - 23, p.y + 3, 46, 2}, {119, 124, 118, 255});
+}
+bool doorOpened(const HomeTownProgress &town, const HomeTownRoom &room, const HomeTownDoor &door)
+{
+    return town.openedDoors.contains(std::string(room.id) + "/" + std::string(door.id));
+}
+
+}
+
+void App::renderHomeTownInterior(const HomeTownRoom &room)
+{
+    const SDL_FRect floor{0, 0, room.size.x, room.size.y};
+    fill(renderer_, floor, {87, 83, 72, 255});
+    const auto material = room.id == "clinic" || room.id == "pharmacy" ?
+        FrontierSurfaceArt::SampleMaterial::Paver : FrontierSurfaceArt::SampleMaterial::Concrete;
+    frontierSurfaceArt_.drawMaterialSample(renderer_, material, floor);
+    for (const Rect &wall : room.walls) {
+        const SDL_FRect face{wall.position.x, wall.position.y, wall.size.x, wall.size.y};
+        fill(renderer_, face, {54, 58, 54, 255});
+        fill(renderer_, {face.x, face.y, face.w, std::min(face.h, 5.0F)}, {141, 138, 117, 255});
+    }
+    for (const auto &door : room.doors) threshold(renderer_, door.insidePoint, room.risk,
+        doorOpened(gameSession_.profile().homeFounding.town, room, door));
+    const auto p = room.searchPoint;
+    fill(renderer_, {p.x - 22, p.y - 12, 44, 24}, {69, 60, 44, 255});
+    const auto &town = gameSession_.profile().homeFounding.town;
+    const bool searched = town.depletedRooms.contains(std::string(room.id));
+    fill(renderer_, {p.x - 20, p.y - 11, 40, 5},
+        searched ? SDL_Color{108,100,84,255} : SDL_Color{170,146,94,255});
+    fill(renderer_, {p.x - 4, p.y - 3, 8, 3}, {189, 183, 155, 255});
+}
+
+void App::renderHomeTownStreetDetails(Rect view)
+{
+    const auto &world = gameFlow_.baseWorld();
+    const auto &local = world.outdoorPresentation({view.position,view.size});
+    // The fixed town uses dirt for fields. Follow terrain spans so public roads
+    // cut the furrows at the same cell edges as the ground and tactical map.
+    for (const auto &span : local.terrainSpans) {
+        if (span.kind != RaidTerrainKind::Dirt) continue;
+        const float left = std::max(view.position.x, span.firstColumn*80.0F+4);
+        const float right = std::min(view.position.x+view.size.x,
+            (span.firstColumn+span.length)*80.0F-4);
+        const float top = span.row*80.0F;
+        if (left >= right || top > view.position.y+view.size.y || top+80 < view.position.y) continue;
+        for (float dy : {16.0F, 44.0F, 72.0F})
+            fill(renderer_, {left,top+dy,right-left,3}, {83,75,54,255});
+    }
+    for (const auto &room : homeTownRooms())
+        for (const auto &door : room.doors)
+            if (visible(view, door.outdoorPoint, 40))
+                threshold(renderer_, door.outdoorPoint, room.risk,
+                    doorOpened(gameSession_.profile().homeFounding.town, room, door));
+    if (const auto device = gameFlow_.townTowBounds()) {
+        const auto p = device->position, s = device->size;
+        if (visible(view, p, std::max(s.x,s.y))) {
+            fill(renderer_, {p.x, p.y, s.x, s.y}, {53, 56, 52, 255});
+            fill(renderer_, {p.x+6, p.y+8, s.x-12, s.y-16}, {154, 129, 67, 255});
+            fill(renderer_, {p.x+12, p.y+14, s.x*.36F, s.y-28}, {78, 92, 90, 255});
+        }
+    }
+}
+
+void App::renderHomeTownSigns(Rect view, bool useVisibility)
+{
+    const auto label = [&](Vec2 p, std::string_view name) {
+        if (visible(view, p, 40) && (!useVisibility || raidVisibilityV6_.visiblePoint(p)))
+            renderWorldLabel(p.x - 22, p.y + 14, name);
+    };
+    if (const auto *room = gameFlow_.baseWorld().townRoom()) {
+        for (const auto &door : room->doors) label(door.insidePoint, door.name);
+        label(room->searchPoint, room->searchName);
+        if (room->id == "home_plot.town_b") label(kHomeTownWarehouseAnnex, "仓房隔间");
+        return;
+    }
+    for (const auto &room : homeTownRooms()) {
+        for (const auto &door : room.doors) {
+            if (!visible(view, door.outdoorPoint, 50)) continue;
+            std::string name(room.name);
+            name += room.risk == HomeTownRisk::High ? " · 高危 · " : " · ";
+            name += door.name;
+            label(door.outdoorPoint, name);
+        }
+    }
+    label(kHomeTownMarketStall, "集市摊位");
+    label(kHomeTownCulvertWork, "涵桥作业点");
+    if (const auto tow = gameFlow_.townTowBounds())
+        label({tow->position.x + tow->size.x*.5F, tow->position.y + tow->size.y*.5F}, "牵引设备");
+}
+
+std::string_view App::homeTownMapObjective() const
+{
+    const auto &founding = gameSession_.profile().homeFounding;
+    if (!founding.established) return "西口出发 · 前往 A、B 或 C 院内标记，按 E 选定家址";
+    if (!founding.town.returnedFood) return "食品店搜取口粮，带回已选家址";
+    if (!founding.town.deviceRepaired) return "从南路进工厂后门，搜设备操作台，到厂前修复牵引设备";
+    if (!homeTownExpeditionReady(gameSession_.profile())) return "厂前宽路 → 东口涵桥 · 在镇内侧完成清障";
+    return "东口已通行 · 可从基地出击";
+}
+
+void App::renderHomeTownRoomMap(const HomeTownRoom &room, SDL_FRect panel, SDL_FRect chart)
+{
+    fill(renderer_, {0,0,1280,720}, {18, 25, 24, 255});
+    uiFinalPanel(renderer_, panel);
+    const float scale = std::min(chart.w/room.size.x, chart.h/room.size.y);
+    const Vec2 start{chart.x + (chart.w-room.size.x*scale)*.5F,
+                     chart.y + (chart.h-room.size.y*scale)*.5F};
+    const auto project = [&](Vec2 p) { return Vec2{start.x+p.x*scale, start.y+p.y*scale}; };
+    fill(renderer_, {start.x,start.y,room.size.x*scale,room.size.y*scale}, {73, 78, 68, 255});
+    for (const auto &wall : room.walls) {
+        const auto p = project(wall.position);
+        fill(renderer_, {p.x,p.y,wall.size.x*scale,wall.size.y*scale}, {124, 126, 109, 255});
+    }
+    const auto marker = [&](Vec2 at, std::string_view name, SDL_Color color) {
+        const auto p = project(at);
+        fill(renderer_, {p.x-4,p.y-4,8,8}, color);
+        uiFinalTextAt(renderer_,uiTextRenderer_,p.x+6,p.y-8,name,130,13,1);
+    };
+    for (const auto &door : room.doors) marker(door.insidePoint, door.name, doorColor(room.risk));
+    marker(room.searchPoint,room.searchName,{210,181,107,255});
+    const auto &world = gameFlow_.baseWorld();
+    const Vec2 here{world.playerPosition().x+world.playerSize().x*.5F,
+                    world.playerPosition().y+world.playerSize().y*.5F};
+    const auto player = project(here);
+    SDL_SetRenderDrawColor(renderer_,233,239,226,255);
+    const SDL_FRect cursor{player.x-7, player.y-7, 14, 14};
+    SDL_RenderRect(renderer_, &cursor);
+    uiFinalTextAt(renderer_,uiTextRenderer_,chart.x,76,room.name,600,18,1);
+    uiFinalTextAt(renderer_,uiTextRenderer_,chart.x,638,"M / Esc 关闭",400,13,1);
+}

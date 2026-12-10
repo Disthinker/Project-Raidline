@@ -32,7 +32,7 @@ const RaidSpaceBlockerIndex &BaseWorld::playerEffectsGeometry() const {
     BallisticBlockerId id = std::numeric_limits<BallisticBlockerId>::max();
     for (const auto &fortification : fortifications())
       if (fortification.durability) geometry.push_back({id--, fortification.footprint});
-    playerEffectsIndex_ = RaidSpaceBlockerIndex::build(layout_.worldSize, geometry);
+    playerEffectsIndex_ = RaidSpaceBlockerIndex::build(worldSize(), geometry);
     playerEffectsGeometryKey_ = key;
   }
   return *playerEffectsIndex_;
@@ -53,7 +53,7 @@ bool BaseWorld::restorePlayerBody(Vec2 position, Vec2 facing, float control, flo
                                  bool preserveWeaponState) noexcept {
   const float length = std::hypot(facing.x, facing.y);
   if (!std::isfinite(position.x) || !std::isfinite(position.y) || position.x < 0 || position.y < 0 ||
-      position.x + playerSize_.x > layout_.worldSize.x || position.y + playerSize_.y > layout_.worldSize.y ||
+      position.x + playerSize_.x > worldSize().x || position.y + playerSize_.y > worldSize().y ||
       !std::isfinite(length) || length < .0001F || !std::isfinite(control) || !std::isfinite(slow) || control < 0 || slow < 0)
     return false;
   playerPosition_ = position; playerFacingDirection_ = {facing.x / length, facing.y / length};
@@ -64,7 +64,7 @@ bool BaseWorld::restorePlayerBody(Vec2 position, Vec2 facing, float control, flo
   playerMotion_.stop();
   if (!preserveWeaponState)
     shooting_.reanchor({position.x + playerSize_.x / 2, position.y + playerSize_.y / 2},
-                      playerFacingDirection_, layout_.worldSize);
+                      playerFacingDirection_, worldSize());
   observationCache_ = {};
   return true;
 }
@@ -97,10 +97,10 @@ const std::array<RaidVisibilityProjection, 2> &BaseWorld::thrownIlluminationBack
 }
 RaidObservationKey BaseWorld::observationKey() const {
   static_cast<void>(playerEffectsGeometry());
-  const auto environment = daylight_ ? RaidLightEnvironment::DayOutdoor : RaidLightEnvironment::NightOutdoor;
+  const auto environment = townRoom_ ? RaidLightEnvironment::WeakIndoor : daylight_ ? RaidLightEnvironment::DayOutdoor : RaidLightEnvironment::NightOutdoor;
   const auto parameters = raidOpticSightParameters(raidSightParameters(environment), environment, activeWeaponOptic());
   RaidIlluminationObservationKey illumination;
-  if (!daylight_) {
+  if (townRoom_ || !daylight_) {
     const auto &optic = weaponOpticView();
     illumination = raidIlluminationObservationKey(activeThrownIlluminationCoverage(),
         optic ? &*optic : nullptr, weaponAimWorldPosition());
@@ -147,18 +147,18 @@ std::optional<NoiseDecoyLanding> BaseWorld::previewNoiseDecoy(Vec2 aim, const No
   const Vec2 origin{playerPosition_.x + playerSize_.x / 2, playerPosition_.y + playerSize_.y / 2};
   if (playerControlled() || noiseDecoy_.flight() || grenade_.active() ||
       thrownIllumination_.flight() || melee_.recoverySeconds() > 0 ||
-      queryHomeRegionSafetyZone(origin, layout_.baseParcel) == HomeRegionSafetyZone::SafeCore) return {};
+      safetyAt(origin) == HomeRegionSafetyZone::SafeCore) return {};
   auto landing = queryNoiseDecoyLanding(origin, aim, spaceId_, use, playerEffectsGeometry());
-  if (landing && queryHomeRegionSafetyZone(landing->point, layout_.baseParcel) == HomeRegionSafetyZone::SafeCore) return {};
+  if (landing && safetyAt(landing->point) == HomeRegionSafetyZone::SafeCore) return {};
   return landing;
 }
 std::optional<GrenadeLanding> BaseWorld::previewGrenade(Vec2 aim, const GrenadeUseDefinition &use) const {
   const Vec2 origin{playerPosition_.x + playerSize_.x / 2, playerPosition_.y + playerSize_.y / 2};
   if (playerControlled() || noiseDecoy_.flight() || grenade_.active() ||
       thrownIllumination_.flight() || melee_.recoverySeconds() > 0 ||
-      queryHomeRegionSafetyZone(origin, layout_.baseParcel) == HomeRegionSafetyZone::SafeCore) return {};
+      safetyAt(origin) == HomeRegionSafetyZone::SafeCore) return {};
   auto landing = queryGrenadeLanding(origin, aim, spaceId_, use, playerEffectsGeometry());
-  if (landing && queryHomeRegionSafetyZone(landing->point, layout_.baseParcel) == HomeRegionSafetyZone::SafeCore) return {};
+  if (landing && safetyAt(landing->point) == HomeRegionSafetyZone::SafeCore) return {};
   return landing;
 }
 
@@ -167,9 +167,9 @@ std::optional<ThrownIlluminationLanding> BaseWorld::previewThrownIllumination(
   const Vec2 origin{playerPosition_.x + playerSize_.x / 2, playerPosition_.y + playerSize_.y / 2};
   if (playerControlled() || noiseDecoy_.flight() || grenade_.active() ||
       thrownIllumination_.active() || melee_.recoverySeconds() > 0 ||
-      queryHomeRegionSafetyZone(origin, layout_.baseParcel) == HomeRegionSafetyZone::SafeCore) return {};
+      safetyAt(origin) == HomeRegionSafetyZone::SafeCore) return {};
   auto landing = queryThrownIlluminationLanding(origin, aim, spaceId_, use, playerEffectsGeometry());
-  if (landing && queryHomeRegionSafetyZone(landing->point, layout_.baseParcel) == HomeRegionSafetyZone::SafeCore) return {};
+  if (landing && safetyAt(landing->point) == HomeRegionSafetyZone::SafeCore) return {};
   return landing;
 }
 

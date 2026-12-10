@@ -13,6 +13,7 @@
 #include "base_fortification_domain.h"
 #include "base_defense_ownership.h"
 #include "home_founding_domain.h"
+#include "home_town_progress.h"
 #include "base_wish_expedition.h"
 
 #include "base_engineering_training_domain.h"
@@ -2431,6 +2432,9 @@ ProfileValidationResult validateProfileState(
                 std::get_if<BaseGroundAssetLocation>(&asset.location))
         {
             if (ground->baseSiteDefinitionId.value().empty() ||
+                (!ground->townRoomId.empty() &&
+                 (profile.homeFounding.layoutVersion!=kFixedHomeTownLayout || ground->baseSiteDefinitionId!=kFoundingRegion ||
+                  !homeTownRoomKnown(ground->townRoomId))) ||
                 !std::isfinite(ground->position.x) ||
                 !std::isfinite(ground->position.y) ||
                 ground->position.x < 0.0F || ground->position.y < 0.0F)
@@ -5730,6 +5734,27 @@ std::uint64_t profileStateFingerprint(const ProfileState &profile) noexcept
     hashInteger(hash, profile.homeFounding.plots.size());
     for (const auto &[region, plot] : profile.homeFounding.plots)
     { hashBytes(hash, region.value()); hashBytes(hash, plot); }
+    if (profile.homeFounding.layoutVersion==kFixedHomeTownLayout) {
+        const auto &town=profile.homeFounding.town;
+        hashBytes(hash,town.roomId); hashInteger(hash,town.hasPlayerPosition ? 1U : 0U);
+        hashFloat(hash,town.playerPosition.x); hashFloat(hash,town.playerPosition.y);
+        hashInteger(hash,town.openedDoors.size());
+        for (const auto &door:town.openedDoors) hashBytes(hash,door);
+        hashInteger(hash,town.roomEnemies.size());
+        for (const auto &[room,enemies]:town.roomEnemies) {
+            hashBytes(hash,room); hashInteger(hash,enemies.size());
+            for (const auto &enemy:enemies) {
+                hashInteger(hash,enemy.localId); hashFloat(hash,enemy.position.x);
+                hashFloat(hash,enemy.position.y); hashInteger(hash,enemy.health);
+            }
+        }
+        hashInteger(hash,town.depletedRooms.size());
+        for (const auto &room:town.depletedRooms) hashBytes(hash,room);
+        hashInteger(hash,town.returnedFood ? 1U : 0U); hashInteger(hash,town.freightRoomRestored ? 1U : 0U);
+        hashInteger(hash,town.deviceRepaired ? 1U : 0U);
+        hashFloat(hash,town.devicePosition.x); hashFloat(hash,town.devicePosition.y);
+        hashFloat(hash,town.clearanceSeconds);
+    }
     const auto hashFocus = [&hash](const std::optional<BaseWishInstanceId> &focus) {
         hashInteger(hash, focus.has_value() ? 1U : 0U);
         if (focus) { hashInteger(hash, focus->cycleIndex); hashBytes(hash, focus->definitionId.value()); }
@@ -6257,6 +6282,7 @@ std::uint64_t profileStateFingerprint(const ProfileState &profile) noexcept
         {
             hashInteger(hash, 4U);
             hashBytes(hash, baseGround->baseSiteDefinitionId.value());
+            if (!baseGround->townRoomId.empty()) hashBytes(hash,baseGround->townRoomId);
             hashFloat(hash, baseGround->position.x);
             hashFloat(hash, baseGround->position.y);
         }

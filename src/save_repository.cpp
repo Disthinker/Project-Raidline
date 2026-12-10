@@ -1336,6 +1336,7 @@ Json assetRegistryValue(const AssetRegistry &registry, std::uint32_t schemaVersi
                 {"position", {
                     {"x", ground->position.x},
                     {"y", ground->position.y}}}};
+            if (!ground->townRoomId.empty()) location["town_room"]=ground->townRoomId;
         }
         else if (const auto *service =
                      std::get_if<BaseServiceAssetLocation>(&asset.location))
@@ -1730,7 +1731,7 @@ SaveLoadResult parseAssetRegistry(AssetRegistry &registry, const Json &values,
                             .get<std::string>()},
                     Vec2{
                         position.at("x").get<float>(),
-                        position.at("y").get<float>()}};
+                        position.at("y").get<float>()}, location.value("town_room", std::string{})};
             }
             else if (schemaVersion >= 10 && locationType == "base_service")
             {
@@ -2239,6 +2240,20 @@ Json profilePayload(const ProfileState &profile, std::uint32_t schemaVersion,
         payload["home_founding"] = {{"established", profile.homeFounding.established},
             {"hints_dismissed", profile.homeFounding.hintsDismissed}, {"plots", plots},
             {"layout_version", profile.homeFounding.layoutVersion}};
+        if (profile.homeFounding.layoutVersion==kFixedHomeTownLayout) {
+            const auto &t=profile.homeFounding.town;
+            Json rosters=Json::object();
+            for (const auto &[room,enemies]:t.roomEnemies) {
+                auto &records=rosters[room]=Json::array();
+                for (const auto &enemy:enemies)
+                    records.push_back({{"id",enemy.localId},{"x",enemy.position.x},{"y",enemy.position.y},{"hp",enemy.health}});
+            }
+            payload["home_founding"]["town"]={{"room",t.roomId},{"has_position",t.hasPlayerPosition},
+                {"player_x",t.playerPosition.x},{"player_y",t.playerPosition.y},{"opened_doors",t.openedDoors},
+                {"room_enemies",std::move(rosters)},{"depleted",t.depletedRooms},{"returned_food",t.returnedFood},
+                {"freight_room_restored",t.freightRoomRestored},{"device_repaired",t.deviceRepaired},{"device_x",t.devicePosition.x},{"device_y",t.devicePosition.y},
+                {"clearance_seconds",t.clearanceSeconds}};
+        }
     }
     else if (profile.homeFounding != HomeFoundingState{})
         throw std::invalid_argument{"legacy schema cannot represent Home founding"};
@@ -3908,6 +3923,26 @@ static SaveLoadResult deserializeParsedProfileEnvelope(
             profile.homeFounding.established = founding.at("established").get<bool>();
             profile.homeFounding.hintsDismissed = founding.at("hints_dismissed").get<bool>();
             profile.homeFounding.layoutVersion = founding.at("layout_version").get<std::uint32_t>();
+            if (founding.contains("town")) {
+                if (profile.homeFounding.layoutVersion!=kFixedHomeTownLayout)
+                    throw std::invalid_argument{"unexpected town state in legacy layout"};
+                const auto &v=founding.at("town");
+                auto &t=profile.homeFounding.town;
+                t.roomId=v.at("room").get<std::string>(); t.hasPlayerPosition=v.at("has_position").get<bool>();
+                t.playerPosition={v.at("player_x").get<float>(),v.at("player_y").get<float>()};
+                t.openedDoors=v.at("opened_doors").get<std::set<std::string>>();
+                t.depletedRooms=v.at("depleted").get<std::set<std::string>>();
+                t.returnedFood=v.at("returned_food").get<bool>(); t.deviceRepaired=v.at("device_repaired").get<bool>();
+                t.freightRoomRestored=v.value("freight_room_restored",false);
+                t.devicePosition={v.at("device_x").get<float>(),v.at("device_y").get<float>()};
+                t.clearanceSeconds=v.at("clearance_seconds").get<float>();
+                for (const auto &[room,records]:v.at("room_enemies").items()) {
+                    auto &enemies=t.roomEnemies[room];
+                    for (const auto &record:records)
+                        enemies.push_back({record.at("id").get<std::uint32_t>(),
+                            {record.at("x").get<float>(),record.at("y").get<float>()},record.at("hp").get<int>()});
+                }
+            }
             for (const auto &plot : founding.at("plots"))
                 if (!profile.homeFounding.plots.emplace(
                     RegionalBaseSiteDefinitionId{plot.at("region").get<std::string>()},

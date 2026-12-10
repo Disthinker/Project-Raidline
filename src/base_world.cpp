@@ -66,6 +66,59 @@ bool finiteRect(ContentRect bounds) noexcept
         bounds.size.x > 0.0F && bounds.size.y > 0.0F;
 }
 
+void reserveTownDoorLandings(const HomeRegionLayout &layout,std::vector<ContentRect> &blockers)
+{
+    if (layout.layoutVersion!=kFixedHomeTownLayout) return;
+    for (const auto &room:homeTownRooms()) {
+        for (const auto &door:room.doors) {
+            if (!pointInside(door.outdoorPoint,layout.baseParcel)) continue;
+            blockers.push_back({{door.outdoorPoint.x-44,door.outdoorPoint.y-48},{88,96}});
+        }
+    }
+}
+
+// Skip the fields, west food store and all three return lanes. Occupied
+// approaches are offset from door anchors so a player on foot can bypass them.
+constexpr std::array<Vec2,5> kTownGuardPosts{{
+    {10395,2160}, {11520,6245}, {7500,3180}, {10010,4575}, {9340,6040}
+}};
+constexpr unsigned kFirstTownGuard=20001;
+
+bool streetGuard(CombatTargetId id) noexcept
+{
+    return id>=kFirstTownGuard && id<kFirstTownGuard+kTownGuardPosts.size();
+}
+
+std::vector<HomeTownEnemyState> streetSnapshots(const EnemyRoster<Vec2> &street)
+{
+    std::vector<HomeTownEnemyState> result;
+    for (const auto &enemy:street)
+        if (streetGuard(enemy.combatTargetId()))
+            result.push_back({static_cast<std::uint32_t>(enemy.combatTargetId()),enemy.position(),enemy.health()});
+    return result;
+}
+
+void restoreStreetGuards(EnemyRoster<Vec2> &roster,std::span<const HomeTownEnemyState> saved,
+                         bool initialized)
+{
+    for (unsigned i=0;i<kTownGuardPosts.size();++i) {
+        const auto localId=kFirstTownGuard+i;
+        const auto post=kTownGuardPosts[i];
+        Vec2 position=post;
+        constexpr int maximumHealth=12;
+        int health=maximumHealth;
+        if (initialized) {
+            const auto state=std::ranges::find(saved,localId,&HomeTownEnemyState::localId);
+            if (state==saved.end() || state->health<=0) continue;
+            position=state->position;
+            health=std::min(maximumHealth,state->health);
+        }
+        Enemy guard{position,{46,52},{},maximumHealth,localId,std::nullopt,ordinaryEnemyVariantSnapshot()};
+        if (health<maximumHealth) static_cast<void>(guard.takeDamage(maximumHealth-health,EnemyImpactReaction::None));
+        roster.spawn(std::move(guard),post);
+    }
+}
+
 std::string defenseLayoutIdentity(const HomeRegionLayout &layout,
     const std::vector<BallisticBlocker> &blockers)
 {
@@ -136,22 +189,39 @@ baseFacilityWorkSocket(const BaseFacility &facility) noexcept
 void BaseWorld::configureSite(
     std::string_view siteDefinitionId,
     std::vector<BaseFacilitySpatialOverride> overrides,
-    std::string plotId)
+    std::string plotId, std::uint32_t layoutVersion)
 {
     // Queue outcomes remain authoritative in Profile. Their new spatial
     // geometry takes effect after this frozen defense activity concludes.
     if (baseDefense_) return;
     const std::string normalized = siteDefinitionId.empty()
         ? "regional_base_site.greyline_yard" : std::string{siteDefinitionId};
-    if (normalized != siteDefinitionId_ || overrides != facilityOverrides_ || plotId != plotId_)
+    if (normalized != siteDefinitionId_ || overrides != facilityOverrides_ ||
+        plotId != plotId_ || (!plotId.empty() && layoutVersion != foundingLayoutVersion_))
     {
         const bool sameSite = normalized == siteDefinitionId_;
+        const auto *previousRoom = sameSite && plotId == plotId_ ? townRoom_ : nullptr;
+        const auto previousRoomEnemies = previousRoom ? townRoomEnemySnapshots() : std::vector<HomeTownEnemyState>{};
+        const bool keepStreet = sameSite && layout_.layoutVersion == kFixedHomeTownLayout &&
+            layoutVersion == kFixedHomeTownLayout;
+        const auto previousStreet = keepStreet ? streetSnapshots(townRoom_ ? parkedOutdoorEnemies_ : perimeterEnemies_) : std::vector<HomeTownEnemyState>{};
+        const unsigned retainedStage = sameSite ? townClearanceStage_ : 0U;
         if (!sameSite || plotId != plotId_) thrownIllumination_.clear();
         const Vec2 previousPlayerPosition = playerPosition_;
         facilityOverrides_ = std::move(overrides);
         plotId_ = std::move(plotId);
+        foundingLayoutVersion_ = layoutVersion;
         rebuildSite(normalized);
-        if (sameSite)
+        if (keepStreet) {
+            perimeterEnemies_.reset();
+            restoreStreetGuards(perimeterEnemies_,previousStreet,true);
+        }
+        setTownClearanceStage(retainedStage);
+        if (previousRoom) {
+            static_cast<void>(setTownRoom(previousRoom->id,
+                {previousPlayerPosition.x + playerSize_.x / 2, previousPlayerPosition.y + playerSize_.y / 2},
+                previousRoomEnemies, true));
+        } else if (sameSite)
         {
             playerPosition_ = previousPlayerPosition;
             shooting_.reanchor(
@@ -164,13 +234,16 @@ void BaseWorld::configureSite(
 
 void BaseWorld::rebuildSite(std::string_view siteDefinitionId)
 {
+    townRoom_ = nullptr;
+    parkedOutdoorEnemies_.reset();
+    townClearanceStage_ = 0;
     siteDefinitionId_ = siteDefinitionId;
     spaceId_ = RaidSpaceDefinitionId{"base_space." + siteDefinitionId_};
     groundBlockers_.clear();
     configuredFortifications_.reset();
     dailyFortifications_ = {};
     layout_ = plotId_.empty() ? generateHomeRegionLayout(siteDefinitionId_)
-        : generateFoundingHomeRegionLayout(siteDefinitionId_, plotId_);
+        : generateFoundingHomeRegionLayout(siteDefinitionId_, plotId_, foundingLayoutVersion_);
     walkableBounds_ = Rect{{24.0F, 24.0F},
                            {layout_.worldSize.x - 48.0F,
                             layout_.worldSize.y - 48.0F}};
@@ -206,6 +279,18 @@ void BaseWorld::rebuildSite(std::string_view siteDefinitionId)
         BaseFacility{BaseFacilityKind::RaidGate,
                      {{origin.x + 650.0F, origin.y + 40.0F},
                       {300.0F, 130.0F}}}};
+    if (layout_.layoutVersion == kFixedHomeTownLayout && !surveying()) {
+        constexpr std::array<std::string_view,9> definitions{
+            "base_facility.warehouse","base_facility.supply","base_facility.allocation",
+            "base_facility.medical","base_facility.dormitory","base_facility.kitchen_water",
+            "base_facility.workshop","base_facility.raid_gate","base_facility.generator"};
+        for (auto &facility : facilities_) {
+            const auto center=homeTownFacilityCenter(plotId_,definitions[static_cast<unsigned>(facility.kind)]);
+            if (center) facility.bounds.position={
+                origin.x+center->x*layout_.baseParcel.size.x-facility.bounds.size.x/2,
+                origin.y+center->y*layout_.baseParcel.size.y-facility.bounds.size.y/2};
+        }
+    }
     for (const BaseFacilitySpatialOverride &override : facilityOverrides_)
     {
         const auto facility = std::find_if(
@@ -234,6 +319,7 @@ void BaseWorld::rebuildSite(std::string_view siteDefinitionId)
     shooting_.clearSpatialTransientPresentation();
     baseDefense_.reset();
     perimeterEnemies_.reset();
+    if (layout_.layoutVersion==kFixedHomeTownLayout) restoreStreetGuards(perimeterEnemies_,{},false);
     perimeterRemovals_.clear();
     perimeterCycleIndex_.reset();
     shooting_.reanchor(
@@ -250,18 +336,21 @@ void BaseWorld::rebuildCollisionIndex()
     BallisticBlockerId id{1U};
     movementBlockers_.reserve(layout_.movementBlockers.size() +
                               facilities_.size() + groundBlockers_.size());
-    for (const ContentRect &bounds : layout_.movementBlockers)
-        movementBlockers_.push_back(BallisticBlocker{
-            id++, Rect{bounds.position, bounds.size}});
-    for (const BaseFacility &facility : facilities_)
-        if (facility.active)
-            movementBlockers_.push_back(
-                BallisticBlocker{id++, facility.bounds});
+    if (townRoom_) {
+        for (const Rect &wall : townRoom_->walls)
+            movementBlockers_.push_back({id++, wall});
+    } else {
+        for (const ContentRect &bounds : layout_.movementBlockers)
+            movementBlockers_.push_back({id++, Rect{bounds.position, bounds.size}});
+        for (const BaseFacility &facility : facilities_)
+            if (facility.active)
+                movementBlockers_.push_back({id++, facility.bounds});
+    }
     for (const ContentRect &bounds : groundBlockers_)
         movementBlockers_.push_back(BallisticBlocker{
             id++, Rect{bounds.position, bounds.size}});
     movementBlockerIndex_ = RaidSpaceBlockerIndex::build(
-        layout_.worldSize, movementBlockers_, 320.0F);
+        worldSize(), movementBlockers_, 320.0F);
     if (!movementBlockerIndex_.has_value())
         throw std::logic_error{"Home Region blocker index is invalid"};
     refreshDailyShotBlockers();
@@ -272,6 +361,7 @@ void BaseWorld::refreshDailyShotBlockers()
     ++placementGeometryRevision_;
     playerEffectsIndex_.reset();
     dailyShotBlockers_ = movementBlockers_;
+    if (townRoom_) return;
     for (const auto &f : dailyFortifications_.snapshots())
         if (f.durability)
             dailyShotBlockers_.push_back({std::numeric_limits<BallisticBlockerId>::max() -
@@ -282,7 +372,7 @@ bool BaseWorld::configureFortifications(const BaseFortificationState &state,
                                        const ContentRegistry &content)
 {
     // Defense owns its checked-out state until its final Profile commit.
-    if (baseDefense_) return true;
+    if (baseDefense_ || townRoom_) return true;
     if (configuredFortifications_ && configuredFortifications_->instances == state.instances)
         return true;
     std::vector<FortificationSnapshot> snapshots;
@@ -311,6 +401,7 @@ bool BaseWorld::configureFortifications(const BaseFortificationState &state,
 
 std::span<const FortificationSnapshot> BaseWorld::fortifications() const noexcept
 {
+    if (townRoom_) return {};
     return baseDefense_ ? baseDefense_->fortifications().snapshots() : dailyFortifications_.snapshots();
 }
 
@@ -438,7 +529,7 @@ std::optional<BaseFacilityKind> BaseWorld::update(
             input,
             playerCenter,
             playerFacingDirection_,
-            layout_.worldSize,
+            worldSize(),
             deltaTime);
         playerFacingDirection_ = shooting_.aimDirection();
         playerMotion_.face(playerFacingDirection_.x);
@@ -450,7 +541,7 @@ std::optional<BaseFacilityKind> BaseWorld::update(
     else
     {
         shooting_.reanchor(
-            playerCenter, playerFacingDirection_, layout_.worldSize);
+            playerCenter, playerFacingDirection_, worldSize());
     }
     if (!input.freezeObservationDirection) observationDirection_ = playerFacingDirection_;
     if (baseDefense_) {
@@ -482,11 +573,15 @@ std::optional<BaseFacilityKind> BaseWorld::update(
             playerCenter.y - enemyCenter.y};
         const float distanceSquared =
             offset.x * offset.x + offset.y * offset.y;
-        const bool playerExposed =
-            playerZone == HomeRegionSafetyZone::Perimeter;
+        bool guardReturning=false;
+        if (!townRoom_ && streetGuard(enemy.combatTargetId())) {
+            const auto post=kTownGuardPosts[enemy.combatTargetId()-kFirstTownGuard];
+            guardReturning=std::hypot(post.x-playerCenter.x,post.y-playerCenter.y)>880.F;
+        }
+        const bool playerExposed = playerZone == HomeRegionSafetyZone::Perimeter && !guardReturning;
         const bool targetVisible = playerExposed &&
             movementBlockerIndex_->hasLineOfSight(enemyCenter, playerCenter) &&
-            dailyFortifications_.lineOfSight(enemyCenter, playerCenter) &&
+            (townRoom_ || dailyFortifications_.lineOfSight(enemyCenter, playerCenter)) &&
             distanceSquared <= 900.0F * 900.0F;
         if (targetVisible)
             enemy.hearTarget(playerCenter);
@@ -504,13 +599,14 @@ std::optional<BaseFacilityKind> BaseWorld::update(
         if (!investigation && !targetVisible && enemy.awarenessState() == EnemyAwarenessState::Searching &&
             enemy.attackPhase() == EnemyAttackPhase::Idle && enemy.searchTimeRemaining() > 0)
             investigation = enemy.lastKnownTargetPosition();
+        if (guardReturning) investigation.reset();
         if (investigation) { navigationTarget = investigation; directive.canStartAttack = false; }
         static_cast<void>(enemy.updateTowardsTarget(
             investigation.value_or(playerExposed ? playerCenter : perimeterEnemies_.state(enemy.combatTargetId())),
             directive,
             deltaTime,
-            layout_.worldSize.x,
-            layout_.worldSize.y,
+            worldSize().x,
+            worldSize().y,
             targetVisible,
             navigationTarget,
             !playerExposed || investigation.has_value()));
@@ -525,19 +621,19 @@ std::optional<BaseFacilityKind> BaseWorld::update(
         resolved.x = resolveHorizontalMovement(
             before, enemy.size(), resolved.x,
             *movementBlockerIndex_, movementCandidates_);
-        for (const auto &f : dailyFortifications_.snapshots())
+        for (const auto &f : fortifications())
             if (f.durability) resolved.x = resolveHorizontalCollision(
                 {before, enemy.size()}, resolved.x, f.footprint);
         resolved.y = resolveVerticalMovement(
             {resolved.x, before.y}, enemy.size(), resolved.y,
             *movementBlockerIndex_, movementCandidates_);
-        for (const auto &f : dailyFortifications_.snapshots())
+        for (const auto &f : fortifications())
             if (f.durability) resolved.y = resolveVerticalCollision(
                 {{resolved.x, before.y}, enemy.size()}, resolved.y, f.footprint);
         const Vec2 resolvedCenter{
             resolved.x + enemy.size().x * 0.5F,
             resolved.y + enemy.size().y * 0.5F};
-        if (queryHomeRegionSafetyZone(resolvedCenter, layout_.baseParcel) !=
+        if (safetyAt(resolvedCenter) !=
             HomeRegionSafetyZone::Perimeter)
             resolved = before;
         static_cast<void>(enemy.setPosition(resolved));
@@ -548,8 +644,8 @@ std::optional<BaseFacilityKind> BaseWorld::update(
                 const auto p = enemy.position();
                 return movementBlockerIndex_->hasLineOfSight(
                     {p.x + enemy.size().x * 0.5F, p.y + enemy.size().y * 0.5F}, playerCenter) &&
-                    dailyFortifications_.lineOfSight(
-                    {p.x + enemy.size().x * 0.5F, p.y + enemy.size().y * 0.5F}, playerCenter);
+                    (townRoom_ || dailyFortifications_.lineOfSight(
+                    {p.x + enemy.size().x * 0.5F, p.y + enemy.size().y * 0.5F}, playerCenter));
             });
         if (contact.damage) { perimeterDamageObservation_ = contact.damage; applyPlayerImpactSlow(.18F); }
         applyPlayerControl(contact.controlDuration);
@@ -561,12 +657,12 @@ std::optional<BaseFacilityKind> BaseWorld::update(
     const auto shotRemovals = shooting_.advanceShots(
         input, deltaTime, playerCenter,
         std::max(playerSize_.x, playerSize_.y), playerIsMoving_, wasControlled || playerControlled(),
-        layout_.worldSize, perimeterEnemies_, dailyShotBlockers_).removals;
+        worldSize(), perimeterEnemies_, dailyShotBlockers_).removals;
     perimeterRemovals_.insert(perimeterRemovals_.end(), shotRemovals.begin(), shotRemovals.end());
     appendBaseEnemyDeaths(baseEnemyDeaths_, shotRemovals, shotSizes);
     melee_.prepare(input.meleeJustPressed,input.inventoryOpen || wasControlled || playerControlled(),
         playerCenter,shooting_.aimDirection(),
-        perimeterEnemies_,[&](Vec2 a,Vec2 b){return movementBlockerIndex_->hasLineOfSight(a,b) && dailyFortifications_.lineOfSight(a,b);},
+        perimeterEnemies_,[&](Vec2 a,Vec2 b){return movementBlockerIndex_->hasLineOfSight(a,b) && (townRoom_ || dailyFortifications_.lineOfSight(a,b));},
         HeavyMeleeInput::from(input));
     // Only accepted shots alert survivors. Awareness changes now; movement
     // consumes it on the next update, never by replaying the current frame.
@@ -593,14 +689,150 @@ std::optional<BaseFacilityKind> BaseWorld::update(
     return std::nullopt;
 }
 
+HomeRegionSafetyZone BaseWorld::safetyAt(Vec2 point) const noexcept
+{
+    if (townRoom_) return townRoom_->id == plotId_ ? HomeRegionSafetyZone::SafeCore
+                                                   : HomeRegionSafetyZone::Perimeter;
+    return queryHomeRegionSafetyZone(point, layout_.baseParcel);
+}
+
+const HomeTownRoom *BaseWorld::townDoorRoom(const HomeTownDoor &door) const
+{
+    for (const auto &room : homeTownRooms())
+        for (const auto &entry : room.doors)
+            if (&entry == &door) return &room;
+    return nullptr;
+}
+
+const HomeTownDoor *BaseWorld::nearbyTownDoor() const
+{
+    if (layout_.layoutVersion != kFixedHomeTownLayout || baseDefense_ || playerControlled())
+        return nullptr;
+    const Vec2 center{playerPosition_.x + playerSize_.x / 2, playerPosition_.y + playerSize_.y / 2};
+    float nearest = 91.0F;
+    const HomeTownDoor *result{};
+    for (const auto &room : homeTownRooms()) {
+        if (townRoom_ && &room != townRoom_) continue;
+        for (const auto &door : room.doors) {
+            const auto at = townRoom_ ? door.insidePoint : door.outdoorPoint;
+            const float distance = std::hypot(at.x - center.x, at.y - center.y);
+            if (distance < nearest && movementBlockerIndex_->hasLineOfSight(center, at)) {
+                nearest = distance;
+                result = &door;
+            }
+        }
+    }
+    return result;
+}
+
+bool BaseWorld::setTownRoom(std::string_view id, Vec2 center,
+                            std::span<const HomeTownEnemyState> saved, bool initialized)
+{
+    if (layout_.layoutVersion != kFixedHomeTownLayout || baseDefense_) return false;
+    const auto *room = id.empty() ? nullptr : findHomeTownRoom(id);
+    if (!id.empty() && !room) return false;
+    const Vec2 extent = room ? room->size : layout_.worldSize;
+    const Rect body{{center.x - playerSize_.x / 2, center.y - playerSize_.y / 2}, playerSize_};
+    if (!std::isfinite(center.x) || !std::isfinite(center.y) ||
+        body.position.x < 0 || body.position.y < 0 ||
+        center.x + playerSize_.x / 2 > extent.x || center.y + playerSize_.y / 2 > extent.y)
+        return false;
+    if (room && std::ranges::any_of(room->walls,[&](const Rect &wall){return isCollision(wall,body);}))
+        return false;
+    if (!room && townRoom_) {
+        const bool staticOverlap=std::ranges::any_of(layout_.movementBlockers,[&](const ContentRect &wall) {
+            return isCollision(body,{wall.position,wall.size});
+        });
+        if (staticOverlap || std::ranges::any_of(facilities_,[&](const BaseFacility &facility) {
+            return facility.active && isCollision(body,facility.bounds);
+        })) return false;
+    }
+    EnemyRoster<Vec2> incoming;
+    if (room && room->risk != HomeTownRisk::Low) {
+        const bool high = room->risk == HomeTownRisk::High;
+        const auto spawn = [&](unsigned localId, Vec2 anchor, EnemyVariantSnapshot variant) {
+            const int maximum = variant.kind == EnemyVariantKind::Runner ? 8 : 12;
+            Vec2 position = anchor;
+            int health = maximum;
+            if (initialized) {
+                const auto state = std::ranges::find(saved,localId,&HomeTownEnemyState::localId);
+                if (state == saved.end() || state->health <= 0) return;
+                position = state->position;
+                health = std::min(state->health,maximum);
+            }
+            const Vec2 size{40,50};
+            Enemy enemy{position,size,{},maximum,localId,std::nullopt,variant};
+            if (health < maximum) static_cast<void>(enemy.takeDamage(maximum-health,EnemyImpactReaction::None));
+            incoming.spawn(std::move(enemy),anchor);
+        };
+        spawn(10001,high ? Vec2{room->size.x-230,room->size.y-240} : Vec2{room->size.x-120,80},
+              high ? runnerEnemyVariantSnapshot() : ordinaryEnemyVariantSnapshot());
+        if (high)
+            spawn(10002,{160,125},lowLungeEnemyVariantSnapshot());
+    }
+
+    if (!townRoom_ && room) parkedOutdoorEnemies_ = std::move(perimeterEnemies_);
+    if (room) perimeterEnemies_ = std::move(incoming);
+    else if (townRoom_) perimeterEnemies_ = std::move(parkedOutdoorEnemies_);
+    if (!room && initialized) {
+        EnemyRoster<Vec2> restored;
+        for (const auto &enemy:perimeterEnemies_)
+            if (!streetGuard(enemy.combatTargetId()))
+                restored.spawn(enemy,perimeterEnemies_.state(enemy.combatTargetId()));
+        restoreStreetGuards(restored,saved,true);
+        perimeterEnemies_=std::move(restored);
+    }
+    townRoom_ = room;
+    spaceId_ = RaidSpaceDefinitionId{room ? "home_town." + std::string{room->id} : "base_space." + siteDefinitionId_};
+    walkableBounds_ = room ? Rect{{0,0},extent} : Rect{{24,24},{extent.x-48,extent.y-48}};
+    groundBlockers_.clear();
+    rebuildCollisionIndex();
+    presentationCacheValid_ = false;
+    clearSpatialCombatState();
+    noiseDecoy_.clear();
+    grenade_.clear();
+    thrownIllumination_.clear();
+    lastGrenadeExplosion_.reset();
+    grenadeExplodedLastUpdate_ = false;
+    grenadeFlashSeconds_ = 0;
+    melee_.cancelPrepared();
+    melee_.cancelHeavyCharge();
+    return restorePlayerBody(body.position,playerFacingDirection_,0,0);
+}
+
+std::vector<HomeTownEnemyState> BaseWorld::townRoomEnemySnapshots() const
+{
+    if (!townRoom_) return streetSnapshots(perimeterEnemies_);
+    std::vector<HomeTownEnemyState> result;
+    result.reserve(perimeterEnemies_.size());
+    for (const auto &enemy : perimeterEnemies_)
+        result.push_back({static_cast<std::uint32_t>(enemy.combatTargetId()),enemy.position(),enemy.health()});
+    return result;
+}
+
+
+
+void BaseWorld::setTownClearanceStage(unsigned stage)
+{
+    if (layout_.layoutVersion != kFixedHomeTownLayout || stage > 3 || stage == townClearanceStage_) return;
+    townClearanceStage_ = stage;
+    updateTownCulvertGeometry(layout_, stage);
+    presentationCacheValid_ = false;
+    rebuildCollisionIndex();
+}
+
 void BaseWorld::configureHomePerimeter(
     const HomePerimeterSiteSnapshot *snapshot)
 {
+    if (townRoom_) return;
     if (snapshot == nullptr)
     {
+        if (!perimeterCycleIndex_ && layout_.layoutVersion==kFixedHomeTownLayout) return;
+        const auto guards=streetSnapshots(perimeterEnemies_);
         if (perimeterCycleIndex_ && !baseDefense_)
             clearSpatialCombatState();
         perimeterEnemies_.reset();
+        if (layout_.layoutVersion==kFixedHomeTownLayout) restoreStreetGuards(perimeterEnemies_,guards,true);
         perimeterRemovals_.clear();
         perimeterCycleIndex_.reset();
         return;
@@ -613,7 +845,9 @@ void BaseWorld::configureHomePerimeter(
     // cycle's aim intent/flight into it; an active Defense owns its own shots.
     if (!baseDefense_)
         clearSpatialCombatState();
+    const auto street=streetSnapshots(perimeterEnemies_);
     perimeterEnemies_.reset();
+    if (layout_.layoutVersion==kFixedHomeTownLayout) restoreStreetGuards(perimeterEnemies_,street,true);
     perimeterRemovals_.clear();
     perimeterEnemies_.reserve(snapshot->enemies.size());
     for (const HomePerimeterEnemySnapshot &enemy : snapshot->enemies)
@@ -638,10 +872,8 @@ void BaseWorld::configureHomePerimeter(
 
 HomeRegionSafetyZone BaseWorld::playerSafetyZone() const noexcept
 {
-    return queryHomeRegionSafetyZone(
-        {playerPosition_.x + playerSize_.x * 0.5F,
-         playerPosition_.y + playerSize_.y * 0.5F},
-        layout_.baseParcel);
+    return safetyAt({playerPosition_.x + playerSize_.x * 0.5F,
+                     playerPosition_.y + playerSize_.y * 0.5F});
 }
 
 const std::vector<Enemy> &BaseWorld::perimeterEnemies() const noexcept
@@ -653,10 +885,12 @@ std::vector<HomePerimeterEnemySnapshot>
 BaseWorld::perimeterEnemySnapshots() const
 {
     std::vector<HomePerimeterEnemySnapshot> result;
+    if (townRoom_) return result;
     result.reserve(perimeterEnemies_.size());
     for (std::size_t index = 0; index < perimeterEnemies_.size(); ++index)
     {
         const Enemy &enemy = perimeterEnemies_[index];
+        if (streetGuard(enemy.combatTargetId())) continue;
         result.push_back(HomePerimeterEnemySnapshot{
             static_cast<std::uint32_t>(enemy.combatTargetId()),
             perimeterEnemies_.state(enemy.combatTargetId()),
@@ -676,7 +910,7 @@ int BaseWorld::perimeterDamageLastUpdate() const noexcept
 std::optional<BaseDefenseSnapshot> BaseWorld::prepareBaseDefenseSnapshot(
     BaseDefenseSnapshot s, const EnemyCombatDefinition &enemyDefinition) const
 {
-    if (baseDefense_ || surveying()) return std::nullopt;
+    if (baseDefense_ || townRoom_ || surveying()) return std::nullopt;
     s.siteDefinitionId=siteDefinitionId_;s.plotId=plotId_;
     s.worldSize=layout_.worldSize;s.safeCore={layout_.baseParcel.position,layout_.baseParcel.size};
     s.layoutIdentity=defenseLayoutIdentity(layout_,movementBlockers_);
@@ -690,7 +924,7 @@ std::optional<BaseDefenseSnapshot> BaseWorld::prepareBaseDefenseSnapshot(
 }
 std::optional<BaseDefenseSnapshot> BaseWorld::checkoutFrozenDefense(BaseDefenseSnapshot s) const
 {
-    if (baseDefense_ || surveying() || s.siteDefinitionId != siteDefinitionId_ || s.plotId != plotId_)
+    if (baseDefense_ || townRoom_ || surveying() || s.siteDefinitionId != siteDefinitionId_ || s.plotId != plotId_)
         return std::nullopt;
     std::vector<BallisticBlocker> frozen;
     BallisticBlockerId next = 1;
@@ -798,6 +1032,10 @@ void BaseWorld::clearSpatialCombatState() noexcept
 
 void BaseWorld::resetCombatForProfileLoad() noexcept
 {
+    if (townRoom_) {
+        const Vec2 position = medicalRespawnPosition();
+        static_cast<void>(setTownRoom({}, {position.x + playerSize_.x / 2, position.y + playerSize_.y / 2}));
+    }
     noiseDecoy_.clear(); grenade_.clear(); thrownIllumination_.clear(); lastGrenadeExplosion_.reset();
     grenadeExplodedLastUpdate_ = false; grenadeFlashSeconds_ = 0;
     playerControlRemaining_ = playerImpactSlowRemaining_ = 0;
@@ -806,6 +1044,10 @@ void BaseWorld::resetCombatForProfileLoad() noexcept
     dailyFortifications_ = {};
     refreshDailyShotBlockers();
     configureHomePerimeter(nullptr);
+    if (layout_.layoutVersion==kFixedHomeTownLayout) {
+        perimeterEnemies_.reset();
+        restoreStreetGuards(perimeterEnemies_,{},false);
+    }
     clearSpatialCombatState();
     shooting_ = WorldShootingRuntime{};
     melee_ = WorldMeleeRuntime{};
@@ -930,7 +1172,7 @@ Vec2 BaseWorld::normalizedShotScreenShakeOffset() const noexcept
 
 Vec2 BaseWorld::worldSize() const noexcept
 {
-    return layout_.worldSize;
+    return townRoom_ ? townRoom_->size : layout_.worldSize;
 }
 
 const std::string &BaseWorld::siteDefinitionId() const noexcept
@@ -945,6 +1187,7 @@ const ContentRect &BaseWorld::baseParcel() const noexcept
 
 bool BaseWorld::canAccessStash() const noexcept
 {
+    if (townRoom_) return townRoom_->id == plotId_;
     return playerPosition_.x >= layout_.baseParcel.position.x &&
         playerPosition_.y >= layout_.baseParcel.position.y &&
         playerPosition_.x + playerSize_.x <=
@@ -956,6 +1199,7 @@ bool BaseWorld::canAccessStash() const noexcept
 std::vector<ContentRect> BaseWorld::basePlacementBlockers() const
 {
     std::vector<ContentRect> result = layout_.movementBlockers;
+    reserveTownDoorLandings(layout_,result);
     result.reserve(
         result.size() + facilities_.size() * 2U +
         groundBlockers_.size() + 1U);
@@ -979,6 +1223,7 @@ std::vector<ContentRect> BaseWorld::basePlacementBlockersExcluding(
     BaseFacilityKind excluded) const
 {
     std::vector<ContentRect> result = layout_.movementBlockers;
+    reserveTownDoorLandings(layout_,result);
     result.reserve(
         result.size() + facilities_.size() * 2U +
         groundBlockers_.size() + 1U);
@@ -1016,7 +1261,7 @@ const HomeRegionLayout &BaseWorld::layout() const noexcept
 const HomeRegionPresentationProjection &BaseWorld::outdoorPresentation(
     ContentRect visibleWorldBounds) const
 {
-    if (!finiteRect(visibleWorldBounds))
+    if (townRoom_ || !finiteRect(visibleWorldBounds))
     {
         presentationCache_ = {};
         presentationCacheValid_ = false;
@@ -1101,6 +1346,7 @@ const HomeRegionPresentationProjection &BaseWorld::outdoorPresentation(
 
 std::optional<BaseFacilityKind> BaseWorld::interactableFacility() const noexcept
 {
+    if (townRoom_) return std::nullopt;
     const Vec2 center{
         playerPosition_.x + playerSize_.x / 2.0F,
         playerPosition_.y + playerSize_.y / 2.0F};
@@ -1126,6 +1372,10 @@ void BaseWorld::resetAtRaidGate() noexcept
         gate.bounds.position.x + gate.bounds.size.x * 0.5F -
             playerSize_.x * 0.5F,
         gate.bounds.position.y + gate.bounds.size.y + 28.0F};
+    if (townRoom_) {
+        static_cast<void>(setTownRoom({}, {playerPosition_.x+playerSize_.x/2,playerPosition_.y+playerSize_.y/2}));
+        return;
+    }
     playerIsMoving_ = false;
     playerMotion_.stop();
     shooting_.reanchor(
@@ -1139,6 +1389,10 @@ void BaseWorld::resetAtMedicalPoint() noexcept
 {
     clearSpatialCombatState();
     playerPosition_ = medicalRespawnPosition();
+    if (townRoom_) {
+        static_cast<void>(setTownRoom({}, {playerPosition_.x+playerSize_.x/2,playerPosition_.y+playerSize_.y/2}));
+        return;
+    }
     playerIsMoving_ = false;
     playerMotion_.stop();
     shooting_.reanchor(
@@ -1151,6 +1405,8 @@ void BaseWorld::resetAtMedicalPoint() noexcept
 Vec2 BaseWorld::medicalRespawnPosition() const noexcept
 {
     const auto origin = layout_.baseParcel.position;
+    if (surveying() && layout_.layoutVersion == kFixedHomeTownLayout)
+        return {origin.x + 200, origin.y + 12};
     return surveying() ? Vec2{origin.x + 140, origin.y + 150}
                        : Vec2{origin.x + 780, origin.y + 900};
 }
