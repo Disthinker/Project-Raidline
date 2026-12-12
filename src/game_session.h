@@ -5,7 +5,6 @@
 enum class DeveloperLightingPreset;
 
 #include "weapon_component_domain.h"
-#include "noise_decoy_domain.h"
 #include "tactical_device_domain.h"
 
 #include <array>
@@ -22,7 +21,6 @@ enum class DeveloperLightingPreset;
 #include "economy_domain.h"
 #include "base_construction_domain.h"
 #include "base_ground_domain.h"
-#include "base_corpse_domain.h"
 #include "base_facility_layout_domain.h"
 #include "base_migration_domain.h"
 #include "base_site_feature_domain.h"
@@ -37,19 +35,14 @@ enum class DeveloperLightingPreset;
 #include "base_service_domain.h"
 #include "gameplay_world.h"
 #include "inventory_domain.h"
-#include "home_perimeter_domain.h"
-#include "lost_raid_domain.h"
 #include "recovery_task_domain.h"
 #include "regional_operations_domain.h"
-#include "profile_combat_domain.h"
 #include "raid_action.h"
 #include "raid_lifecycle.h"
 #include "raid_intelligence_domain.h"
-#include "raid_rescue_domain.h"
 #include "raid_settlement.h"
 #include "save_repository.h"
 #include "base_defense_checkpoint_writer.h"
-#include "self_recovery_domain.h"
 #include "stash.h"
 #include "maintenance_domain.h"
 #include "weapon_clear_gesture.h"
@@ -59,6 +52,10 @@ enum class DeveloperLightingPreset;
 
 enum class BaseFacilityKind;
 class BaseWorld;
+struct IncomingDamageCommand;
+struct LostRaidAgingPreview;
+struct LostRaidRecordProjection;
+struct OrdinarySurvivorAdmissionPlan;
 struct InstallFortificationCommand;
 struct FortificationPlacementPlan;
 
@@ -312,7 +309,9 @@ public:
     [[nodiscard]] HomeTownActionResult searchHomeTownRoom(std::string_view roomId);
     [[nodiscard]] HomeTownActionResult deliverHomeTownFood();
     [[nodiscard]] HomeTownActionResult restoreTownWarehouse(Vec2 crateCenter);
-    [[nodiscard]] HomeTownActionResult saveHomeTownProgress(const HomeTownProgress &);
+    enum class TownSave { Confirm, Checkpoint };
+    [[nodiscard]] HomeTownActionResult saveHomeTownProgress(
+        const HomeTownProgress &, TownSave mode = TownSave::Confirm);
     [[nodiscard]] bool establishHome(std::string_view plotId,
         const RegionalBaseSiteDefinitionId &region, Vec2 playerCenter);
     [[nodiscard]] bool dismissHomeHints();
@@ -789,7 +788,8 @@ private:
     [[nodiscard]] bool willOpenHighOptic(const GameplayInput &, float deltaTime) const noexcept;
     [[nodiscard]] bool updatePlayerLightGesture(const GameplayInput &, float);
     void advancePlayerLights(bool toggle, const GameplayInput &, float);
-    void finishBasePlayerFrame(const GameplayInput &, float, float);
+    void finishBasePlayerFrame(const GameplayInput &, float, float,
+                               std::optional<ProfileRevision> townFrameRevision = std::nullopt);
     void recordBaseEnemyDeaths(ProfileState &);
     [[nodiscard]] bool playerThrowFlightActive() const noexcept;
     void recordRaidReloadReceipt(const RaidReloadReceipt &);
@@ -846,6 +846,7 @@ private:
     // writer for the same repository. Daily owns only its cadence/failure policy.
     std::unique_ptr<BaseDefenseCheckpointWriter> baseDailyWriter_;
     float baseDailyCheckpointElapsed_{};
+    bool townProgressDirty_{};
     bool baseDailySaveBlocked_{};
 
     struct DeveloperWeaponHiddenOverrides

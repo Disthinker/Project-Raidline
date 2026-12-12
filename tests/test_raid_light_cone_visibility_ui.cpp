@@ -1715,6 +1715,11 @@ struct BirdWalkCase
     std::uint64_t seed;
     bool toLandmark;
 };
+// Stable CTest labels, independent of padding in the parameter struct.
+void PrintTo(const BirdWalkCase &route, std::ostream *out)
+{
+    *out << route.seed << (route.toLandmark ? "-landmark" : "-road");
+}
 class BirdEncounterWalkTest : public testing::TestWithParam<BirdWalkCase>
 {
 protected:

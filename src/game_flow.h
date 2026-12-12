@@ -185,11 +185,12 @@ public:
 private:
     void syncBaseWorldSite();
     void resetTownInteraction();
-    void restoreTownSpace();
+    [[nodiscard]] bool enterPersistentBase();
+    [[nodiscard]] bool restoreTownSpace();
     void updateTownAction(BaseInput &input, float seconds);
     void updateTownTow(Vec2 oldPlayerCenter);
     void syncTownEnemies();
-    bool storeTownScene();
+    bool storeTownScene(GameSession::TownSave mode = GameSession::TownSave::Confirm);
     void switchTownDoor();
     std::string townNotice_;
     std::string townHoldTarget_;

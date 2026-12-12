@@ -1,3 +1,4 @@
+#include "test_fill_container.h"
 #include "raid_visibility_fixture.h"
 #include <gtest/gtest.h>
 #include <filesystem>
@@ -92,8 +93,7 @@ TEST(WeaponComponentsTest, CascadingRemovalPlansAllReturnsAndFullStashRejectsAto
     ASSERT_TRUE(plan.canCommit) << plan.message;
     ASSERT_EQ(plan.returned.size(), 2U);
     const auto &filler = content().item(ItemDefinitionId{"item.component.vertical_grip"});
-    while (auto position = findFirstProfileFit(profile, content(), ProfileContainerId::stash(), filler, ItemOrientation::Degrees0))
-        static_cast<void>(profile.assets.create(filler, StoredAssetLocation{ProfileContainerId::stash(), *position}));
+    raidline::test::fillContainer(profile, content(), ProfileContainerId::stash(), filler);
     const auto full = profileStateFingerprint(profile);
     EXPECT_FALSE(executeWeaponComponentChange(profile, content(), remove, {profile.revision, "full"}).succeeded);
     EXPECT_EQ(profileStateFingerprint(profile), full);
@@ -349,8 +349,7 @@ TEST(WeaponComponentsTest, FixedOpticSurvivesExtractionSwapSaveAndCapacityReject
 
     auto full = restored;
     const auto &filler = registry.item(low);
-    while (const auto position = findFirstProfileFit(full, registry, ProfileContainerId::stash(), filler, ItemOrientation::Degrees0))
-        static_cast<void>(full.assets.create(filler, StoredAssetLocation{ProfileContainerId::stash(), *position}));
+    raidline::test::fillContainer(full, registry, ProfileContainerId::stash(), filler);
     for (std::size_t i=0; i<registry.item(full.assets.find(backpack)->definitionId).containerCompartments.size(); ++i) {
         const auto compartment = ProfileContainerId::compartment(backpack,static_cast<std::uint32_t>(i));
         while (const auto cell = findFirstProfileFit(full,registry,compartment,filler,ItemOrientation::Degrees0))

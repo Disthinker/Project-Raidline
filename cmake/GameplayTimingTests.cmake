@@ -1,9 +1,14 @@
-# CTest includes this after gtest_discover_tests has populated the real cases.
-# Wall-clock budgets measure the simulation, not contention with other tests.
-# Ordinary GameplayWorld cases remain parallel; no assertion/threshold changes.
-foreach(raidline_timing_test IN LISTS GameplayWorldTest_TESTS)
-    if(raidline_timing_test MATCHES "^GameplayWorldPerformanceTest[.]")
-        set_tests_properties("${raidline_timing_test}" PROPERTIES RUN_SERIAL TRUE)
-    endif()
+# CTest includes this file after discovery. Keep each case in its own process.
+set(raidline_timed_lists "@raidline_timed_lists@")
+foreach(test_list IN LISTS raidline_timed_lists)
+    foreach(case IN LISTS ${test_list})
+        if(case MATCHES "PerformanceTest[.]|LatencyTest[.]|Within.*Budget|StayBelowSubstepBudget|Keep.*Budget|MeetUnchanged3msBudget|Measures|ReportsDense|Within3ms|Original3msGate"
+           OR case MATCHES "^QuickWheelBackdropTest[.]ReusedTargetsHaveBoundedMeasuredSoftwareComposeCost$"
+           OR case MATCHES "^RaidCarryWeightTest[.]CachedReadsStayCheapWithLargeWarehouse$"
+           OR case MATCHES "^RaidMapGenerationTest[.]ProceduralMapIsDeterministicAndConnected$"
+           OR case MATCHES "^RaidFreightRuntimeTest[.](BreachFromEast|ObservationAndTransfer)")
+            set_tests_properties("${case}" PROPERTIES RUN_SERIAL TRUE)
+        endif()
+    endforeach()
 endforeach()
-unset(raidline_timing_test)
+unset(raidline_timed_lists)

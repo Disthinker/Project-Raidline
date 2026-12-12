@@ -1,57 +1,11 @@
 #include "game_flow.h"
+#include "base_defense_preparation.h"
 #include "home_town_rooms.h"
 #include "home_town_progress.h"
 
 #include <algorithm>
 #include <utility>
 #include <type_traits>
-
-namespace
-{
-std::optional<BaseFacilityDefinitionId> facilityDefinitionId(
-    BaseFacilityKind facility)
-{
-    switch (facility)
-    {
-    case BaseFacilityKind::Storage:
-        return BaseFacilityDefinitionId{"base_facility.warehouse"};
-    case BaseFacilityKind::Medical:
-        return BaseFacilityDefinitionId{"base_facility.medical"};
-    case BaseFacilityKind::Dormitory:
-        return BaseFacilityDefinitionId{"base_facility.dormitory"};
-    case BaseFacilityKind::KitchenWater:
-        return BaseFacilityDefinitionId{"base_facility.kitchen_water"};
-    case BaseFacilityKind::Workshop:
-        return BaseFacilityDefinitionId{"base_facility.workshop"};
-    case BaseFacilityKind::Generator:
-        return kBaseGeneratorFacilityId;
-    case BaseFacilityKind::Supply:
-    case BaseFacilityKind::Allocation:
-    case BaseFacilityKind::RaidGate:
-        return std::nullopt;
-    }
-    return std::nullopt;
-}
-
-std::optional<BaseFacilityKind> facilityKind(
-    const BaseFacilityDefinitionId &definitionId)
-{
-    if (definitionId == BaseFacilityDefinitionId{"base_facility.warehouse"})
-        return BaseFacilityKind::Storage;
-    if (definitionId == BaseFacilityDefinitionId{"base_facility.medical"})
-        return BaseFacilityKind::Medical;
-    if (definitionId == BaseFacilityDefinitionId{"base_facility.dormitory"})
-        return BaseFacilityKind::Dormitory;
-    if (definitionId ==
-        BaseFacilityDefinitionId{"base_facility.kitchen_water"})
-        return BaseFacilityKind::KitchenWater;
-    if (definitionId == BaseFacilityDefinitionId{"base_facility.workshop"})
-        return BaseFacilityKind::Workshop;
-    if (definitionId == kBaseGeneratorFacilityId)
-        return BaseFacilityKind::Generator;
-    return std::nullopt;
-}
-}
 
 GameFlow::GameFlow() = default;
 
@@ -160,17 +114,7 @@ bool GameFlow::startNewGame(std::string profileId, bool survey, std::uint32_t la
     {
         return false;
     }
-    resetTownInteraction();
-    state_ = GameFlowState::Base;
-    persistentAlphaMode_ = true;
-    activeBaseFacility_.reset();
-    baseWorld_.resetCombatForProfileLoad();
-    syncBaseWorldSite();
-    baseWorld_.resetAtMedicalPoint();
-    if (!gameSession_.restoreBaseDefenseRuntime(baseWorld_)) return false;
-    restoreTownSpace();
-    if (!gameSession_.restoreBasePlayerRuntime(baseWorld_)) return false;
-    return true;
+    return enterPersistentBase();
 }
 
 bool GameFlow::continueGame()
@@ -180,19 +124,29 @@ bool GameFlow::continueGame()
     {
         return false;
     }
-    persistentAlphaMode_ = true;
-    resetTownInteraction();
     // Legacy pending saves roll back to Base without producing a settlement.
     // Keep the recovery diagnostic, but do not manufacture an empty result UI.
+    return enterPersistentBase();
+}
+
+bool GameFlow::enterPersistentBase()
+{
+    persistentAlphaMode_ = true;
+    resetTownInteraction();
     state_ = GameFlowState::Base;
     activeBaseFacility_.reset();
     baseWorld_.resetCombatForProfileLoad();
     syncBaseWorldSite();
     baseWorld_.resetAtMedicalPoint();
-    if (!gameSession_.restoreBaseDefenseRuntime(baseWorld_)) return false;
-    restoreTownSpace();
-    if (!gameSession_.restoreBasePlayerRuntime(baseWorld_)) return false;
-    return true;
+    if (gameSession_.restoreBaseDefenseRuntime(baseWorld_) && restoreTownSpace() &&
+        gameSession_.restoreBasePlayerRuntime(baseWorld_))
+        return true;
+
+    // Never checkpoint a partially restored scene over the player's save.
+    gameSession_.bindBasePlayerWorld(nullptr);
+    persistentAlphaMode_ = false;
+    state_ = GameFlowState::MainMenu;
+    return false;
 }
 
 bool GameFlow::deploy(
@@ -621,7 +575,7 @@ RepositionBaseFacilityCommand GameFlow::baseFacilityRepositionCommand(
     BaseFacilityKind facility,
     Vec2 worldPosition) const
 {
-    const auto definitionId = facilityDefinitionId(facility);
+    const auto definitionId = baseFacilityPlacementId(facility);
     const auto found = std::find_if(
         baseWorld_.facilities().begin(), baseWorld_.facilities().end(),
         [facility](const BaseFacility &candidate)
@@ -795,35 +749,7 @@ void GameFlow::syncBaseWorldSite()
     }
     if (!persistentAlphaMode_)
         return;
-    const auto &profile = gameSession_.profile();
-    const RegionalBaseSiteDefinitionId siteDefinitionId = profile.homeFounding.established
-        ? profile.regionalOperations.technologyCore.baseSiteDefinitionId : kFoundingRegion;
-    const auto selectedPlot = profile.homeFounding.plots.find(siteDefinitionId);
-    const std::string plotId = !profile.homeFounding.established ? "survey"
-        : selectedPlot == profile.homeFounding.plots.end() ? "" : selectedPlot->second;
-    const auto layoutVersion = plotId.empty() ? 1U : profile.homeFounding.layoutVersion;
-    const ContentRect baseParcel =
-        baseWorld_.siteDefinitionId() == siteDefinitionId.value() &&
-            baseWorld_.plotId() == plotId && baseWorld_.layout().layoutVersion == layoutVersion
-        ? baseWorld_.baseParcel()
-        : plotId.empty() ? generateHomeRegionLayout(siteDefinitionId.value()).baseParcel
-        : generateFoundingHomeRegionLayout(siteDefinitionId.value(), plotId, layoutVersion).baseParcel;
-    std::vector<BaseFacilitySpatialOverride> overrides;
-    for (const BaseFacilitySpatialProjection &projection :
-         projectBaseFacilityLayout(
-             gameSession_.profile(), siteDefinitionId,
-             baseParcel))
-    {
-        const auto kind = facilityKind(projection.facilityDefinitionId);
-        if (kind.has_value())
-            overrides.push_back(BaseFacilitySpatialOverride{
-                *kind,
-                projection.worldCenter,
-                baseFacilityInstalled(
-                    gameSession_.profile(),
-                    projection.facilityDefinitionId)});
-    }
-    baseWorld_.configureSite(siteDefinitionId.value(), std::move(overrides), plotId, layoutVersion);
+    configureProfileBaseSite(baseWorld_, gameSession_.profile());
 }
 
 bool GameFlow::establishHome(std::string_view plotId)

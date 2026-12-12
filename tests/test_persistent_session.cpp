@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -15,29 +14,6 @@
 
 namespace
 {
-class SessionSaveDirectory
-{
-public:
-    SessionSaveDirectory()
-        : path_{std::filesystem::temp_directory_path() /
-                ("raidline-session-test-" + std::to_string(
-                    std::chrono::steady_clock::now()
-                        .time_since_epoch().count()))}
-    {
-    }
-
-    ~SessionSaveDirectory()
-    {
-        std::error_code error;
-        std::filesystem::remove_all(path_, error);
-    }
-
-    const std::filesystem::path &path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
-
 AssetInstanceId findDefinition(
     const ProfileState &profile,
     const ItemDefinitionId &definitionId)
@@ -92,7 +68,7 @@ std::size_t countAllAmmunition(
 
 TEST(PersistentSessionTest, BaseShootingCheckpointPersistsAmmoAndDurability)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     GameSession first;
     first.configurePersistence(temporary.path());
     ASSERT_TRUE(first.startNewProfile("persistent-base-shooting"));
@@ -146,7 +122,7 @@ TEST(PersistentSessionTest, BaseShootingCheckpointPersistsAmmoAndDurability)
 
 TEST(PersistentSessionTest, PreviousContentReceivesWarehouseCatalogOnce)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     const ContentRegistry &content = publishedContentRegistry();
     ProfileState legacy = makeNewPublishedProfile(
         "persistent-warehouse-catalog", content);
@@ -195,7 +171,7 @@ TEST(PersistentSessionTest, PreviousContentReceivesWarehouseCatalogOnce)
 
 TEST(PersistentSessionTest, NewPlayableProfileStartsWithFiniteStarterAssets)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     GameSession session;
     session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.startNewProfile("finite-starter"));
@@ -228,7 +204,7 @@ TEST(PersistentSessionTest, NewPlayableProfileStartsWithFiniteStarterAssets)
 
 TEST(PersistentSessionTest, DeveloperCatalogGrantPersistsAndIsIdempotent)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     GameSession session;
     session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.startNewProfile("developer-catalog"));
@@ -262,7 +238,7 @@ TEST(PersistentSessionTest, DeveloperCatalogGrantPersistsAndIsIdempotent)
 
 TEST(PersistentSessionTest, CurrentStarterProfileReopensWithoutCatalogMutation)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState starter = makeNewAlphaProfile(
         "current-starter-reopen", publishedContentRegistry());
     const std::uint64_t before = profileStateFingerprint(starter);
@@ -283,7 +259,7 @@ TEST(PersistentSessionTest, CurrentStarterProfileReopensWithoutCatalogMutation)
 
 TEST(PersistentSessionTest, DeveloperCatalogSaveFailurePreservesMemory)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     GameSession session;
     session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.startNewProfile("developer-catalog-save-failure"));
@@ -306,7 +282,7 @@ TEST(PersistentSessionTest, DeveloperCatalogSaveFailurePreservesMemory)
 
 TEST(PersistentSessionTest, FullLegacyWarehouseLoadsWithoutPartialCatalogGrant)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     const ContentRegistry &content = publishedContentRegistry();
     ProfileState legacy = makeNewAlphaProfile(
         "persistent-full-warehouse", content);
@@ -355,7 +331,7 @@ TEST(PersistentSessionTest, FullLegacyWarehouseLoadsWithoutPartialCatalogGrant)
 
 TEST(PersistentSessionTest, SiegeWarningCountdownPersistsAndFirstTimeoutWaits)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState profile = makeNewAlphaProfile(
         "persistent-siege-warning", publishedContentRegistry());
     profile.baseSiege.raidThreatUnits = kBaseSiegeThreatThreshold;
@@ -391,7 +367,7 @@ TEST(PersistentSessionTest, SiegeWarningCountdownPersistsAndFirstTimeoutWaits)
 
 TEST(PersistentSessionTest, EligibleSiegeWarningActivationIsImmediatelyDurable)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState profile = makeNewAlphaProfile(
         "persistent-siege-activation", publishedContentRegistry());
     profile.baseSiege.raidThreatUnits = kBaseSiegeThreatThreshold;
@@ -420,7 +396,7 @@ TEST(PersistentSessionTest, EligibleSiegeWarningActivationIsImmediatelyDurable)
 
 TEST(PersistentSessionTest, SavedAutoDefensePresetResolvesAtTimeout)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState profile = makeNewAlphaProfile(
         "persistent-siege-preset", publishedContentRegistry());
     profile.baseSiege.raidThreatUnits = kBaseSiegeThreatThreshold;
@@ -468,7 +444,7 @@ AssetInstanceId addPendingItem(
 
 TEST(PersistentSessionTest, AutosavedInventoryCommandSurvivesNewProcessSession)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     GameSession first;
     first.configurePersistence(temporary.path());
     ASSERT_TRUE(first.startNewProfile("persistent-profile"));
@@ -494,7 +470,7 @@ TEST(PersistentSessionTest, AutosavedInventoryCommandSurvivesNewProcessSession)
 
 TEST(PersistentSessionTest, BaseWorldClockCheckpointsWithoutRevisionChurn)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     GameSession first;
     first.configurePersistence(temporary.path());
     ASSERT_TRUE(first.startNewProfile("persistent-world-clock"));
@@ -518,7 +494,7 @@ TEST(PersistentSessionTest, BaseWorldClockCheckpointsWithoutRevisionChurn)
 
 TEST(PersistentSessionTest, UnsettledHospitalRestoresExactPreRaidProfileAfterDiskReload)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     std::uint64_t before{};
     {
         GameSession active;
@@ -537,7 +513,7 @@ TEST(PersistentSessionTest, UnsettledHospitalRestoresExactPreRaidProfileAfterDis
 
 TEST(PersistentSessionTest, UnsettledRaidClockRollsBackWithPreRaidSave)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     GameSession active;
     active.configurePersistence(temporary.path());
     ASSERT_TRUE(active.startNewProfile("rollback-world-clock"));
@@ -561,7 +537,7 @@ TEST(PersistentSessionTest, UnsettledRaidClockRollsBackWithPreRaidSave)
 
 TEST(PersistentSessionTest, SettledRaidCommitsElapsedWorldTime)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     GameSession active;
     active.configurePersistence(temporary.path());
     ASSERT_TRUE(active.startNewProfile("settled-world-clock"));
@@ -584,7 +560,7 @@ TEST(PersistentSessionTest, SettledRaidCommitsElapsedWorldTime)
 TEST(PersistentSessionTest,
      RaidBaseCompletionNoticeWaitsForSuccessfulSettlement)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState prepared = makeNewAlphaProfile(
         "deferred-raid-base-completion",
         publishedContentRegistry());
@@ -620,7 +596,7 @@ TEST(PersistentSessionTest,
 TEST(PersistentSessionTest,
      RaidRollbackDiscardsDeferredBaseCompletionNotice)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState prepared = makeNewAlphaProfile(
         "discarded-raid-base-completion",
         publishedContentRegistry());
@@ -653,7 +629,7 @@ TEST(PersistentSessionTest,
 
 TEST(PersistentSessionTest, EnvironmentObjectiveAdvancesWithoutBlockingPlay)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     GameSession session;
     session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.startNewProfile("tutorial-profile"));
@@ -707,7 +683,7 @@ TEST(PersistentSessionTest, EnvironmentObjectiveAdvancesWithoutBlockingPlay)
 
 TEST(PersistentSessionTest, SaveFailureDoesNotSwapCandidateIntoMemory)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     std::filesystem::create_directories(temporary.path());
     const std::filesystem::path invalidDirectory =
         temporary.path() / "not-a-directory";
@@ -732,7 +708,7 @@ TEST(PersistentSessionTest, SaveFailureDoesNotSwapCandidateIntoMemory)
 
 TEST(PersistentSessionTest, GroundContainerSaveFailurePreservesMemory)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     const ContentRegistry &content = publishedContentRegistry();
     ProfileState initial = makeNewAlphaProfile(
         "failed-ground-container-save", content);
@@ -795,7 +771,7 @@ TEST(PersistentSessionTest, GroundContainerSaveFailurePreservesMemory)
 
 TEST(PersistentSessionTest, PlaceableStorageSaveFailurePreservesMemory)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     const ContentRegistry &content = publishedContentRegistry();
     ProfileState initial = makeNewAlphaProfile(
         "failed-placeable-storage-save", content);
@@ -849,7 +825,7 @@ TEST(PersistentSessionTest, PlaceableStorageSaveFailurePreservesMemory)
 TEST(PersistentSessionTest,
      CoreFacilityRepositionPersistsAndSaveFailurePreservesMemory)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     const ContentRegistry &content = publishedContentRegistry();
     ProfileState initial = makeNewPublishedProfile(
         "persistent-facility-layout", content);
@@ -906,7 +882,7 @@ TEST(PersistentSessionTest,
 TEST(PersistentSessionTest,
      ReserveFacilityPlacementRestoresAndPersistsInOneCommand)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     const ContentRegistry &content = publishedContentRegistry();
     ProfileState initial = makeNewPublishedProfile(
         "persistent-facility-install", content);
@@ -952,7 +928,7 @@ TEST(PersistentSessionTest,
 TEST(PersistentSessionTest,
      KitchenWaterConstructionCompletesToReserveThenPlacementPersists)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     const ContentRegistry &content = publishedContentRegistry();
     ProfileState initial = makeNewPublishedProfile(
         "persistent-kitchen-spatial", content);
@@ -1011,7 +987,7 @@ TEST(PersistentSessionTest,
 
 TEST(PersistentSessionTest, BasePrioritySubmissionPersistsAcrossProcess)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState initial = makeNewAlphaProfile(
         "persistent-base-priority",
         publishedContentRegistry());
@@ -1048,7 +1024,7 @@ TEST(PersistentSessionTest, BasePrioritySubmissionPersistsAcrossProcess)
 
 TEST(PersistentSessionTest, BasePrioritySaveFailurePreservesMemory)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState initial = makeNewAlphaProfile(
         "failed-base-priority-save",
         publishedContentRegistry());
@@ -1089,7 +1065,7 @@ TEST(PersistentSessionTest, BasePrioritySaveFailurePreservesMemory)
 
 TEST(PersistentSessionTest, GunsmithMaintenancePersistsImmediately)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState initial = makeNewAlphaProfile(
         "persistent-gunsmith",
         publishedContentRegistry());
@@ -1149,7 +1125,7 @@ TEST(PersistentSessionTest, GunsmithMaintenancePersistsImmediately)
 TEST(PersistentSessionTest,
      PermanentInteriorIntelligencePurchaseSurvivesNewProcessSession)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     const RaidSpaceDefinitionId interiorId{
         "raid_space.frontier_exchange.office"};
     GameSession first;
@@ -1174,7 +1150,7 @@ TEST(PersistentSessionTest,
 TEST(PersistentSessionTest,
      PermanentInteriorIntelligenceSaveFailurePreservesMemory)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     std::filesystem::create_directories(temporary.path());
     const std::filesystem::path invalidDirectory =
         temporary.path() / "interior-intelligence-not-a-directory";
@@ -1218,7 +1194,7 @@ AssetInstanceId addStashItem(
 
 TEST(PersistentSessionTest, ConstructionCommandsPersistAcrossProcessSessions)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState prepared = makeNewAlphaProfile(
         "persistent-construction-commands",
         publishedContentRegistry());
@@ -1260,7 +1236,7 @@ TEST(PersistentSessionTest, ConstructionCommandsPersistAcrossProcessSessions)
 
 TEST(PersistentSessionTest, WorkforceAssignmentsPersistAcrossProcessSessions)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     GameSession first;
     first.configurePersistence(temporary.path());
     ASSERT_TRUE(first.startNewProfile("persistent-workforce"));
@@ -1289,7 +1265,7 @@ TEST(PersistentSessionTest, WorkforceAssignmentsPersistAcrossProcessSessions)
 
 TEST(PersistentSessionTest, BaseClockCompletesAndPersistsDormitoryExpansion)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState prepared = makeNewAlphaProfile(
         "persistent-construction-completion",
         publishedContentRegistry());
@@ -1335,7 +1311,7 @@ TEST(PersistentSessionTest, BaseClockCompletesAndPersistsDormitoryExpansion)
 
 TEST(PersistentSessionTest, BaseClockCompletesAndPersistsWorkshopUpgrade)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState prepared = makeNewAlphaProfile(
         "persistent-workshop-upgrade",
         publishedContentRegistry());
@@ -1376,7 +1352,7 @@ TEST(PersistentSessionTest, BaseClockCompletesAndPersistsWorkshopUpgrade)
 
 TEST(PersistentSessionTest, ConstructionSaveFailurePreservesInMemoryProfile)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState initial = makeNewAlphaProfile(
         "failed-construction-save",
         publishedContentRegistry());
@@ -1412,7 +1388,7 @@ TEST(PersistentSessionTest, ConstructionSaveFailurePreservesInMemoryProfile)
 TEST(PersistentSessionTest,
      ConstructionCompletionSaveFailurePreservesProjectClockAndBeds)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState initial = makeNewAlphaProfile(
         "failed-construction-completion-save",
         publishedContentRegistry());
@@ -1455,7 +1431,7 @@ TEST(PersistentSessionTest,
 
 TEST(PersistentSessionTest, GunsmithSaveFailurePreservesInMemoryProfile)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState initial = makeNewAlphaProfile(
         "failed-gunsmith-save",
         publishedContentRegistry());
@@ -1500,7 +1476,7 @@ TEST(PersistentSessionTest, GunsmithSaveFailurePreservesInMemoryProfile)
 
 TEST(PersistentSessionTest, PaidBaseMedicalServicePersistsAcrossProcess)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState initial = makeNewAlphaProfile(
         "persistent-paid-base-medical",
         publishedContentRegistry());
@@ -1549,7 +1525,7 @@ TEST(PersistentSessionTest, PaidBaseMedicalServicePersistsAcrossProcess)
 
 TEST(PersistentSessionTest, PaidBaseMedicalSaveFailurePreservesProfile)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState initial = makeNewAlphaProfile(
         "failed-paid-base-medical-save",
         publishedContentRegistry());
@@ -1583,7 +1559,7 @@ TEST(PersistentSessionTest, PaidBaseMedicalSaveFailurePreservesProfile)
 
 TEST(PersistentSessionTest, BaseRestPersistsClockPopulationAndDailyNeeds)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     GameSession session;
     session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.startNewProfile("persistent-base-rest"));
@@ -1612,7 +1588,7 @@ TEST(PersistentSessionTest, BaseRestPersistsClockPopulationAndDailyNeeds)
 
 TEST(PersistentSessionTest, BaseRestSaveFailurePreservesProfile)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     GameSession session;
     session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.startNewProfile("failed-base-rest-save"));
@@ -1634,7 +1610,7 @@ TEST(PersistentSessionTest, BaseRestSaveFailurePreservesProfile)
 TEST(PersistentSessionTest,
      ResidentTreatmentPersistsAndRestCompletesRecovery)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState initial = makeNewAlphaProfile(
         "persistent-resident-treatment",
         publishedContentRegistry());
@@ -1680,7 +1656,7 @@ TEST(PersistentSessionTest,
 TEST(PersistentSessionTest,
      ResidentTreatmentSaveFailurePreservesAssetsAndPopulation)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState initial = makeNewAlphaProfile(
         "failed-resident-treatment-save",
         publishedContentRegistry());
@@ -1718,7 +1694,7 @@ TEST(PersistentSessionTest,
 TEST(PersistentSessionTest,
      RecoveryTaskPersistsAcrossRestartAndBaseRestMakesItCollectable)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState initial = makeNewAlphaProfile(
         "persistent-recovery-task",
         publishedContentRegistry());
@@ -1779,7 +1755,7 @@ TEST(PersistentSessionTest,
 TEST(PersistentSessionTest,
      ManufacturingStartCompletionAndRealOutputPersistAcrossProcesses)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState initial = makeNewAlphaProfile(
         "persistent-manufacturing",
         publishedContentRegistry());
@@ -1827,7 +1803,7 @@ TEST(PersistentSessionTest,
 TEST(PersistentSessionTest,
      ManufacturingSaveFailurePreservesInputsAndStableIdentities)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState initial = makeNewAlphaProfile(
         "failed-manufacturing-save",
         publishedContentRegistry());
@@ -1956,7 +1932,7 @@ TEST(PersistentSessionTest, ArmorResearchSaveRetryUnlocksCraftingAndRaidRepair)
 TEST(PersistentSessionTest,
      MainBaseMigrationAndFacilityReinstallPersistAcrossProcesses)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     const ContentRegistry &content = publishedContentRegistry();
     ProfileState initial = makeNewAlphaProfile(
         "persistent-main-base-migration", content);
@@ -2010,7 +1986,7 @@ TEST(PersistentSessionTest,
 
 TEST(PersistentSessionTest, MainBaseMigrationSaveFailureIsZeroCommit)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     const ContentRegistry &content = publishedContentRegistry();
     ProfileState initial = makeNewAlphaProfile(
         "failed-main-base-migration", content);
@@ -2051,7 +2027,7 @@ TEST(PersistentSessionTest, MainBaseMigrationSaveFailureIsZeroCommit)
 TEST(PersistentSessionTest,
      BaseSiteFeatureRepairPersistsAndSaveFailureIsZeroCommit)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     const ContentRegistry &content = publishedContentRegistry();
     ProfileState initial = makeNewAlphaProfile(
         "persistent-base-site-feature", content);
@@ -2086,7 +2062,7 @@ TEST(PersistentSessionTest,
         ashworksSite).uniqueFeatureRepaired);
     EXPECT_EQ(reopened.profile().baseConstruction.materialUnits, 5U);
 
-    SessionSaveDirectory failedTemporary;
+    raidline::test::TemporaryDirectory failedTemporary{"raidline-session-test-"};
     SaveRepository failedRepository{failedTemporary.path()};
     ASSERT_TRUE(failedRepository.save(initial, content.contentVersion())
                     .succeeded);
@@ -2113,7 +2089,7 @@ TEST(PersistentSessionTest,
 
 TEST(PersistentSessionTest, LegacyPendingRaidSaveRestoresLoadoutWithoutLoss)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     ProfileState legacy = makeNewAlphaProfile(
         "legacy-pending-profile",
         publishedContentRegistry());
@@ -2153,7 +2129,7 @@ TEST(PersistentSessionTest, LegacyPendingRaidSaveRestoresLoadoutWithoutLoss)
 }
 TEST(PersistentSessionTest, HomePerimeterSnapshotSurvivesProcessRestart)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     GameSession first;
     first.configurePersistence(temporary.path());
     ASSERT_TRUE(first.startNewProfile("persistent-home-perimeter"));
@@ -2179,7 +2155,7 @@ TEST(PersistentSessionTest, HomePerimeterSnapshotSurvivesProcessRestart)
 
 TEST(PersistentSessionTest, OldDeveloperCatalogCanReceiveComponentsOnceAndPersist)
 {
-    SessionSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-session-test-"};
     const auto &content = publishedContentRegistry();
     auto profile = makeNewPublishedProfile("old-catalog-components", content);
     std::vector<AssetInstanceId> parts;

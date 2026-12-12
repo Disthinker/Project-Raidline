@@ -1,3 +1,4 @@
+#include "test_fill_container.h"
 #include "tactical_device_domain.h"
 #include "raid_visibility_fixture.h"
 #include "weapon_component_domain.h"
@@ -86,7 +87,7 @@ TEST(WeaponLightTest, IndependentMountRequiresRailAndCascadesWithGripAndBattery)
     p=ready(); auto b=binding(p); p.assets.findMutable(b.batteryAssetId)->remainingCharges=123456;
     const auto plan=queryWeaponComponentChange(p,c(),{find(p,rifle),WeaponComponentSlot::Handguard,0});
     ASSERT_TRUE(plan.canCommit)<<plan.message; EXPECT_EQ(plan.returned.size(),3U);
-    auto full=p; while(findFirstProfileFit(full,c(),ProfileContainerId::stash(),c().item(cell),ItemOrientation::Degrees0)) add(full,cell);
+    auto full=p; raidline::test::fillContainer(full, c(), ProfileContainerId::stash(), c().item(cell));
     const auto fingerprint=profileStateFingerprint(full);
     EXPECT_FALSE(executeWeaponComponentChange(full,c(),{find(full,rifle),WeaponComponentSlot::Handguard,0},{full.revision,"full"}).succeeded);
     EXPECT_EQ(profileStateFingerprint(full),fingerprint);
@@ -109,7 +110,7 @@ TEST(WeaponLightTest, BatteryPreviewReplacementAndRetryAreAtomic) {
 }
 TEST(WeaponLightTest, FullStashReplacementFromStackAndRemovalLeaveAllBytesUnchanged) {
     auto p=ready(); const auto b=binding(p); const auto source=find(p,cell);
-    while(findFirstProfileFit(p,c(),ProfileContainerId::stash(),c().item(cell),ItemOrientation::Degrees0)) add(p,cell);
+    raidline::test::fillContainer(p, c(), ProfileContainerId::stash(), c().item(cell));
     const auto before=profileStateFingerprint(p);
     for(auto incoming:{source,AssetInstanceId{0}}) {
         EXPECT_FALSE(executeDeviceBatteryChange(p,c(),{b.deviceAssetId,incoming},{},{p.revision,"no-space"}).succeeded);
@@ -217,7 +218,7 @@ TEST(WeaponLightTest, FullCarriedContainersDropOnlyTheOutgoingCellWithoutChangin
     const auto container=ProfileContainerId::compartment(bag,0);
     const auto fit=findFirstProfileFit(p,c(),container,c().item(cell),ItemOrientation::Degrees0); ASSERT_TRUE(fit);
     ASSERT_TRUE(executeInventory(p,c(),InventoryMoveCommand{source,0,{container,*fit}},{p.revision,"carry"}).succeeded);
-    while(const auto pos=findFirstProfileFit(p,c(),container,c().item(cell),ItemOrientation::Degrees0)) static_cast<void>(p.assets.create(c().item(cell),StoredAssetLocation{container,*pos}));
+    raidline::test::fillContainer(p, c(), container, c().item(cell));
     ASSERT_TRUE(executeDeploy(p,c(),DeployCommand{"light-raid","light-result",7301,MapDefinitionId{"map.v0.test"},{},std::nullopt},{p.revision,"deploy"}).succeeded);
     const auto loot=p.pendingRaid->loot.size(); const auto rules=p.pendingRaid->rulesVersion;
     p.assets.findMutable(b.batteryAssetId)->remainingCharges=11223;

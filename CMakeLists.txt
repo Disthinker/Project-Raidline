@@ -291,6 +291,11 @@ add_library(raidline_domain STATIC
     src/combat_damage_domain.cpp
     src/combat_damage_domain.h
     src/content_registry.cpp
+    src/content_registry_reader.cpp
+    src/content_registry_maps.cpp
+    src/content_registry_items.cpp
+    src/content_registry_contracts.cpp
+    src/content_registry_base.cpp
     src/content_registry.h
     src/definition_id.h
     src/health_system.h
@@ -330,6 +335,12 @@ add_library(raidline_domain STATIC
     src/medical_domain.h
     src/medical_types.h
     src/profile_state.cpp
+    src/profile_validation_raid.cpp
+    src/profile_validation_layout.cpp
+    src/profile_validation_encounters.cpp
+    src/profile_validation_assets.cpp
+    src/profile_validation.cpp
+    src/profile_fingerprint.cpp
     src/chest_rig_layout_migration.cpp
     src/profile_state.h
     src/recovery_task_domain.cpp
@@ -432,6 +443,13 @@ add_library(raidline_simulation STATIC
     src/extraction_point.h
     src/gameplay_input.h
     src/gameplay_world.cpp
+    src/gameplay_world_update.cpp
+    src/gameplay_world_presentation.cpp
+    src/gameplay_world_observation.cpp
+    src/gameplay_world_inventory.cpp
+    src/gameplay_world_geometry.cpp
+    src/gameplay_world_enemies.cpp
+    src/gameplay_world_encounters.cpp
     src/raid_urban_wildlife_habitat.cpp
     src/raid_urban_wildlife_habitat.h
     src/raid_urban_wildlife_runtime.cpp
@@ -509,11 +527,21 @@ add_library(raidline_services STATIC
     src/game_flow_town.cpp
     src/game_flow.h
     src/game_session.cpp
+    src/game_session_raid_interactions.cpp
+    src/game_session_player_equipment.cpp
+    src/game_session_persistence.cpp
+    src/game_session_developer_tuning.cpp
+    src/game_session_base_time.cpp
+    src/game_session_base_daily.cpp
+    src/game_session_base_commands.cpp
     src/game_session_squad.cpp
     src/developer_test_range.cpp
     src/game_session.h
     src/raid_squad_save.cpp
     src/save_repository.cpp
+    src/save_profile_writer.cpp
+    src/save_profile_reader.cpp
+    src/save_envelope_contract.cpp
     src/save_repository.h
     src/player_effects_serialization.h
 )
@@ -549,6 +577,26 @@ add_library(raidline_sdl_client STATIC
     src/app_base_fortification.cpp
     src/base_fortification_build_ui.h
     src/app.cpp
+    src/app_world_presentation.cpp
+    src/app_view_support.cpp
+    src/app_update.cpp
+    src/app_tactical_map.cpp
+    src/app_raid_visibility.cpp
+    src/app_raid_scene.cpp
+    src/app_profile_render.cpp
+    src/app_navigation.cpp
+    src/app_item_details.cpp
+    src/app_inventory_render.cpp
+    src/app_inventory_presentation.cpp
+    src/app_inventory_pointer.cpp
+    src/app_inventory_layout.cpp
+    src/app_inventory_actions.cpp
+    src/app_events.cpp
+    src/app_developer_hud.cpp
+    src/app_controls.cpp
+    src/app_base_update.cpp
+    src/app_base_scene.cpp
+    src/app_base_construction.cpp
     src/app_home_town.cpp
     src/frontier_road_art.cpp
     src/frontier_surface_art.cpp
@@ -656,6 +704,7 @@ add_library(raidline_sdl_client STATIC
     src/ui_text_renderer.h
     src/ui_field_canvas.cpp
     src/ui_field_canvas.h
+    src/ui_field_ledger.h
     src/app_field_kit.cpp
     src/app_weapon_details.cpp
 )
@@ -715,598 +764,7 @@ target_link_libraries(RaidlineContinuityProfileVerify PRIVATE raidline::services
 enable_testing()
 include(GoogleTest)
 
-function(raidline_add_test target source module)
-    if(NOT ARGC EQUAL 3 OR NOT source MATCHES "^tests/.+\\.cpp$")
-        message(
-            FATAL_ERROR
-            "raidline_add_test accepts one tests/*.cpp source and one "
-            "production module; tests must not compile business source.")
-    endif()
-
-    add_executable(${target} ${source})
-    raidline_configure_executable(${target})
-    target_link_libraries(
-        ${target}
-        PRIVATE
-        GTest::gtest_main
-        ${module})
-    if(target STREQUAL "BaseDefensePerformanceTest" OR target STREQUAL "BaseDailyCheckpointTest"
-       OR target STREQUAL "FortificationRuntimeTest" OR target STREQUAL "RaidLightConeVisibilityTest" OR target STREQUAL "WeaponLightTest"
-       OR target STREQUAL "NoiseDecoyTest" OR target STREQUAL "GrenadePerformanceTest"
-       OR target STREQUAL "RunnerInfectedPerformanceTest"
-       OR target STREQUAL "WeaponHandlingPerformanceTest"
-       OR target STREQUAL "RaidFireSupportRuntimeTest"
-       OR target STREQUAL "NightVisionRuntimeTest"
-       OR target STREQUAL "RaidFreightRuntimeTest"
-       OR target STREQUAL "PlayerInventoryLatencyTest")
-        # Timing gates need an isolated CPU/allocator, not competition with
-        # the concurrent 128-seed map validation and other test processes.
-        gtest_discover_tests(${target} PROPERTIES RUN_SERIAL TRUE)
-    else()
-        gtest_discover_tests(${target})
-    endif()
-endfunction()
-
-raidline_add_test(TemporaryDirectoryTest tests/test_temp_directory.cpp raidline::domain)
-target_link_libraries(TemporaryDirectoryTest PRIVATE Threads::Threads)
-raidline_add_test(HealthTest tests/test_health.cpp raidline::domain)
-raidline_add_test(BaseWishExpeditionTest tests/test_base_wish_expedition.cpp raidline::services)
-raidline_add_test(HomeFoundingTest tests/test_home_founding.cpp raidline::services)
-raidline_add_test(WeaponSupplyProjectionTest tests/test_weapon_supply_projection.cpp raidline::services)
-raidline_add_test(FirstRaidGuidanceTest tests/test_first_raid_guidance.cpp raidline::services)
-raidline_add_test(FirstRaidLifecycleTest tests/test_first_raid_lifecycle.cpp raidline::services)
-raidline_add_test(RaidFieldIntelligenceTradeTest tests/test_raid_field_intelligence_trade.cpp raidline::services)
-raidline_add_test(
-    CombatDamageDomainTest
-    tests/test_combat_damage_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    ProfileCombatDomainTest
-    tests/test_profile_combat_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    MedicalDomainTest
-    tests/test_medical_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    InputSystemTest
-    tests/test_input_system.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    FrameTimingTest
-    tests/test_frame_timing.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    FramePerformanceTest
-    tests/test_frame_performance.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    FramePacingTest
-    tests/test_frame_pacing.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    DeveloperRuntimePanelTest
-    tests/test_developer_runtime_panel.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    GameAudioTest
-    tests/test_game_audio.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    UiLocalizationTest
-    tests/test_ui_localization.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    ProfileContainerPresentationTest
-    tests/test_profile_container_presentation.cpp
-    raidline::sdl_client)
-target_compile_definitions(
-    GameAudioTest
-    PRIVATE
-    RAIDLINE_SOURCE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
-raidline_add_test(PlayerTest tests/test_player.cpp raidline::simulation)
-raidline_add_test(PlayerMotionAtlasTest tests/test_player_motion_atlas.cpp raidline::sdl_client)
-target_link_libraries(PlayerMotionAtlasTest PRIVATE nlohmann_json::nlohmann_json)
-raidline_add_test(AuthoredWeaponPoseTest tests/test_authored_weapon_pose.cpp raidline::services)
-raidline_add_test(AuthoredWeaponLayerTest tests/test_authored_weapon_layer.cpp raidline::sdl_client)
-target_sources(AuthoredWeaponLayerTest PRIVATE
-    tests/test_player_decorative_smoke.cpp
-    tests/test_explosion_smoke_c.cpp
-    tests/test_smoke_screen_vfx.cpp)
-target_link_libraries(AuthoredWeaponLayerTest PRIVATE nlohmann_json::nlohmann_json)
-raidline_add_test(
-    WeaponFireTest
-    tests/test_weapon_fire.cpp
-    raidline::simulation)
-raidline_add_test(
-    WeaponAimTest
-    tests/test_weapon_aim.cpp
-    raidline::simulation)
-raidline_add_test(
-    ShotResolutionTest
-    tests/test_shot_resolution.cpp
-    raidline::domain)
-raidline_add_test(
-    ShotFeedbackPresentationTest
-    tests/test_shot_feedback_presentation.cpp
-    raidline::simulation)
-raidline_add_test(
-    LogicalBallisticsTest
-    tests/test_logical_ballistics.cpp
-    raidline::simulation)
-raidline_add_test(
-    CollisionTest
-    tests/test_collision.cpp
-    raidline::simulation)
-raidline_add_test(EnemyTest tests/test_enemy.cpp raidline::simulation)
-raidline_add_test(
-    EnemyAttackTest
-    tests/test_enemy_attack.cpp
-    raidline::simulation)
-raidline_add_test(
-    EnemyAiTest
-    tests/test_enemy_ai.cpp
-    raidline::simulation)
-raidline_add_test(
-    EnemySquadTest
-    tests/test_enemy_squad.cpp
-    raidline::simulation)
-raidline_add_test(
-    HitResolutionTest
-    tests/test_hit_resolution.cpp
-    raidline::simulation)
-raidline_add_test(
-    GameplayWorldTest
-    tests/test_gameplay_world.cpp
-    raidline::simulation)
-raidline_add_test(
-    RaidFireSupportRuntimeTest
-    tests/test_raid_fire_support_runtime.cpp
-    raidline::simulation)
-raidline_add_test(
-    RaidSpaceQueryTest
-    tests/test_raid_space_query.cpp
-    raidline::simulation)
-raidline_add_test(
-    RaidSpaceBlockerIndexTest
-    tests/test_raid_space_spatial_index.cpp
-    raidline::simulation)
-raidline_add_test(
-    StorageCabinetTest
-    tests/test_storage_cabinet.cpp
-    raidline::simulation)
-raidline_add_test(
-    LootTableTest
-    tests/test_loot_table.cpp
-    raidline::domain)
-raidline_add_test(
-    RaidSessionTest
-    tests/test_raid_session.cpp
-    raidline::domain)
-raidline_add_test(
-    RaidMapGenerationTest
-    tests/test_raid_map_generation.cpp
-    raidline::domain)
-raidline_add_test(
-    RaidCameraTest
-    tests/test_raid_camera.cpp
-    raidline::simulation)
-raidline_add_test(
-    BaseBuildCameraTest
-    tests/test_base_build_camera.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    BaseBuildCatalogPresentationTest
-    tests/test_base_build_catalog_presentation.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    BaseOperationsPresentationTest
-    tests/test_base_operations_presentation.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    RaidTacticalMapPresentationTest
-    tests/test_raid_tactical_map_presentation.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    RaidSettlementTest
-    tests/test_raid_settlement.cpp
-    raidline::domain)
-raidline_add_test(
-    GameSessionTest
-    tests/test_game_session.cpp
-    raidline::services)
-raidline_add_test(
-    BaseFacilityManagementTest
-    tests/test_base_facility_management.cpp
-    raidline::services)
-raidline_add_test(
-    AlphaExtractionSessionTest
-    tests/test_alpha_extraction_session.cpp
-    raidline::services)
-raidline_add_test(
-    AlphaHardeningTest
-    tests/test_alpha_hardening.cpp
-    raidline::services)
-raidline_add_test(
-    PersistentSessionTest
-    tests/test_persistent_session.cpp
-    raidline::services)
-raidline_add_test(
-    GameFlowTest
-    tests/test_game_flow.cpp
-    raidline::services)
-raidline_add_test(
-    ExtractionPointTest
-    tests/test_extraction_point.cpp
-    raidline::simulation)
-raidline_add_test(TextureTest tests/test_texture.cpp raidline::sdl_client)
-raidline_add_test(
-    AnimationTest
-    tests/test_animation.cpp
-    raidline::simulation)
-raidline_add_test(
-    ParticleTest
-    tests/test_particle.cpp
-    raidline::simulation)
-raidline_add_test(
-    ParticleSystemTest
-    tests/test_particle_system.cpp
-    raidline::simulation)
-raidline_add_test(
-    ContentRegistryTest
-    tests/test_content_registry.cpp
-    raidline::domain)
-raidline_add_test(
-    ProfileStateTest
-    tests/test_profile_state.cpp
-    raidline::domain)
-raidline_add_test(RaidSceneContainerTest tests/test_raid_scene_containers.cpp raidline::services)
-raidline_add_test(RaidFreightRuntimeTest tests/test_raid_freight_runtime.cpp raidline::services)
-raidline_add_test(RaidFreightDomainTest tests/test_raid_freight_domain.cpp raidline::services)
-raidline_add_test(RaidFuelRuntimeTest tests/test_raid_fuel_runtime.cpp raidline::services)
-raidline_add_test(RaidFuelDomainTest tests/test_raid_fuel_domain.cpp raidline::services)
-raidline_add_test(RaidCorpseSearchTest tests/test_raid_corpse_search.cpp raidline::services)
-raidline_add_test(RaidCredentialDataTest tests/test_raid_credential_data.cpp raidline::services)
-raidline_add_test(RaidCredentialRuntimeTest tests/test_raid_credential_runtime.cpp raidline::services)
-raidline_add_test(RaidCredentialExtractionTest tests/test_raid_credential_extraction.cpp raidline::services)
-raidline_add_test(RaidCredentialSessionTest tests/test_raid_credential_session.cpp raidline::sdl_client)
-raidline_add_test(RaidIndoorVisibilityTest tests/test_raid_indoor_visibility.cpp raidline::services)
-raidline_add_test(RaidIndoorVisibilityUiTest tests/test_raid_indoor_visibility_ui.cpp raidline::sdl_client)
-raidline_add_test(RaidLightConeVisibilityTest tests/test_raid_light_cone_visibility.cpp raidline::services)
-raidline_add_test(RaidLightConeVisibilityUiTest tests/test_raid_light_cone_visibility_ui.cpp raidline::sdl_client)
-raidline_add_test(RaidSceneContainerUiTest tests/test_raid_scene_container_ui.cpp raidline::sdl_client)
-raidline_add_test(RaidFreightUiTest tests/test_raid_freight_ui.cpp raidline::sdl_client)
-raidline_add_test(PointerContinuityUiTest tests/test_pointer_continuity_ui.cpp raidline::sdl_client)
-raidline_add_test(
-    InventoryDomainTest
-    tests/test_inventory_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    EconomyDomainTest
-    tests/test_economy_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BaseResourceDomainTest
-    tests/test_base_resource_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BasePopulationDomainTest
-    tests/test_base_population_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BaseResidentMedicalDomainTest
-    tests/test_base_resident_medical_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BaseManufacturingDomainTest
-    tests/test_base_manufacturing_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BaseEmergencyPowerDomainTest
-    tests/test_base_emergency_power_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    FieldMedicalSuppliesTest
-    tests/test_base_field_medical_supplies.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    FieldMedicalSaveTest
-    tests/test_field_medical_save.cpp
-    raidline::services)
-raidline_add_test(
-    BaseWorkforceDomainTest
-    tests/test_base_workforce_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BaseMoraleDomainTest
-    tests/test_base_morale_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BaseConstructionDomainTest
-    tests/test_base_construction_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BaseMigrationDomainTest
-    tests/test_base_migration_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BaseGroundDomainTest
-    tests/test_base_ground_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    HomePerimeterDomainTest
-    tests/test_home_perimeter_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BaseFacilityLayoutDomainTest
-    tests/test_base_facility_layout_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BaseSiteFeatureDomainTest
-    tests/test_base_site_feature_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BaseSiegeDomainTest
-    tests/test_base_siege_domain.cpp
-    raidline::domain)
-raidline_add_test(BaseDefenseDomainTest tests/test_base_defense_domain.cpp raidline::services)
-raidline_add_test(BaseFortificationTest tests/test_base_fortification.cpp raidline::services)
-raidline_add_test(BaseFortificationPlacementTest tests/test_base_fortification_placement.cpp raidline::services)
-raidline_add_test(BaseDailyFortificationTest tests/test_base_daily_fortification.cpp raidline::services)
-raidline_add_test(BaseDefenseOwnershipTest tests/test_base_defense_ownership.cpp raidline::services)
-raidline_add_test(BaseAutoFortificationTest tests/test_base_auto_fortification.cpp raidline::services)
-raidline_add_test(BaseDefenseRuntimeTest tests/test_base_defense_runtime.cpp raidline::simulation)
-raidline_add_test(FortificationRuntimeTest tests/test_fortification_runtime.cpp raidline::simulation)
-raidline_add_test(EnemyLifecycleContractTest tests/test_enemy_lifecycle_contract.cpp raidline::services)
-raidline_add_test(EnemyAttackContactTest tests/test_enemy_attack_contact.cpp raidline::simulation)
-raidline_add_test(EnemyCombatContractTest tests/test_enemy_combat_contract.cpp raidline::services)
-raidline_add_test(NavigationRefreshSelectionTest tests/test_navigation_refresh_selection.cpp raidline::simulation)
-raidline_add_test(BaseDefenseCheckpointWriterTest tests/test_base_defense_checkpoint_writer.cpp raidline::services)
-raidline_add_test(BaseDailyCheckpointTest tests/test_base_daily_checkpoint.cpp raidline::services)
-raidline_add_test(BaseDefenseSessionTest tests/test_base_defense_session.cpp raidline::services)
-raidline_add_test(BaseSiegeUiTest tests/test_base_siege_ui.cpp raidline::sdl_client)
-raidline_add_test(FortificationBuildUiTest tests/test_fortification_build_ui.cpp raidline::sdl_client)
-raidline_add_test(BaseDefensePerformanceTest tests/test_base_defense_performance.cpp raidline::services)
-raidline_add_test(
-    RaidRescueDomainTest
-    tests/test_raid_rescue_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BaseServiceDomainTest
-    tests/test_base_service_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    BaseMedicalServiceDomainTest
-    tests/test_base_medical_service_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    WorldClockTest
-    tests/test_world_clock.cpp
-    raidline::domain)
-raidline_add_test(
-    WeaponAmmoDomainTest
-    tests/test_weapon_ammo_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    MaintenanceDomainTest
-    tests/test_maintenance_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    RaidActionTest
-    tests/test_raid_action.cpp
-    raidline::domain)
-raidline_add_test(
-    RaidLifecycleTest
-    tests/test_raid_lifecycle.cpp
-    raidline::domain)
-raidline_add_test(
-    LostRaidDomainTest
-    tests/test_lost_raid_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    LoadoutProgressionTest
-    tests/test_loadout_progression.cpp
-    raidline::domain)
-raidline_add_test(
-    RecoveryTaskDomainTest
-    tests/test_recovery_task_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    SelfRecoveryDomainTest
-    tests/test_self_recovery_domain.cpp
-    raidline::services) # Also verifies recovery ownership across save/reload.
-raidline_add_test(
-    RegionalOperationsDomainTest
-    tests/test_regional_operations_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    RaidIntelligenceDomainTest
-    tests/test_raid_intelligence_domain.cpp
-    raidline::domain)
-raidline_add_test(
-    RaidTacticalMapTest
-    tests/test_raid_tactical_map.cpp
-    raidline::simulation)
-raidline_add_test(
-    BaseWorldTest
-    tests/test_base_world.cpp
-    raidline::simulation)
-raidline_add_test(
-    HomeRegionLayoutTest
-    tests/test_home_region_layout.cpp
-    raidline::simulation)
-raidline_add_test(
-    WeaponClearGestureTest
-    tests/test_weapon_clear_gesture.cpp
-    raidline::simulation)
-raidline_add_test(
-    RaidSquadDomainTest
-    tests/raid_squad_domain_test.cpp
-    raidline::services)
-raidline_add_test(
-    RaidSquadSaveTest
-    tests/test_raid_squad_save.cpp
-    raidline::services)
-raidline_add_test(
-    SaveRepositoryTest
-    tests/test_save_repository.cpp
-    raidline::services)
 if(MSVC)
-    # Schema60 ownership variants expand this existing large save test beyond
-    # the legacy COFF section limit. Keep all cases and Debug instrumentation.
-    target_compile_options(SaveRepositoryTest PRIVATE /bigobj)
-    # App owns the live game state and can exceed the normal COFF debug section limit.
-    set_property(SOURCE src/app.cpp APPEND PROPERTY COMPILE_OPTIONS /bigobj)
-    # Full MSVC debug information for the save schema also exceeds the COFF limit.
-    set_property(SOURCE src/save_repository.cpp APPEND PROPERTY COMPILE_OPTIONS /bigobj)
+    set_property(SOURCE src/save_profile_reader.cpp src/save_profile_writer.cpp APPEND PROPERTY COMPILE_OPTIONS /bigobj)
 endif()
-raidline_add_test(
-    ChestRigLayoutTest
-    tests/test_chest_rig_layout.cpp
-    raidline::services)
-raidline_add_test(
-    QuickWheelBackdropTest
-    tests/test_quick_wheel_backdrop.cpp
-    raidline::sdl_client)
-file(TO_CMAKE_PATH
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-    RAIDLINE_SOURCE_ASSET_DIR)
-target_compile_definitions(
-    ContentRegistryTest
-    PRIVATE
-    "RAIDLINE_SOURCE_ASSET_DIR=\"${RAIDLINE_SOURCE_ASSET_DIR}\"")
-raidline_add_test(
-    ItemDefinitionTest
-    tests/test_item_definition.cpp
-    raidline::domain)
-raidline_add_test(
-    ItemInstanceTest
-    tests/test_item_instance.cpp
-    raidline::domain)
-raidline_add_test(
-    GroundItemTest
-    tests/test_ground_item.cpp
-    raidline::simulation)
-raidline_add_test(
-    GridInventoryTest
-    tests/test_grid_inventory.cpp
-    raidline::domain)
-raidline_add_test(
-    InventoryTransferTest
-    tests/test_inventory_transfer.cpp
-    raidline::domain)
-raidline_add_test(
-    InventoryInteractionTest
-    tests/test_inventory_interaction.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    MouseInventoryInteractionTest
-    tests/test_mouse_inventory_interaction.cpp
-    raidline::sdl_client)
-raidline_add_test(
-    ProfileInventoryInteractionTest
-    tests/test_profile_inventory_interaction.cpp
-    raidline::sdl_client)
-
-# Apply per-case timing isolation after GoogleTest's generated discovery files.
-# TEST_INCLUDE_FILES / <target>_TESTS preserve the CMake 3.15 baseline; TEST_FILTER
-# would require 3.22 or isolating the entire functional GameplayWorld test target.
-set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES
-    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GameplayTimingTests.cmake")
-
-raidline_add_test(WeaponComponentsTest tests/test_weapon_components.cpp raidline::services)
-raidline_add_test(WeaponLightTest tests/test_weapon_light.cpp raidline::services)
-raidline_add_test(NightVisionRuntimeTest tests/test_night_vision_runtime.cpp raidline::services)
-raidline_add_test(NightVisionUiTest tests/test_night_vision_ui.cpp raidline::sdl_client)
-raidline_add_test(NightVisionDomainTest tests/test_night_vision_domain.cpp raidline::services)
-raidline_add_test(NoiseDecoyTest tests/test_noise_decoy.cpp raidline::services)
-raidline_add_test(NoiseDecoyUiTest tests/test_noise_decoy_ui.cpp raidline::sdl_client)
-raidline_add_test(MeleeAttackTest tests/test_melee_attack.cpp raidline::services)
-raidline_add_test(MeleeInventoryUiTest tests/test_melee_inventory_ui.cpp raidline::sdl_client)
-raidline_add_test(WeaponLightUiTest tests/test_weapon_light_ui.cpp raidline::sdl_client)
-
-raidline_add_test(WeaponInventoryUiTest tests/test_weapon_inventory_ui.cpp raidline::sdl_client)
-
-raidline_add_test(ArmoredInfectedTest tests/test_armored_infected.cpp raidline::services)
-
-raidline_add_test(DeveloperRangeTest tests/test_developer_test_range.cpp raidline::services)
-raidline_add_test(ContinuousPlaytestAssetsTest tests/test_continuous_playtest_assets.cpp raidline::sdl_client)
-add_dependencies(ContinuousPlaytestAssetsTest Project_Raidline)
-raidline_add_test(FrontierRoadArtTest tests/test_frontier_road_art.cpp raidline::sdl_client)
-raidline_add_test(RaidUrbanWildlifeHabitatTest tests/test_raid_urban_wildlife_habitat.cpp raidline::simulation)
-raidline_add_test(RaidUrbanWildlifeRuntimeTest tests/test_raid_urban_wildlife_runtime.cpp raidline::simulation)
-raidline_add_test(RaidUrbanWildlifeIntegrationTest tests/test_raid_urban_wildlife_integration.cpp raidline::simulation)
-raidline_add_test(RaidUrbanWildlifeArtTest tests/test_raid_urban_wildlife_art.cpp raidline::sdl_client)
-target_compile_definitions(
-    RaidUrbanWildlifeArtTest
-    PRIVATE
-    RAIDLINE_SOURCE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
-raidline_add_test(DeveloperRangeUiTest tests/test_developer_range_ui.cpp raidline::sdl_client)
-raidline_add_test(UiFoundationTest tests/test_ui_foundation.cpp raidline::sdl_client)
-raidline_add_test(InventoryPresentationUiTest tests/test_inventory_presentation_ui.cpp raidline::sdl_client)
-raidline_add_test(UiItemContextTest tests/test_ui_item_context.cpp raidline::sdl_client)
-raidline_add_test(UiQuickWheelTest tests/test_ui_quick_wheel.cpp raidline::sdl_client)
-raidline_add_test(UiBaseSupplyTest tests/test_ui_base_supply.cpp raidline::sdl_client)
-raidline_add_test(UiWeaponComponentsTest tests/test_ui_weapon_components.cpp raidline::sdl_client)
-# The offscreen startup regression uses the actual assets deployed beside the game.
-add_dependencies(UiWeaponComponentsTest Project_Raidline)
-raidline_add_test(UiBaseMedicalTest tests/test_ui_base_medical.cpp raidline::sdl_client)
-raidline_add_test(StashPagesTest tests/test_stash_pages.cpp raidline::domain)
-
-raidline_add_test(UiBaseWorkshopTest tests/test_ui_base_workshop.cpp raidline::sdl_client)
-raidline_add_test(UiBaseDormitoryTest tests/test_ui_base_dormitory.cpp raidline::sdl_client)
-
-raidline_add_test(UiBaseAllocationTest tests/test_ui_base_allocation.cpp raidline::sdl_client)
-raidline_add_test(UiBaseDeploymentTest tests/test_ui_base_deployment.cpp raidline::sdl_client)
-if(MSVC)
-    target_compile_options(UiBaseDeploymentTest PRIVATE /bigobj)
-endif()
-raidline_add_test(UiLostRecoveryTest tests/test_ui_lost_recovery.cpp raidline::sdl_client)
-raidline_add_test(UiRegionalOperationsTest tests/test_ui_regional_operations.cpp raidline::sdl_client)
-raidline_add_test(UiRaidResultTest tests/test_ui_raid_result.cpp raidline::sdl_client)
-raidline_add_test(UiItemDetailsTest tests/test_ui_item_details.cpp raidline::sdl_client)
-raidline_add_test(UiFinalConsolidationTest tests/test_ui_final_consolidation.cpp raidline::sdl_client)
-raidline_add_test(UiFinalContainersTest tests/test_ui_final_containers.cpp raidline::sdl_client)
-raidline_add_test(UiRaidHudTest tests/test_ui_raid_hud.cpp raidline::sdl_client)
-raidline_add_test(UiBaseManagementTest tests/test_ui_base_management.cpp raidline::sdl_client)
-
-raidline_add_test(WeaponSuppressorAcousticsTest tests/test_weapon_suppressor_acoustics.cpp raidline::services)
-raidline_add_test(WeaponSuppressorSaveTest tests/test_weapon_suppressor_save.cpp raidline::services)
-raidline_add_test(WeaponSuppressorRuntimeTest tests/test_weapon_suppressor_runtime.cpp raidline::services)
-raidline_add_test(GrenadeDomainTest tests/test_grenade_domain.cpp raidline::services)
-raidline_add_test(ThrownIlluminationTest tests/test_thrown_illumination.cpp raidline::services)
-raidline_add_test(RaidCarryWeightTest tests/test_raid_carry_weight.cpp raidline::services)
-raidline_add_test(RaidBackpackDomainTest tests/test_raid_backpack_domain.cpp raidline::services)
-raidline_add_test(GrenadeRuntimeTest tests/test_grenade_runtime.cpp raidline::services)
-raidline_add_test(GrenadeSessionTest tests/test_grenade_session.cpp raidline::services)
-raidline_add_test(GrenadePerformanceTest tests/test_grenade_performance.cpp raidline::services)
-raidline_add_test(GrenadeUiTest tests/test_grenade_ui.cpp raidline::sdl_client)
-raidline_add_test(GrenadeSaveTest tests/test_grenade_save.cpp raidline::services)
-raidline_add_test(GrenadeCorpseRuntimeTest tests/test_grenade_corpse_runtime.cpp raidline::services)
-raidline_add_test(GrenadeMovementTest tests/test_grenade_movement.cpp raidline::services)
-raidline_add_test(RunnerInfectedDomainTest tests/test_runner_infected_domain.cpp raidline::domain)
-raidline_add_test(RunnerInfectedSaveTest tests/test_runner_infected_save.cpp raidline::services)
-raidline_add_test(RunnerInfectedRuntimeTest tests/test_runner_infected_runtime.cpp raidline::services)
-raidline_add_test(RunnerInfectedUiTest tests/test_runner_infected_ui.cpp raidline::sdl_client)
-raidline_add_test(RunnerInfectedPerformanceTest tests/test_runner_infected_performance.cpp raidline::services)
-raidline_add_test(RunnerInfectedVisibilityEquivalenceTest tests/test_runner_infected_visibility_equivalence.cpp raidline::simulation)
-
-raidline_add_test(RaidWeaponHandlingDomainTest tests/test_raid_weapon_handling_domain.cpp raidline::domain)
-raidline_add_test(WeaponHandlingRuntimeTest tests/test_weapon_handling_runtime.cpp raidline::services)
-raidline_add_test(WeaponHandlingSaveTest tests/test_weapon_handling_save.cpp raidline::services)
-raidline_add_test(WeaponHandlingInputTest tests/test_weapon_handling_input.cpp raidline::sdl_client)
-raidline_add_test(UiMagazineWheelTest tests/test_ui_magazine_wheel.cpp raidline::sdl_client)
-raidline_add_test(WeaponHandlingPerformanceTest tests/test_weapon_handling_performance.cpp raidline::services)
-raidline_add_test(WorldWeaponActivityDomainTest tests/test_world_weapon_activity_domain.cpp raidline::domain)
-raidline_add_test(InventoryUiPersistenceTest tests/test_inventory_ui_persistence.cpp raidline::services)
-raidline_add_test(UiFeedbackLayoutTest tests/test_ui_feedback_layout.cpp raidline::sdl_client)
-raidline_add_test(SaveEnvelopeProofTest tests/test_save_envelope_proof.cpp raidline::services)
-raidline_add_test(PlayerSystemsV3SaveTest tests/test_player_systems_v3_save.cpp raidline::services)
-raidline_add_test(PlayerInventoryLatencyTest tests/test_player_inventory_latency.cpp raidline::sdl_client)
-raidline_add_test(BasePlayerSystemsTest tests/test_base_player_systems.cpp raidline::simulation)
-raidline_add_test(WorldWeaponActivityRuntimeTest tests/test_world_weapon_activity_runtime.cpp raidline::services)
-raidline_add_test(ProfileUiCommandTest tests/test_profile_ui_command.cpp raidline::services)
-raidline_add_test(ProfileUiPersistenceTest tests/test_profile_ui_persistence.cpp raidline::services)
-
-raidline_add_test(RaidArmedScavengersRuntimeTest tests/test_raid_armed_scavengers_runtime.cpp raidline::simulation)
-raidline_add_test(RaidArmedScavengersDomainTest tests/raid_armed_scavenger_domain_test.cpp raidline::services)
+include(cmake/RaidlineTests.cmake)

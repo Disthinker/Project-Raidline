@@ -1,3 +1,4 @@
+#include "ui_base_defense_presentation.h"
 #include "app.h"
 #include "base_siege_warning_layout.h"
 #include <algorithm>
@@ -318,6 +319,7 @@ void App::renderBaseDefenseHud()
         }
         return;
     }
+    if (fieldKitActive() && !profileDetailsAsset_ && !inventoryWeaponComponentsOpen_) return;
     const auto *state=gameFlow_.baseWorld().baseDefenseState();
     if(!state && gameSession_.profile().activeBaseDefense)state=&*gameSession_.profile().activeBaseDefense;
     if(!state)return;
@@ -335,4 +337,21 @@ void App::renderBaseDefenseHud()
             s.lastCopyMilliseconds,s.lastWriteMetrics.serializationMilliseconds,s.lastWriteMetrics.commitMilliseconds,s.durabilityLagMilliseconds,s.durableGeneration,s.requestedGeneration),1248,12);
     }
     SDL_SetRenderDrawBlendMode(renderer_,SDL_BLENDMODE_NONE);
+}
+
+void App::renderFieldKitDefenseStatus()
+{
+    const auto language=uiTextRenderer_.language();
+    const auto *state=gameFlow_.baseWorld().baseDefenseState();
+    if(!state && gameSession_.profile().activeBaseDefense)state=&*gameSession_.profile().activeBaseDefense;
+    if(!state)return;
+    const auto facts=projectUiBaseDefenseFacts(*state,gameFlow_.baseWorld().playerPosition(),language);
+    // Defense keeps running under the inventory. Keep the facts on the sheet
+    // so the title and progress are revealed with the rest of the header.
+    SDL_SetRenderDrawColor(renderer_,236,172,148,255);
+    uiTextRenderer_.renderBox(renderer_,{404,9,556,22},
+        facts.title+" · "+facts.breach+"    "+facts.approaches,{15,UiTextAlign::Center,1});
+    SDL_SetRenderDrawColor(renderer_,225,222,215,255);
+    uiTextRenderer_.renderBox(renderer_,{404,32,556,22},
+        facts.progress+" · "+facts.nextWave,{14,UiTextAlign::Center,1});
 }

@@ -1,9 +1,10 @@
+#include "test_software_render_target.h"
+#include "test_temp_directory.h"
 #include "app.h"
 #include "ui_app_persistence_wait.h"
 #include "ui_localization.h"
 #include "alpha_content_ids.h"
 
-#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -115,9 +116,9 @@ bool has(const std::vector<std::string> &lines, std::string_view text) {
 }
 class UiItemContextTest : public testing::Test {
 protected:
+    raidline::test::TemporaryDirectory temporary{"raidline-ui-item-"};
+    const std::filesystem::path &path = temporary.path();
     std::unique_ptr<App> app;
-    std::filesystem::path path;
-    bool ownsDirectory{};
     SDL_Surface *surface{};
     SDL_Renderer *renderer{};
     AssetInstanceId rifle{}, bag{}, ammo{}, magazine{}, medkit{};
@@ -125,15 +126,6 @@ protected:
     const auto &profile() { return session().profile(); }
     void SetUp() override {
         ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
-        const auto seed = std::chrono::steady_clock::now().time_since_epoch().count();
-        for (unsigned n = 0; n < 100 && !ownsDirectory; ++n) {
-            path = std::filesystem::temp_directory_path() /
-                ("raidline-ui-item-" + std::to_string(seed) + "-" + std::to_string(n));
-            std::error_code ec;
-            ownsDirectory = std::filesystem::create_directory(path, ec);
-            ASSERT_FALSE(ec) << ec.message();
-        }
-        ASSERT_TRUE(ownsDirectory);
         const auto &content = publishedContentRegistry();
         auto p = makeNewAlphaProfile("ui-item-context", content);
         p.assets = AssetRegistry{};
@@ -159,14 +151,8 @@ protected:
     }
     void TearDown() override {
         if (app) A::detach(*app);
-        SDL_DestroyRenderer(renderer); SDL_DestroySurface(surface);
+        raidline::test::destroySoftwareRenderTarget(surface, renderer);
         app.reset(); SDL_Quit();
-        // Delete only the exclusively claimed, resolved child of the temp root.
-        if (ownsDirectory && path.lexically_normal().parent_path() ==
-            std::filesystem::temp_directory_path().lexically_normal() &&
-            path.filename().string().starts_with("raidline-ui-item-")) {
-            std::error_code ec; std::filesystem::remove_all(path, ec);
-        }
     }
     MousePosition row(UiItemAction action) {
         EXPECT_TRUE(A::menu(*app));
@@ -187,9 +173,7 @@ protected:
         pointer(InventoryPointerEventType::LeftButtonUp, p);
     }
     void drawSetup(int width = 1280, int height = 720) {
-        surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32);
-        ASSERT_NE(surface, nullptr);
-        renderer = SDL_CreateSoftwareRenderer(surface); ASSERT_NE(renderer, nullptr);
+        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, width, height)) << SDL_GetError();
         ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer, 1280, 720, SDL_LOGICAL_PRESENTATION_LETTERBOX));
         A::attach(*app, renderer);
         A::text(*app).setRasterScale(width / 1280.0F);
@@ -500,8 +484,7 @@ TEST_F(UiItemContextTest, BackpackMenuDropsOnReleaseAndERecoversSameContents)
 
         A::cancel(*app);
         A::detach(*app);
-        SDL_DestroyRenderer(renderer);
-        SDL_DestroySurface(surface);
+        raidline::test::destroySoftwareRenderTarget(surface, renderer);
         renderer = nullptr;
         surface = nullptr;
     }

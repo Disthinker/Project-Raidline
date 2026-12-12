@@ -1,3 +1,4 @@
+#include "test_fill_container.h"
 #include "historical_gunsmith_fixture.h"
 #include <gtest/gtest.h>
 
@@ -155,10 +156,7 @@ TEST(WeaponSuppressorAcousticsTest, FullStashRejectsRemovalAtomically)
     ASSERT_TRUE(change(profile, weapon, WeaponComponentSlot::Muzzle, part,
         "install").succeeded);
     const auto &filler = content().item(ItemDefinitionId{"item.component.vertical_grip"});
-    while (auto position = findFirstProfileFit(profile, content(),
-        ProfileContainerId::stash(), filler, ItemOrientation::Degrees0))
-        static_cast<void>(profile.assets.create(filler,
-            StoredAssetLocation{ProfileContainerId::stash(), *position}));
+    raidline::test::fillContainer(profile, content(), ProfileContainerId::stash(), filler);
     const auto full = profileStateFingerprint(profile);
     const auto denied = change(profile, weapon, WeaponComponentSlot::Muzzle, 0,
         "remove-full");

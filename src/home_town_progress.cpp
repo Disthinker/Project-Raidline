@@ -1,5 +1,6 @@
 #include "home_town_progress.h"
 #include "alpha_content_ids.h"
+#include "home_town_rooms.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -49,15 +50,30 @@ bool fitCarried(ProfileState &profile, const ContentRegistry &content, const Ite
     return false;
 }
 
-bool withinMap(Vec2 pos) {
+const Vec2 townExtent = HomeRegionLayout{}.worldSize;
+
+bool withinMap(Vec2 pos, Vec2 extent = townExtent) {
     return std::isfinite(pos.x) && std::isfinite(pos.y) && pos.x>=0 && pos.y>=0 &&
-        pos.x<=12800 && pos.y<=7200;
+        pos.x<=extent.x && pos.y<=extent.y;
 }
 }
 
 bool homeTownRoomKnown(std::string_view id) {
-    return (id!="market" && std::any_of(std::begin(caches),std::end(caches),[&](const Cache &cache){return cache.room==id;})) ||
-        id=="home_plot.town_a" || id=="home_plot.town_b" || id=="home_plot.town_c";
+    return findHomeTownRoom(id) != nullptr;
+}
+
+bool validHomeTownArrival(std::string_view roomId, Vec2 center, Vec2 playerSize, Vec2 outdoorSize) {
+    const auto *room = roomId.empty() ? nullptr : findHomeTownRoom(roomId);
+    if (!roomId.empty() && !room) return false;
+    const Vec2 extent = room ? room->size : outdoorSize;
+    const Vec2 min{center.x - playerSize.x / 2, center.y - playerSize.y / 2};
+    const Vec2 max{min.x + playerSize.x, min.y + playerSize.y};
+    if (!withinMap(min, extent) || !withinMap(max, extent)) return false;
+    // A valid center alone can still leave part of the body inside a partition.
+    return !room || std::ranges::none_of(room->walls, [&](const Rect &wall) {
+        return min.x < wall.position.x + wall.size.x && max.x > wall.position.x &&
+               min.y < wall.position.y + wall.size.y && max.y > wall.position.y;
+    });
 }
 
 bool homeTownExpeditionReady(const ProfileState &p) {
@@ -69,8 +85,10 @@ bool homeTownExpeditionReady(const ProfileState &p) {
 bool validHomeTownProgress(const HomeFoundingState &f) {
     const auto &t=f.town;
     if (f.layoutVersion!=kFixedHomeTownLayout) return t==HomeTownProgress{};
-    if ((!t.roomId.empty() && !homeTownRoomKnown(t.roomId)) ||
-        !withinMap(t.playerPosition) || !withinMap(t.devicePosition) || !std::isfinite(t.clearanceSeconds) ||
+    if (t.hasPlayerPosition) {
+        if (!validHomeTownArrival(t.roomId, t.playerPosition, kHomePlayerSize, townExtent)) return false;
+    } else if (!t.roomId.empty() || !withinMap(t.playerPosition)) return false;
+    if (!withinMap(t.devicePosition) || !std::isfinite(t.clearanceSeconds) ||
         t.clearanceSeconds<0 || t.clearanceSeconds>kHomeTownClearTotalSeconds ||
         (!t.deviceRepaired && t.clearanceSeconds>0) ||
         (t.returnedFood && (!f.established || !t.depletedRooms.contains("food"))) ||
@@ -78,10 +96,12 @@ bool validHomeTownProgress(const HomeFoundingState &f) {
     if (t.freightRoomRestored && (!f.plots.contains(kFoundingRegion) || f.plots.at(kFoundingRegion)!="home_plot.town_b")) return false;
     for (const auto &id:t.depletedRooms) if (id!="market" && !homeTownRoomKnown(id)) return false;
     for (const auto &[id,enemies]:t.roomEnemies) {
-        if ((!homeTownRoomKnown(id) && id!="street") || enemies.size()>24) return false;
+        const auto *room = findHomeTownRoom(id);
+        if ((!room && id!="street") || enemies.size()>24) return false;
         std::set<std::uint32_t> unique;
         for (const auto &enemy:enemies)
-            if (!unique.insert(enemy.localId).second || !withinMap(enemy.position) || enemy.health<0) return false;
+            if (!unique.insert(enemy.localId).second ||
+                !withinMap(enemy.position, room ? room->size : townExtent) || enemy.health<0) return false;
     }
     return true;
 }

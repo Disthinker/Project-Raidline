@@ -588,6 +588,10 @@ TEST(GameFlowTest, TownFactoryRearAccessWideTowInterruptedCulvertAndReturn)
         for(int i=0;i<500 && flow.baseWorld().playerPosition().y+flow.baseWorld().playerSize().y/2>3520;++i) move(up,1);
         for(int i=0;i<300 && flow.baseWorld().playerPosition().x+flow.baseWorld().playerSize().x/2<12140;++i) move(right,1);
         ASSERT_NE(flow.townInteractionPrompt().find("货车"),std::string::npos) << flow.townInteractionPrompt();
+        // Let the background writer close the travel snapshot before occupying
+        // its temporary path. The first work tick must still park atomically.
+        ASSERT_GT(flow.gameSession().baseDailyCheckpointStatus().requestedGeneration,0U);
+        ASSERT_TRUE(flow.gameSession().checkpointWorldClock());
         const auto blocked=dir.path()/"profile.tmp.json";
         ASSERT_TRUE(std::filesystem::create_directory(blocked));
         useTownAction(flow,15);

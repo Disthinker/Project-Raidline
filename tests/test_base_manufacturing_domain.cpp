@@ -1,3 +1,4 @@
+#include "test_fill_container.h"
 #include <gtest/gtest.h>
 
 #include <array>
@@ -50,19 +51,7 @@ std::vector<AssetInstanceId> fillStash(ProfileState &profile)
 {
     const ContentRegistry &content = publishedContentRegistry();
     const ItemDefinition &filler = content.item(alpha_content::lootCola);
-    std::vector<AssetInstanceId> ids;
-    while (const auto origin = findFirstProfileFit(
-               profile,
-               content,
-               ProfileContainerId::stash(),
-               filler,
-               ItemOrientation::Degrees0))
-    {
-        ids.push_back(profile.assets.create(
-            filler,
-            StoredAssetLocation{ProfileContainerId::stash(), *origin}));
-    }
-    return ids;
+    return raidline::test::fillContainer(profile, content, ProfileContainerId::stash(), filler);
 }
 
 BaseManufacturingReceipt startOrder(ProfileState &profile)

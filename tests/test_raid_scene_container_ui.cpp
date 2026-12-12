@@ -1,3 +1,4 @@
+#include "test_software_render_target.h"
 #include "app.h"
 #include "raid_lifecycle.h"
 #include "profile_ui_test_wait.h"
@@ -271,8 +272,8 @@ TEST_F(RaidSceneContainerUiTest, CorpseActualQuickTransferDepositAndBilingualTit
     A::quick(*app,{808+initial.x*56.0F+4,128+initial.y*56.0F+4}); ASSERT_TRUE(assetIsCarried(session().profile(),item));
     const auto carried=std::get<StoredAssetLocation>(session().profile().assets.find(item)->location);
     A::bagTab(*app); A::quick(*app,{282+carried.origin.x*56.0F+4,152+carried.origin.y*56.0F+4}); EXPECT_EQ(raidSceneContainerRoot(session().profile(),item),box);
-    surface=SDL_CreateSurface(1280,720,SDL_PIXELFORMAT_RGBA32);ASSERT_NE(surface,nullptr);
-    renderer=SDL_CreateSoftwareRenderer(surface);ASSERT_NE(renderer,nullptr);ASSERT_TRUE(A::renderer(*app,renderer));
+    ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, 1280, 720)) << SDL_GetError();
+    ASSERT_TRUE(A::renderer(*app,renderer));
     for(auto language:{UiLanguage::English,UiLanguage::SimplifiedChinese})
     {
         SDL_SetRenderDrawColor(renderer,0,0,0,255);ASSERT_TRUE(SDL_RenderClear(renderer));A::paint(*app,language);ASSERT_TRUE(SDL_RenderPresent(renderer));
@@ -288,10 +289,7 @@ TEST_F(RaidSceneContainerUiTest, CorpseChineseGridTitleMatchesReadableReferenceW
     corpse();
     open();
     const auto fingerprint = profileStateFingerprint(session().profile());
-    surface = SDL_CreateSurface(1280, 720, SDL_PIXELFORMAT_RGBA32);
-    ASSERT_NE(surface, nullptr);
-    renderer = SDL_CreateSoftwareRenderer(surface);
-    ASSERT_NE(renderer, nullptr);
+    ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, 1280, 720)) << SDL_GetError();
     ASSERT_TRUE(A::renderer(*app, renderer));
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     ASSERT_TRUE(SDL_RenderClear(renderer));

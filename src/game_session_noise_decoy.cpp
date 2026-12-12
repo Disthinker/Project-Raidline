@@ -1,3 +1,4 @@
+#include "noise_decoy_domain.h"
 #include "game_session.h"
 #include "base_world.h"
 

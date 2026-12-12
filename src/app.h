@@ -31,7 +31,6 @@
 #include "profile_inventory_interaction.h"
 #include "profile_container_presentation.h"
 #include "raid_camera.h"
-#include "raid_pointer_capture.h"
 #include "raid_tactical_map_presentation.h"
 #include "texture.h"
 #include "frontier_road_art.h"
@@ -68,7 +67,6 @@
 #include "ui_item_details_presentation.h"
 #include "ui_raid_hud_presentation.h"
 #include "ui_base_management_presentation.h"
-#include "ui_base_defense_presentation.h"
 #include "weapon_supply_projection.h"
 
 enum class MainMenuCommand
@@ -487,7 +485,7 @@ private:
         std::map<AssetInstanceId, AssetInstanceId> magazines;
         int maxScroll{};
         std::uint64_t weightGrams{};
-        bool hasReturns{}, hasLegacy{};
+        bool hasReturns{}, hasLegacy{}, includeStash{};
         struct DropHint {
             ProfileDropRequest request;
             bool allowed{};
@@ -504,12 +502,20 @@ private:
     Uint64 fieldKitReceiptTick_{};
     std::uint64_t fieldKitLastTick_{};
     float fieldKitDetailProgress_{}, fieldKitOpenProgress_{};
+    float fieldKitRefreshHz_{};
+    void presentFieldKitSamples();
     bool fieldKitWasOpen_{}, fieldKitLegacy_{}, fieldKitReducedMotion_{};
+    int fieldKitCarriedScroll_{};
     bool fieldKitPageOpen() const;
+    bool profileStashInteractive() const;
+    void syncFieldKitAccess();
+    void updateFieldKitMotion(float dt);
+    bool renderFieldKitSheet(bool includeStash);
+    void renderFieldKitDefenseStatus();
     bool fieldKitActive() const;
-    bool renderFieldKit();
-    void rebuildFieldKitProjection(const ProfileState &);
-    void renderFieldKitContents(const ProfileState &);
+    bool renderFieldKit(bool includeStash);
+    void rebuildFieldKitProjection(const ProfileState &, bool includeStash);
+    void renderFieldKitContents(const ProfileState &, bool includeStash);
     void renderFieldKitDetail(const ProfileState &, float dt);
     void renderFieldKitItem(const AssetRecord &, SDL_FRect, bool showName, bool showQuantity);
     void renderFieldKitToolbar(const ProfileInventoryViewport &, bool hasReturns, bool hasLegacy);
@@ -801,7 +807,6 @@ private:
     void toggleLanguage();
     void updateBase(float deltaTime);
     void handleBasePointerClick(const BasePointerClick &click);
-    void handleRaidProfileClick(const BasePointerClick &click);
     void handleProfileInventoryUiEvent(
         const InventoryUiEvent &event,
         bool inRaid);
@@ -875,7 +880,6 @@ private:
         std::vector<RaidSquadLoadout> squad = {},
         std::optional<RaidSquadRole> specialistRescue = std::nullopt);
     [[nodiscard]] const MapDefinition &selectedRaidMap() const;
-    void cycleSelectedRaidMap(int direction) noexcept;
     void handleRaidIntelligenceSelection(RaidIntelligenceCategory category);
     void handleRaidInteriorIntelligencePurchase(
         const RaidSpaceDefinitionId &interiorId);
@@ -901,14 +905,7 @@ private:
         float x,
         float y) const noexcept;
 
-    [[nodiscard]] SDL_FRect raidMapPreviousButton() const noexcept;
-    [[nodiscard]] SDL_FRect raidIntelligenceButton(
-        std::size_t index) const noexcept;
-    [[nodiscard]] SDL_FRect loadoutArchetypeButton(
-        std::size_t index) const noexcept;
-    [[nodiscard]] SDL_FRect raidMapNextButton() const noexcept;
     [[nodiscard]] SDL_FRect raidLostRecordsButton() const noexcept;
-    [[nodiscard]] SDL_FRect baseAutoDefenseButton() const noexcept;
     void processEvents();
     void update(float deltaTime);
     void updateGame(float deltaTime);
@@ -1128,7 +1125,7 @@ private:
     void renderRaidWorldForPresentation();
     void renderUnscopedRaidWorld();
     [[nodiscard]] bool ensureIndoorObservationTargets();
-    [[nodiscard]] bool renderIndoorInformationLayer(const SDL_Rect &worldViewport);
+    [[nodiscard]] bool renderIndoorInformationLayer(const SDL_Rect &worldViewport, bool fieldPrepared = false);
     [[nodiscard]] Vec2 baseWorldCameraOffset() const noexcept;
     [[nodiscard]] float baseConstructionZoom() const noexcept;
     [[nodiscard]] Vec2 baseScreenToWorld(Vec2 screenPosition) const noexcept;

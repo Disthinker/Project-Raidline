@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "test_temp_directory.h"
 #include "alpha_content_ids.h"
 #include "base_defense_checkpoint_writer.h"
 #include "base_defense_runtime.h"
@@ -42,18 +43,6 @@ AssetInstanceId findDefinition(const ProfileState &profile, const ItemDefinition
             return id;
     return 0U;
 }
-
-struct PerformanceSaveDirectory
-{
-    std::filesystem::path path =
-        std::filesystem::temp_directory_path() /
-        ("raidline-defense-performance-" + std::to_string(Clock::now().time_since_epoch().count()));
-    ~PerformanceSaveDirectory()
-    {
-        std::error_code ignored;
-        std::filesystem::remove_all(path, ignored);
-    }
-};
 
 void runDefensePerformance(bool fortified)
 {
@@ -193,8 +182,8 @@ void runDefensePerformance(bool fortified)
     ASSERT_TRUE(runtime.resume(checkpoint, blockers));
     ASSERT_EQ(runtime.enemies().size(), 16U);
 
-    PerformanceSaveDirectory directory;
-    SaveRepository repository{directory.path};
+    raidline::test::TemporaryDirectory directory{"raidline-defense-performance-"};
+    SaveRepository repository{directory.path()};
     BaseDefenseCheckpointWriter writer{repository};
     std::vector<double> frames, copies, simulation, profileClones;
     frames.reserve(360U);

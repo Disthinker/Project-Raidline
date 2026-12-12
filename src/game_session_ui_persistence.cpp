@@ -287,6 +287,7 @@ void GameSession::pollProfileUiPersistence() {
         baseDailyCheckpointElapsed_ = 0;
     }
     profile_ = std::move(*completed.liveCandidate);
+    townProgressDirty_ = false;
     ++profileUiEpoch_;
     worldClockDirty_ = false;
     baseDailySaveBlocked_ = baseDefenseSaveBlocked_ = false;

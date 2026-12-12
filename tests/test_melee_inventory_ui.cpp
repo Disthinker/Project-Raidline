@@ -1,3 +1,4 @@
+#include "test_software_render_target.h"
 #include "app.h"
 #include "ui_app_persistence_wait.h"
 #include "alpha_content_ids.h"
@@ -63,7 +64,8 @@ protected:
   ASSERT_TRUE(executeInventory(p,content,InventoryEquipCommand{id,EquipmentSlotKind::QuickMelee},{p.revision,"equip"}).succeeded);
   p.assets.findMutable(id)->currentDurability=9950;
   ASSERT_TRUE(SaveRepository(path).save(p,content.contentVersion()).succeeded);app=std::make_unique<App>();A::flow(*app).configurePersistence(path);ASSERT_TRUE(A::flow(*app).continueGame());A::frame(*app);
-  surface=SDL_CreateSurface(1280,720,SDL_PIXELFORMAT_RGBA32);ASSERT_NE(surface,nullptr);renderer=SDL_CreateSoftwareRenderer(surface);ASSERT_NE(renderer,nullptr);A::attach(*app,renderer);
+  ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, 1280, 720)) << SDL_GetError();
+  A::attach(*app,renderer);
  }
  void TearDown()override{if(app)A::detach(*app);SDL_DestroyRenderer(renderer);SDL_DestroySurface(surface);app.reset();SDL_Quit();std::error_code ec;std::filesystem::remove_all(path,ec);}
  void save(const char *name){ASSERT_TRUE(SDL_RenderPresent(renderer));if(const char *dir=std::getenv("RAIDLINE_MELEE_QA_DIR")){std::filesystem::create_directories(dir);EXPECT_TRUE(SDL_SaveBMP(surface,(std::filesystem::path(dir)/name).string().c_str()));}}

@@ -1,6 +1,12 @@
+# 工程整顿 v1 与背包 v4 · 联合验证通过
+
+用户已验收背包 v4 并要求整合两版、验证后合并。联合程序 `df43a0de577a` 沿用背包 v4 的独立试玩进度。Windows 本机全量 3,740 项通过，背包 51 张关键帧与已验收程序一致。
+
+[整合记录与核对方法](../exec-plans/active/engineering-consolidation-v1.md) · [背包 v4 交互和回放](../exec-plans/active/ui-field-kit-continuity-v1.md)
+
 # 固定初始小镇 v3.0 · 人工验收通过
 
-桌面 **Project Raidline Debug** 指向 `678c61dc20ce`，选择「继续游戏」从小镇西口开始。三址建家、15 处室内、食品店回粮、派出所首枪和工厂清路已接入，使用独立试玩档。Windows 全量 3729/3729 通过，用户已完成试玩验收。[试玩路线与 15 项核对](../exec-plans/active/home-town-full-v3.md)
+小镇验收时，桌面 **Project Raidline Debug** 指向 `678c61dc20ce`，选择「继续游戏」从小镇西口开始。三址建家、15 处室内、食品店回粮、派出所首枪和工厂清路已接入，使用独立试玩档。Windows 全量 3729/3729 通过，用户已完成试玩验收。[试玩路线与 15 项核对](../exec-plans/active/home-town-full-v3.md)
 
 # 四项实战特效 v1.2 · 人工验收通过
 

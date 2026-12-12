@@ -1,3 +1,4 @@
+#include "test_temp_directory.h"
 #include "base_defense_ownership.h"
 #include "base_defense_checkpoint_writer.h"
 #include "base_defense_preparation.h"
@@ -7,7 +8,6 @@
 #include "game_flow.h"
 #include "save_repository.h"
 #include "profile_ui_test_wait.h"
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -56,12 +56,6 @@ void start(ProfileState &p)
     auto receipt = executeBaseRealtimeDefenseStart(p, content, checkout(p), {p.revision, "start"});
     ASSERT_TRUE(receipt.succeeded) << receipt.message;
 }
-struct SaveFixture
-{
-    std::filesystem::path path = std::filesystem::temp_directory_path() /
-        ("raidline-defense-ownership-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    ~SaveFixture() { std::error_code error; std::filesystem::remove_all(path, error); }
-};
 }
 
 TEST(BaseDefenseOwnershipTest, WarningRandomnessIgnoresCurrencyRevisionAndRepair)
@@ -183,15 +177,15 @@ TEST(BaseDefenseOwnershipTest, Legacy47WarningRemainsLegacyAndDoesNotPrepareOnLo
     auto p = warning(false);
     p.stashLayoutVersion = 0U;
     p.baseDefenseWarning.reset();
-    SaveFixture save;
+    raidline::test::TemporaryDirectory save{"raidline-defense-ownership-"};
     // Explicit legacy envelope exercises migration without synthesizing a warning.
     const auto loaded = deserializeProfileEnvelope(serializeProfileEnvelope(p, content.contentVersion(), 47), content);
     ASSERT_TRUE(loaded.profile);
     EXPECT_FALSE(loaded.profile->baseDefenseWarning);
-    SaveRepository repository{save.path};
+    SaveRepository repository{save.path()};
     ASSERT_TRUE(repository.save(*loaded.profile, content.contentVersion()).succeeded);
     GameFlow flow;
-    flow.configurePersistence(save.path);
+    flow.configurePersistence(save.path());
     ASSERT_TRUE(flow.continueGame());
     ASSERT_TRUE(flow.gameSession().startBaseRealtimeDefense(flow.baseWorld()));
     EXPECT_EQ(flow.gameSession().profile().activeBaseDefense->rulesVersion, kBaseDefenseRulesVersion);
@@ -204,11 +198,11 @@ TEST(BaseDefenseOwnershipTest, UnavailableFrozenPreparationNeverFallsBackToRerol
     p.baseDefenseWarning->layout.reset();
     EXPECT_TRUE(validateProfileState(p, content).valid);
     EXPECT_TRUE(queryBaseAutoDefense(p, content).canCommit);
-    SaveFixture save;
-    SaveRepository repository{save.path};
+    raidline::test::TemporaryDirectory save{"raidline-defense-ownership-"};
+    SaveRepository repository{save.path()};
     ASSERT_TRUE(repository.save(p, content.contentVersion()).succeeded);
     GameFlow flow;
-    flow.configurePersistence(save.path);
+    flow.configurePersistence(save.path());
     ASSERT_TRUE(flow.continueGame());
     const auto before = profileStateFingerprint(flow.gameSession().profile());
     EXPECT_FALSE(flow.gameSession().startBaseRealtimeDefense(flow.baseWorld()));
@@ -224,11 +218,11 @@ TEST(BaseDefenseOwnershipTest, DisabledRuntimeRestoresAndSettlementDoesNotRepair
     next.fortifications.front().durability = 0;
     next.fortificationGeometryRevision = 1;
     ASSERT_TRUE(captureOwnedDefenseCheckpoint(p, next, content));
-    SaveFixture save;
-    SaveRepository repository{save.path};
+    raidline::test::TemporaryDirectory save{"raidline-defense-ownership-"};
+    SaveRepository repository{save.path()};
     ASSERT_TRUE(repository.save(p, content.contentVersion()).succeeded);
     GameFlow flow;
-    flow.configurePersistence(save.path);
+    flow.configurePersistence(save.path());
     ASSERT_TRUE(flow.continueGame()) << flow.gameSession().persistenceMessage();
     ASSERT_TRUE(flow.baseWorld().baseDefenseCheckpoint());
     EXPECT_EQ(flow.baseWorld().baseDefenseCheckpoint()->fortifications.front().durability, 0U);
@@ -249,14 +243,14 @@ TEST(BaseDefenseOwnershipTest, DisabledRuntimeRestoresAndSettlementDoesNotRepair
 TEST(BaseDefenseOwnershipTest, FailedStartSavePreservesWarningOwnersAndIdleWorld)
 {
     auto p = warning();
-    SaveFixture save;
-    SaveRepository repository{save.path};
+    raidline::test::TemporaryDirectory save{"raidline-defense-ownership-"};
+    SaveRepository repository{save.path()};
     ASSERT_TRUE(repository.save(p, content.contentVersion()).succeeded);
     GameFlow flow;
-    flow.configurePersistence(save.path);
+    flow.configurePersistence(save.path());
     ASSERT_TRUE(flow.continueGame());
     const auto before = profileStateFingerprint(flow.gameSession().profile());
-    const auto obstruction = save.path / "profile.tmp.json";
+    const auto obstruction = save.path() / "profile.tmp.json";
     ASSERT_TRUE(std::filesystem::create_directory(obstruction));
     EXPECT_FALSE(flow.gameSession().startBaseRealtimeDefense(flow.baseWorld()));
     EXPECT_FALSE(flow.baseWorld().baseDefenseActive());
@@ -270,14 +264,14 @@ TEST(BaseDefenseOwnershipTest, AsyncWriteFailureRetryKeepsDurabilityAndCheckpoin
 {
     auto p = warning();
     start(p);
-    SaveFixture save;
-    SaveRepository repository{save.path};
+    raidline::test::TemporaryDirectory save{"raidline-defense-ownership-"};
+    SaveRepository repository{save.path()};
     ASSERT_TRUE(repository.save(p, content.contentVersion()).succeeded);
     const auto durableHash = profileStateFingerprint(p);
     auto next = *p.activeBaseDefense;
     next.fortifications.front().durability = 12;
     ASSERT_TRUE(captureOwnedDefenseCheckpoint(p, next, content));
-    const auto obstruction = save.path / "profile.tmp.json";
+    const auto obstruction = save.path() / "profile.tmp.json";
     ASSERT_TRUE(std::filesystem::create_directory(obstruction));
     BaseDefenseCheckpointWriter writer{repository};
     static_cast<void>(writer.request(p, content.contentVersion()));
@@ -299,8 +293,8 @@ TEST(BaseDefenseOwnershipTest, CorruptPrimaryRecoversOneWholeOlderDefenseNotMixe
 {
     auto p = warning();
     start(p);
-    SaveFixture save;
-    SaveRepository repository{save.path};
+    raidline::test::TemporaryDirectory save{"raidline-defense-ownership-"};
+    SaveRepository repository{save.path()};
     ASSERT_TRUE(repository.save(p, content.contentVersion()).succeeded);
     const auto previous = profileStateFingerprint(p);
     auto next = *p.activeBaseDefense;
@@ -322,11 +316,11 @@ TEST(BaseDefenseOwnershipTest, NaturalWarningPersistsOnceAndReloadCannotReroll)
     auto p = makeNewAlphaProfile("natural-frozen-warning", content);
     p.baseSiege.raidThreatUnits = 100;
     p.baseSiege.safeUntilWorldMinute = p.worldClock.elapsedWorldMinutes;
-    SaveFixture save;
-    SaveRepository repository{save.path};
+    raidline::test::TemporaryDirectory save{"raidline-defense-ownership-"};
+    SaveRepository repository{save.path()};
     ASSERT_TRUE(repository.save(p, content.contentVersion()).succeeded);
     GameFlow flow;
-    flow.configurePersistence(save.path);
+    flow.configurePersistence(save.path());
     ASSERT_TRUE(flow.continueGame());
     flow.gameSession().advanceBaseWorldClock(0.02F);
     ASSERT_TRUE(waitForProfileUiDurability(flow.gameSession()));
@@ -390,8 +384,8 @@ TEST(BaseDefenseOwnershipTest, FrozenFixedLanesConsumeRealScratchAndPersistTheSa
     ASSERT_TRUE(captureOwnedDefenseCheckpoint(p, checkpoint, content));
     EXPECT_TRUE(validateProfileState(p, content).valid);
     EXPECT_GT(p.activeBaseDefense->fortificationGeometryRevision, 0U);
-    SaveFixture save;
-    SaveRepository repository{save.path};
+    raidline::test::TemporaryDirectory save{"raidline-defense-ownership-"};
+    SaveRepository repository{save.path()};
     ASSERT_TRUE(repository.save(p, content.contentVersion()).succeeded);
     const auto disk = repository.load(content);
     ASSERT_TRUE(disk.profile);

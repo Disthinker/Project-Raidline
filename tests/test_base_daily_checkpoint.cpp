@@ -1,3 +1,4 @@
+#include "test_temp_directory.h"
 #include "alpha_content_ids.h"
 #include "game_flow.h"
 
@@ -50,23 +51,12 @@ struct BaseDailyCheckpointTestAccess {
 namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
-struct TemporarySave {
-  std::filesystem::path path =
-      std::filesystem::temp_directory_path() /
-      ("raidline-daily-checkpoint-" +
-       std::to_string(Clock::now().time_since_epoch().count()));
-  ~TemporarySave() {
-    std::error_code ignored;
-    std::filesystem::remove_all(path, ignored);
-  }
-};
-
 struct DailyFixture : ::testing::Test {
-  TemporarySave save;
+  raidline::test::TemporaryDirectory save{"raidline-daily-checkpoint-"};
   GameFlow flow;
 
   void SetUp() override {
-    flow.configurePersistence(save.path);
+    flow.configurePersistence(save.path());
     ASSERT_TRUE(flow.startNewGame("daily-checkpoint", false));
     initializePerimeter();
     ASSERT_FALSE(flow.baseWorld().perimeterEnemies().empty());
@@ -96,7 +86,7 @@ struct DailyFixture : ::testing::Test {
       flow.updateBase({}, 0.1F);
   }
   ProfileState saved() {
-    auto result = SaveRepository{save.path}.load(publishedContentRegistry());
+    auto result = SaveRepository{save.path()}.load(publishedContentRegistry());
     if (!result.profile)
       throw std::runtime_error(result.message);
     return std::move(*result.profile);
@@ -121,6 +111,7 @@ struct HeldStore {
   std::mutex mutex;
   std::condition_variable changed;
   bool entered{}, released{};
+  unsigned writes{};
   std::thread::id thread;
   explicit HeldStore(std::filesystem::path path)
       : repository{std::move(path)} {}
@@ -129,6 +120,7 @@ struct HeldStore {
                   SaveWriteMetrics *metrics) {
       {
         std::unique_lock lock{mutex};
+        ++writes;
         entered = true;
         thread = std::this_thread::get_id();
         changed.notify_all();
@@ -164,6 +156,116 @@ struct ReleaseStore {
   }
 };
 
+TEST(TownCheckpointTest, ContinuousWorkCoalescesOnSlowStorageAndExitKeepsLastHalfSecond) {
+  raidline::test::TemporaryDirectory dir{"raidline-town-slow-"};
+  GameFlow flow;
+  flow.configurePersistence(dir.path());
+  ASSERT_TRUE(flow.startNewGame("town-checkpoint",true,kFixedHomeTownLayout));
+  auto &session=flow.gameSession();
+  auto town=session.profile().homeFounding.town;
+  town.deviceRepaired=true;
+  town.devicePosition=kHomeTownCulvertWork;
+  const auto size=flow.baseWorld().playerSize();
+  ASSERT_TRUE(flow.baseWorld().restorePlayerBody(
+      {kHomeTownCulvertWork.x-30-size.x/2,kHomeTownCulvertWork.y-size.y/2},{1,0},0,0));
+  ASSERT_TRUE(session.saveHomeTownProgress(town).succeeded);
+
+  HeldStore store{dir.path()};
+  BaseDailyCheckpointTestAccess::useStore(session,store.operation());
+  ReleaseStore release{store,session};
+  BaseInput input;
+  input.interactPressed=true;
+  const auto work=[&](int frames) {
+    for (int i=0;i<frames;++i) flow.updateBase(input,.05F);
+  };
+  work(20);
+  ASSERT_TRUE(store.waitEntered()) << flow.takeTownNotice();
+  EXPECT_NE(store.thread,std::this_thread::get_id());
+  work(40);
+  ASSERT_FLOAT_EQ(session.profile().homeFounding.town.clearanceSeconds,3.F);
+  const auto blocked=session.baseDailyCheckpointStatus();
+  EXPECT_EQ(blocked.requestedGeneration,3U);
+  EXPECT_EQ(blocked.coalescedRequests,1U);
+  EXPECT_EQ(blocked.durableGeneration,0U);
+  store.release();
+  ASSERT_TRUE(session.retryBaseDailySave());
+  EXPECT_EQ(store.writes,2U);
+  work(10);
+  ASSERT_FLOAT_EQ(session.profile().homeFounding.town.clearanceSeconds,3.5F);
+  ASSERT_TRUE(flow.returnToMainMenu()) << session.persistenceMessage();
+  const auto result=SaveRepository{dir.path()}.load(publishedContentRegistry());
+  ASSERT_TRUE(result.profile) << result.message;
+  EXPECT_FLOAT_EQ(result.profile->homeFounding.town.clearanceSeconds,3.5F);
+}
+
+TEST(TownCheckpointTest, FailedCheckpointPreventsSwitchingProfilesUntilRetry) {
+  raidline::test::TemporaryDirectory first{"raidline-town-first-"};
+  raidline::test::TemporaryDirectory other{"raidline-town-other-"};
+  GameFlow flow;
+  flow.configurePersistence(first.path());
+  ASSERT_TRUE(flow.startNewGame("town-first",true,kFixedHomeTownLayout));
+  auto &session=flow.gameSession();
+  auto town=session.profile().homeFounding.town;
+  town.deviceRepaired=true;
+  town.devicePosition=kHomeTownCulvertWork;
+  ASSERT_TRUE(session.saveHomeTownProgress(town).succeeded);
+  town.clearanceSeconds=.5F;
+  ASSERT_TRUE(session.saveHomeTownProgress(town,GameSession::TownSave::Checkpoint).succeeded);
+  const auto blocked=first.path()/"profile.tmp.json";
+  ASSERT_TRUE(std::filesystem::create_directory(blocked));
+  EXPECT_THROW(session.configurePersistence(other.path()),std::runtime_error);
+  ASSERT_TRUE(session.baseDailyCheckpointStatus().failed);
+  EXPECT_FALSE(SaveRepository{other.path()}.primaryExists());
+  const auto old=SaveRepository{first.path()}.load(publishedContentRegistry());
+  ASSERT_TRUE(old.profile);
+  EXPECT_FLOAT_EQ(old.profile->homeFounding.town.clearanceSeconds,0.F);
+  town.clearanceSeconds=1.F;
+  EXPECT_FALSE(session.saveHomeTownProgress(town,GameSession::TownSave::Checkpoint).succeeded);
+  ASSERT_TRUE(std::filesystem::remove(blocked));
+  ASSERT_TRUE(session.retryBaseDailySave());
+  EXPECT_NO_THROW(session.configurePersistence(other.path()));
+  EXPECT_FALSE(session.hasSavedProfile());
+  const auto saved=SaveRepository{first.path()}.load(publishedContentRegistry());
+  ASSERT_TRUE(saved.profile);
+  EXPECT_FLOAT_EQ(saved.profile->homeFounding.town.clearanceSeconds,.5F);
+}
+
+TEST(TownCheckpointTest, StationaryFramesStayCleanAndMovementKeepsDailyCadence) {
+  raidline::test::TemporaryDirectory dir{"raidline-town-motion-"};
+  GameFlow flow;
+  flow.configurePersistence(dir.path());
+  ASSERT_TRUE(flow.startNewGame("town-motion",true,kFixedHomeTownLayout));
+  auto &session=flow.gameSession();
+  flow.updateBase({},.05F);
+  ASSERT_TRUE(session.checkpointWorldClock());
+  const auto idle=session.baseDailyCheckpointStatus().requestedGeneration;
+  for (int i=0;i<24;++i) flow.updateBase({},.05F);
+  ASSERT_EQ(session.baseDailyCheckpointStatus().requestedGeneration,idle);
+  ASSERT_TRUE(session.checkpointWorldClock());
+  const auto baseline=session.baseDailyCheckpointStatus().requestedGeneration;
+  BaseInput move;
+  move.moveRight=true;
+  const auto before=flow.baseWorld().playerPosition();
+  for (int i=0;i<5;++i) flow.updateBase(move,.05F);
+  EXPECT_GT(flow.baseWorld().playerPosition().x,before.x);
+  const auto moving=session.baseDailyCheckpointStatus().requestedGeneration;
+  ASSERT_GT(moving,baseline);
+  ASSERT_TRUE(session.retryBaseDailySave());
+  const auto position=flow.baseWorld().playerPosition();
+  BaseInput turn;
+  turn.aimWorldPosition=Vec2{position.x+20.F,position.y-180.F};
+  for (int i=0;i<5;++i) flow.updateBase(turn,.05F);
+  EXPECT_FLOAT_EQ(flow.baseWorld().playerPosition().x,position.x);
+  EXPECT_LT(flow.baseWorld().playerFacingDirection().y,0.F);
+  EXPECT_GT(session.baseDailyCheckpointStatus().requestedGeneration,moving);
+  ASSERT_TRUE(session.retryBaseDailySave());
+  const auto saved=SaveRepository{dir.path()}.load(publishedContentRegistry());
+  ASSERT_TRUE(saved.profile && saved.profile->basePlayerEffects);
+  const auto &effects=*saved.profile->basePlayerEffects;
+  EXPECT_FLOAT_EQ(effects.playerPosition.x,position.x);
+  EXPECT_FLOAT_EQ(effects.facingDirection.y,flow.baseWorld().playerFacingDirection().y);
+}
+
 TEST_F(DailyFixture,
        NonlethalAndLethalFactsAreBatchedThenRoundTripWithoutRespawn) {
   const auto original = profileStateFingerprint(saved());
@@ -195,7 +297,7 @@ TEST_F(DailyFixture,
 
 TEST_F(DailyFixture,
        BlockedRealStoreNeverRunsOnFrameThreadAndCoalescesNewerHits) {
-  HeldStore store{save.path};
+  HeldStore store{save.path()};
   BaseDailyCheckpointTestAccess::useStore(session(), store.operation());
   ReleaseStore release{store, session()};
   const auto original = profileStateFingerprint(saved());
@@ -218,7 +320,7 @@ TEST_F(DailyFixture,
 
 TEST_F(DailyFixture,
        SaveFailureFreezesActorsAndBlocksTransactionsDeployAndQuitUntilRetry) {
-  const auto obstruction = save.path / "profile.tmp.json";
+  const auto obstruction = save.path() / "profile.tmp.json";
   ASSERT_TRUE(std::filesystem::create_directory(obstruction));
   hit(100);
   EXPECT_FALSE(session().checkpointWorldClock());
@@ -253,7 +355,7 @@ TEST_F(DailyFixture,
 
 TEST_F(DailyFixture,
        ExcessiveWriteLagPausesAndRecoversWithoutRebuildingEnemies) {
-  HeldStore store{save.path};
+  HeldStore store{save.path()};
   BaseDailyCheckpointTestAccess::useStore(session(), store.operation());
   ReleaseStore release{store, session()};
   hit(100);
@@ -275,7 +377,7 @@ TEST_F(DailyFixture,
 }
 
 TEST_F(DailyFixture, InventoryTransactionDrainsOlderWriteBeforeSavingNewState) {
-  HeldStore store{save.path};
+  HeldStore store{save.path()};
   BaseDailyCheckpointTestAccess::useStore(session(), store.operation());
   ReleaseStore release{store, session()};
   hit();
@@ -320,7 +422,7 @@ TEST_F(DailyFixture,
   ASSERT_TRUE(session().deployAlpha(4125));
   EXPECT_EQ(session().baseDailyCheckpointStatus().requestedGeneration, 0U);
   GameSession reopened;
-  reopened.configurePersistence(save.path);
+  reopened.configurePersistence(save.path());
   ASSERT_TRUE(reopened.continueProfile());
   EXPECT_FALSE(reopened.profile().pendingRaid);
   EXPECT_EQ(reopened.profile().homePerimeter, enemies);
@@ -386,11 +488,11 @@ TEST_F(DailyFixture,
   initializePerimeter();
   hit();
   due();
-  TemporarySave second;
-  session().configurePersistence(second.path);
+  raidline::test::TemporaryDirectory second{"raidline-daily-checkpoint-"};
+  session().configurePersistence(second.path());
   EXPECT_EQ(saved().profileId, "second-profile");
   ASSERT_TRUE(session().startNewProfile("third-profile"));
-  EXPECT_EQ(SaveRepository{second.path}
+  EXPECT_EQ(SaveRepository{second.path()}
                 .load(publishedContentRegistry())
                 .profile->profileId,
             "third-profile");
@@ -417,7 +519,7 @@ TEST_F(DailyFixture,
             1));
       }
       ASSERT_TRUE(
-          SaveRepository{save.path}
+          SaveRepository{save.path()}
               .save(profile, publishedContentRegistry().contentVersion())
               .succeeded);
       ASSERT_TRUE(flow.continueGame());

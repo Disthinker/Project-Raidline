@@ -1,3 +1,5 @@
+#include "lost_raid_domain.h"
+#include "test_fill_container.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -23,27 +25,6 @@
 
 namespace
 {
-class TemporarySaveDirectory
-{
-public:
-    TemporarySaveDirectory()
-        : path_{std::filesystem::temp_directory_path() /
-                ("raidline-alpha-session-" + std::to_string(
-                    std::chrono::steady_clock::now()
-                        .time_since_epoch().count()))}
-    {
-    }
-    ~TemporarySaveDirectory()
-    {
-        std::error_code error;
-        std::filesystem::remove_all(path_, error);
-    }
-    const std::filesystem::path &path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
-
 AssetInstanceId historicalStashGun(ProfileState &profile, const ContentRegistry &content, const ItemDefinitionId &id)
 {
     const auto &item = content.item(id);
@@ -706,7 +687,7 @@ TEST(AlphaExtractionSessionTest, DeployProjectsFrozenSpecialLocationToMap)
 
 TEST(AlphaExtractionSessionTest, HospitalMedicineKeepsCarriedLocationAcrossDiskReloadAndUse)
 {
-    TemporarySaveDirectory directory;
+    raidline::test::TemporaryDirectory directory{"raidline-alpha-session-"};
     AssetInstanceId medicalId{};
     std::optional<AssetLocation> carriedLocation;
     const auto &content = publishedContentRegistry();
@@ -1624,8 +1605,7 @@ TEST(AlphaExtractionSessionTest, HospitalFloorplanFullPackLeavesLootAndLayoutUnt
         {profile.revision, "floorplan-full-pack-equip"}).succeeded);
     const auto pack = ProfileContainerId::compartment(backpacks.front(), 0);
     const auto &filler = content.item(alpha_content::ammunition);
-    while (const auto fit = findFirstProfileFit(profile, content, pack, filler, ItemOrientation::Degrees0))
-        static_cast<void>(profile.assets.create(filler, StoredAssetLocation{pack, *fit}));
+    raidline::test::fillContainer(profile, content, pack, filler);
     ASSERT_TRUE(SaveRepository(directory.path()).save(profile, content.contentVersion()).succeeded);
     GameSession session;
     session.configurePersistence(directory.path());
@@ -2847,7 +2827,7 @@ TEST(AlphaExtractionSessionTest, RaidWeaponMaintenanceAllowsSlowMovement)
 
 TEST(AlphaExtractionSessionTest, RaidArmorMaintenanceAllowsSlowMovementAndRemainsAtomic)
 {
-    TemporarySaveDirectory directory;
+    raidline::test::TemporaryDirectory directory{"raidline-alpha-session-"};
     ProfileState profile = makeNewAlphaProfile(
         "alpha-session-armor-maintenance", publishedContentRegistry());
     const AssetInstanceId armor = assets(
@@ -3314,7 +3294,7 @@ TEST_F(FireSupportTreatmentSessionTest, HospitalWallAndSeparateInteriorPreventTr
 
 TEST(AlphaExtractionSessionTest, MedkitHealsContinuouslyAndFireMustBeRepressed)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-alpha-session-"};
     GameSession loadout;
     ASSERT_TRUE(loadout.startNewProfile("alpha-session-continuous-medkit"));
     prepareArmedLoadout(loadout);
@@ -3399,7 +3379,7 @@ TEST(AlphaExtractionSessionTest, MedkitHealsContinuouslyAndFireMustBeRepressed)
 
 TEST(AlphaExtractionSessionTest, BaseFreezesBleedingAndPainkillerTimers)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-alpha-session-"};
     ProfileState profile = makeNewAlphaProfile(
         "alpha-session-base-medical-freeze",
         publishedContentRegistry());
@@ -3446,7 +3426,7 @@ TEST(AlphaExtractionSessionTest, DeathSettlesFullLossAndIsIdempotent)
 
 TEST(AlphaExtractionSessionTest, ClosingDuringRaidRestoresExactPreRaidProfile)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-alpha-session-"};
     std::uint64_t preRaidFingerprint{};
     AssetInstanceId rifle{};
     {
@@ -3500,7 +3480,7 @@ TEST(AlphaExtractionSessionTest, ClosingDuringRaidRestoresExactPreRaidProfile)
 
 TEST(AlphaExtractionSessionTest, CorruptPrimaryRecoversPreRaidBackup)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-alpha-session-"};
     std::uint64_t preRaidFingerprint{};
     {
         GameSession first;
@@ -3745,7 +3725,7 @@ TEST(AlphaExtractionSessionTest, FireSupportReplacementCommitSurvivesAbnormalExi
 
 TEST(AlphaExtractionSessionTest, SecuredRescuePersistsThroughActiveQuit)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-alpha-session-"};
     const std::uint64_t seed = greylineWestSpawnSeed();
     {
         GameSession session;
@@ -3785,7 +3765,7 @@ TEST(AlphaExtractionSessionTest, SecuredRescuePersistsThroughActiveQuit)
 
 TEST(AlphaExtractionSessionTest, SecuredRescueIsCleanAbnormalExitCheckpoint)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-alpha-session-"};
     const std::uint64_t seed = greylineWestSpawnSeed();
     {
         GameSession session;
@@ -3815,9 +3795,10 @@ TEST(AlphaExtractionSessionTest, SecuredRescueIsCleanAbnormalExitCheckpoint)
 
 TEST(AlphaExtractionSessionTest, RescueCheckpointSaveFailureIsZeroCommit)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-alpha-session-"};
+    const auto savePath = temporary.path() / "profile";
     GameSession session;
-    session.configurePersistence(temporary.path());
+    session.configurePersistence(savePath);
     ASSERT_TRUE(session.startNewProfile("rescue-save-failure"));
     ASSERT_TRUE(session.deployAlpha(
         greylineWestSpawnSeed(), MapDefinitionId{"map.v0.test"}));
@@ -3828,9 +3809,9 @@ TEST(AlphaExtractionSessionTest, RescueCheckpointSaveFailureIsZeroCommit)
     const std::uint64_t currency = session.profile().currency;
 
     std::error_code removeError;
-    std::filesystem::remove_all(temporary.path(), removeError);
+    std::filesystem::remove_all(savePath, removeError);
     ASSERT_FALSE(removeError);
-    std::ofstream blocker(temporary.path(), std::ios::trunc);
+    std::ofstream blocker(savePath, std::ios::trunc);
     blocker << "not a directory";
     blocker.close();
 
@@ -3868,7 +3849,7 @@ TEST(AlphaExtractionSessionTest, InstalledHighOpticOpensInBaseAndRaidAndBlocksHe
     ASSERT_TRUE(executeInventory(profile, content, InventoryEquipCommand{gun, EquipmentSlotKind::PrimaryWeapon},
         {profile.revision, "equip-gun"}).succeeded);
     profile.tutorial = TutorialProgress::Complete;
-    TemporarySaveDirectory directory;
+    raidline::test::TemporaryDirectory directory{"raidline-alpha-session-"};
     ASSERT_TRUE(SaveRepository(directory.path()).save(profile, content.contentVersion()).succeeded);
 
     BaseWorld base;
@@ -3952,7 +3933,7 @@ TEST(AlphaExtractionSessionTest, OpticTransitionUsesHandlingAfterInstallation)
                   fitSuppressor ? 48U : 56U);
         ASSERT_TRUE(executeInventory(profile, content, InventoryEquipCommand{gun, EquipmentSlotKind::PrimaryWeapon},
             {profile.revision, "equip-optic-rifle"}).succeeded);
-        TemporarySaveDirectory directory;
+        raidline::test::TemporaryDirectory directory{"raidline-alpha-session-"};
         ASSERT_TRUE(SaveRepository(directory.path()).save(profile, content.contentVersion()).succeeded);
 
         GameSession session;

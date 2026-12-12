@@ -1,3 +1,5 @@
+#include "test_fill_container.h"
+#include "test_software_render_target.h"
 #include "app.h"
 #include "ui_app_persistence_wait.h"
 #include "test_temp_directory.h"
@@ -75,8 +77,7 @@ protected:
         attach(1280, 720);
     }
     void attach(int width, int height) {
-        surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32); ASSERT_NE(surface, nullptr);
-        renderer = SDL_CreateSoftwareRenderer(surface); ASSERT_NE(renderer, nullptr);
+        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, width, height)) << SDL_GetError();
         ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer, 1280, 720, SDL_LOGICAL_PRESENTATION_LETTERBOX));
         A::attach(*app, renderer, width / 1280.0F);
     }
@@ -107,8 +108,8 @@ protected:
         ASSERT_TRUE(queryStartBaseManufacturing(profile(),content,{content.baseManufacturingRecipes().front().id}).canCommit);
     }
     std::vector<AssetInstanceId> fill() {
-        std::vector<AssetInstanceId> ids;
-        while(findFirstProfileFit(profile(),content,ProfileContainerId::stash(),content.item(alpha_content::lootCola),ItemOrientation::Degrees0))ids.push_back(create(alpha_content::lootCola,1));
+        auto ids = raidline::test::fillContainer(profile(), content, ProfileContainerId::stash(), content.item(alpha_content::lootCola));
+        profile().revision += ids.size();
         return ids;
     }
     void wheel(Vec2 p) {

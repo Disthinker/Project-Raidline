@@ -1,12 +1,13 @@
+#include "test_fill_container.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
 
+#include "test_temp_directory.h"
 #include "alpha_content_ids.h"
 #include "base_manufacturing_domain.h"
 #include "base_resource_domain.h"
@@ -114,33 +115,10 @@ std::vector<AssetInstanceId> fillStash(ProfileState &profile)
 {
     std::vector<AssetInstanceId> result;
     const auto &definition = content().item(alpha_content::lootCola);
-    while (const auto fit = findFirstProfileFit(profile, content(),
-        ProfileContainerId::stash(), definition, ItemOrientation::Degrees0))
-        result.push_back(profile.assets.create(definition,
-            StoredAssetLocation{ProfileContainerId::stash(), *fit}));
+    result = raidline::test::fillContainer(profile, content(), ProfileContainerId::stash(), definition);
     return result;
 }
 
-class TemporarySave
-{
-public:
-    TemporarySave() : path{std::filesystem::temp_directory_path() /
-        ("raidline-field-medical-" + std::to_string(
-            std::chrono::steady_clock::now().time_since_epoch().count()))}
-    {
-        std::filesystem::create_directory(path);
-    }
-    ~TemporarySave()
-    {
-        if (path.parent_path() == std::filesystem::temp_directory_path() &&
-            path.filename().string().starts_with("raidline-field-medical-"))
-        {
-            std::error_code error;
-            std::filesystem::remove_all(path, error);
-        }
-    }
-    std::filesystem::path path;
-};
 }
 
 TEST(FieldMedicalSuppliesTest, BothRecipesReserveRealStockAndDeliverFullChargesWithoutFees)
@@ -532,16 +510,16 @@ TEST(FieldMedicalSuppliesTest, DeathAndQuitKeepRollInLostOwnershipAndAbnormalExi
         EXPECT_FALSE(assetIsCarried(profile, roll));
         EXPECT_TRUE(validateProfileState(profile, content()).valid);
     }
-    TemporarySave temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-field-medical-"};
     auto profile = makeProfile();
     const auto roll = manufacture(profile, kRollRecipe);
     putInWornRig(profile, roll);
     lightBleeding(profile);
-    ASSERT_TRUE(SaveRepository{temporary.path}.save(profile, content().contentVersion()).succeeded);
+    ASSERT_TRUE(SaveRepository{temporary.path()}.save(profile, content().contentVersion()).succeeded);
     std::uint64_t beforeDeployment{};
     {
         GameSession session;
-        session.configurePersistence(temporary.path);
+        session.configurePersistence(temporary.path());
         ASSERT_TRUE(session.continueProfile());
         beforeDeployment = profileStateFingerprint(session.profile());
         ASSERT_TRUE(session.deployAlpha(6109U, MapDefinitionId{"map.v0.test"}));
@@ -551,7 +529,7 @@ TEST(FieldMedicalSuppliesTest, DeathAndQuitKeepRollInLostOwnershipAndAbnormalExi
         // No terminal settlement: a new session must load the real pre-Raid disk snapshot.
     }
     GameSession reopened;
-    reopened.configurePersistence(temporary.path);
+    reopened.configurePersistence(temporary.path());
     ASSERT_TRUE(reopened.continueProfile());
     ASSERT_NE(reopened.profile().assets.find(roll), nullptr);
     EXPECT_EQ(reopened.profile().assets.find(roll)->remainingCharges, 3U);
@@ -561,21 +539,21 @@ TEST(FieldMedicalSuppliesTest, DeathAndQuitKeepRollInLostOwnershipAndAbnormalExi
 
 TEST(FieldMedicalSuppliesTest, ServiceSaveFailurePreservesStockAndRetryStartsOnlyOneOrder)
 {
-    TemporarySave temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-field-medical-"};
     auto profile = makeProfile();
     const auto stock = addToStash(profile, kStock);
-    ASSERT_TRUE(SaveRepository{temporary.path}.save(profile, content().contentVersion()).succeeded);
+    ASSERT_TRUE(SaveRepository{temporary.path()}.save(profile, content().contentVersion()).succeeded);
     GameSession session;
-    session.configurePersistence(temporary.path);
+    session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.continueProfile());
     const auto before = profileStateFingerprint(session.profile());
-    const auto blocker = temporary.path / "not-a-directory";
+    const auto blocker = temporary.path() / "not-a-directory";
     { std::ofstream file{blocker}; file << "occupied"; }
     session.configurePersistence(blocker);
     EXPECT_FALSE(session.executeStartBaseManufacturing(kRollRecipe, "save-failed-start").succeeded);
     EXPECT_EQ(profileStateFingerprint(session.profile()), before);
     EXPECT_TRUE(assetIsBaseAccessible(session.profile(), stock));
-    session.configurePersistence(temporary.path);
+    session.configurePersistence(temporary.path());
     const auto started = session.executeStartBaseManufacturing(kRollRecipe, "save-failed-start");
     ASSERT_TRUE(started.succeeded) << started.message;
     ASSERT_TRUE(started.outputAssetId);
@@ -583,7 +561,7 @@ TEST(FieldMedicalSuppliesTest, ServiceSaveFailurePreservesStockAndRetryStartsOnl
     EXPECT_TRUE(session.executeStartBaseManufacturing(kRollRecipe, "save-failed-start").alreadyCommitted);
     EXPECT_EQ(profileStateFingerprint(session.profile()), once);
     GameSession reopened;
-    reopened.configurePersistence(temporary.path);
+    reopened.configurePersistence(temporary.path());
     ASSERT_TRUE(reopened.continueProfile());
     EXPECT_EQ(profileStateFingerprint(reopened.profile()), once);
     EXPECT_EQ(reopened.profile().assets.find(*started.outputAssetId)->remainingCharges, 3U);
@@ -591,15 +569,15 @@ TEST(FieldMedicalSuppliesTest, ServiceSaveFailurePreservesStockAndRetryStartsOnl
 
 TEST(FieldMedicalSuppliesTest, ExpediteUsesThePreviewedJobAndRetryCancelsOnlyTheOriginalMaterials)
 {
-    TemporarySave temporary;
-    const SaveRepository repository{temporary.path};
+    raidline::test::TemporaryDirectory temporary{"raidline-field-medical-"};
+    const SaveRepository repository{temporary.path()};
     auto profile = makeProfile();
     const auto stock = addToStash(profile, kStock);
     const auto paid = addToStash(profile, alpha_content::lootElectronics);
     const auto spare = addToStash(profile, alpha_content::lootElectronics);
     ASSERT_TRUE(repository.save(profile, content().contentVersion()).succeeded);
     GameSession session;
-    session.configurePersistence(temporary.path);
+    session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.continueProfile());
     const auto started = session.executeStartBaseManufacturing(kRollRecipe, "start-for-expedite");
     ASSERT_TRUE(started.succeeded && started.outputAssetId) << started.message;
@@ -610,7 +588,7 @@ TEST(FieldMedicalSuppliesTest, ExpediteUsesThePreviewedJobAndRetryCancelsOnlyThe
     EXPECT_FALSE(session.requestProfileUiCommand(
         ProfileUiExpediteManufacturingCommand{started.jobId, paid, plan.revision - 1}, "stale-quote").accepted);
     EXPECT_EQ(profileStateFingerprint(session.profile()), before);
-    const auto blocker = temporary.path / "profile.tmp.json";
+    const auto blocker = temporary.path() / "profile.tmp.json";
     ASSERT_TRUE(std::filesystem::create_directory(blocker));
     const ProfileUiExpediteManufacturingCommand confirmed{started.jobId, paid, plan.revision};
     ASSERT_TRUE(session.requestProfileUiCommand(confirmed, "expedite-one").accepted);
@@ -627,7 +605,7 @@ TEST(FieldMedicalSuppliesTest, ExpediteUsesThePreviewedJobAndRetryCancelsOnlyThe
     EXPECT_TRUE(session.profile().assets.find(spare));
 
     GameSession restored;
-    restored.configurePersistence(temporary.path);
+    restored.configurePersistence(temporary.path());
     ASSERT_TRUE(restored.continueProfile());
     const auto once = profileStateFingerprint(restored.profile());
     ASSERT_TRUE(std::filesystem::create_directory(blocker));
@@ -654,14 +632,14 @@ TEST(FieldMedicalSuppliesTest, ExpediteUsesThePreviewedJobAndRetryCancelsOnlyThe
 
 TEST(FieldMedicalSuppliesTest, ExpeditedProductionWithAFullWarehouseCollectsTheOriginalOutputExactlyOnce)
 {
-    TemporarySave temporary;
-    const SaveRepository repository{temporary.path};
+    raidline::test::TemporaryDirectory temporary{"raidline-field-medical-"};
+    const SaveRepository repository{temporary.path()};
     auto profile = makeProfile();
     const auto stock = addToStash(profile, kStock);
     const auto paid = addToStash(profile, alpha_content::lootElectronics);
     ASSERT_TRUE(repository.save(profile, content().contentVersion()).succeeded);
     GameSession session;
-    session.configurePersistence(temporary.path);
+    session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.continueProfile());
     const auto started = session.executeStartBaseManufacturing(kRollRecipe, "order-bandages");
     ASSERT_TRUE(started.succeeded && started.outputAssetId);
@@ -677,7 +655,7 @@ TEST(FieldMedicalSuppliesTest, ExpeditedProductionWithAFullWarehouseCollectsTheO
     ASSERT_FALSE(filler.empty());
     ASSERT_TRUE(repository.save(*packed.profile, content().contentVersion()).succeeded);
     GameSession full;
-    full.configurePersistence(temporary.path);
+    full.configurePersistence(temporary.path());
     ASSERT_TRUE(full.continueProfile());
     ASSERT_TRUE(full.executeBaseRest(1U, "complete-expedited-order").succeeded);
     ASSERT_TRUE(full.profile().baseManufacturing.activeOrder);
@@ -699,15 +677,15 @@ TEST(FieldMedicalSuppliesTest, ExpeditedProductionWithAFullWarehouseCollectsTheO
 
 TEST(FieldMedicalSuppliesTest, RaidRuntimeInterruptsRollWithoutCostAndCompletesOnlyAfterTwoSeconds)
 {
-    TemporarySave temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-field-medical-"};
     auto profile = makeProfile();
     const auto roll = manufacture(profile, kRollRecipe);
     putInWornRig(profile, roll);
     profile.currentHealth = 57;
     lightBleeding(profile);
-    ASSERT_TRUE(SaveRepository{temporary.path}.save(profile, content().contentVersion()).succeeded);
+    ASSERT_TRUE(SaveRepository{temporary.path()}.save(profile, content().contentVersion()).succeeded);
     GameSession session;
-    session.configurePersistence(temporary.path);
+    session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.continueProfile());
     ASSERT_TRUE(session.deployAlpha(6120U, MapDefinitionId{"map.v0.test"}));
     ASSERT_TRUE(session.startAlphaMedical(roll));
@@ -736,7 +714,7 @@ TEST(FieldMedicalSuppliesTest, FailedCancelAndCollectPreserveOrderThenRetryOnce)
     for (const bool ready : {false, true})
     {
         SCOPED_TRACE(ready);
-        TemporarySave temporary;
+        raidline::test::TemporaryDirectory temporary{"raidline-field-medical-"};
         auto profile = makeProfile();
         const auto stock = addToStash(profile, kStock);
         const auto started = executeStartBaseManufacturing(profile, content(),
@@ -751,12 +729,12 @@ TEST(FieldMedicalSuppliesTest, FailedCancelAndCollectPreserveOrderThenRetryOnce)
             ASSERT_TRUE(applyBaseManufacturingThrough(profile, content()).outputBlocked);
             ASSERT_TRUE(profile.assets.erase(filler.back()));
         }
-        ASSERT_TRUE(SaveRepository{temporary.path}.save(profile, content().contentVersion()).succeeded);
+        ASSERT_TRUE(SaveRepository{temporary.path()}.save(profile, content().contentVersion()).succeeded);
         GameSession session;
-        session.configurePersistence(temporary.path);
+        session.configurePersistence(temporary.path());
         ASSERT_TRUE(session.continueProfile());
         const auto before = profileStateFingerprint(session.profile());
-        const auto blocker = temporary.path / "not-a-directory";
+        const auto blocker = temporary.path() / "not-a-directory";
         { std::ofstream file{blocker}; file << "occupied"; }
         session.configurePersistence(blocker);
         const auto rejected = ready
@@ -764,7 +742,7 @@ TEST(FieldMedicalSuppliesTest, FailedCancelAndCollectPreserveOrderThenRetryOnce)
             : session.executeCancelBaseManufacturing("retry-cancel");
         EXPECT_FALSE(rejected.succeeded);
         EXPECT_EQ(profileStateFingerprint(session.profile()), before);
-        session.configurePersistence(temporary.path);
+        session.configurePersistence(temporary.path());
         const auto accepted = ready
             ? session.executeCollectBaseManufacturing("retry-collect")
             : session.executeCancelBaseManufacturing("retry-cancel");
@@ -779,7 +757,7 @@ TEST(FieldMedicalSuppliesTest, FailedCancelAndCollectPreserveOrderThenRetryOnce)
         EXPECT_TRUE(replay.alreadyCommitted);
         EXPECT_EQ(profileStateFingerprint(session.profile()), after);
         GameSession reopened;
-        reopened.configurePersistence(temporary.path);
+        reopened.configurePersistence(temporary.path());
         ASSERT_TRUE(reopened.continueProfile());
         EXPECT_EQ(profileStateFingerprint(reopened.profile()), after);
     }

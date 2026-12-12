@@ -1,10 +1,10 @@
+#include "test_temp_directory.h"
 #include "app.h"
 #include "ui_app_persistence_wait.h"
 #include "base_siege_warning_layout.h"
 #include "ui_localization.h"
 #include <gtest/gtest.h>
 #include <memory>
-#include <chrono>
 #include <filesystem>
 
 // Exercises the production SDL event queue and App update, without SDL video,
@@ -67,22 +67,17 @@ void key(SDL_Scancode code) {
 }
 
 TEST(BaseDailySaveUiTest, FailedCheckpointHasClickableRetryWithoutFireOrDefense) {
-    struct TemporaryStore {
-        std::filesystem::path path = std::filesystem::temp_directory_path() /
-            ("raidline-daily-ui-" + std::to_string(
-                std::chrono::steady_clock::now().time_since_epoch().count()));
-        ~TemporaryStore() { std::error_code ignored; std::filesystem::remove_all(path, ignored); }
-    } store;
+    raidline::test::TemporaryDirectory store{"raidline-daily-ui-"};
     ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
     struct QuitEvents { ~QuitEvents() { SDL_Quit(); } } quit;
     auto app = std::make_unique<App>();
     auto &flow = Access::flow(*app);
-    flow.configurePersistence(store.path);
+    flow.configurePersistence(store.path());
     ASSERT_TRUE(flow.startNewGame("daily-ui", false));
     Access::frame(*app, 0.000001F);
     auto &session = flow.gameSession();
     session.advanceBaseWorldClock(1);
-    const auto obstruction = store.path / "profile.tmp.json";
+    const auto obstruction = store.path() / "profile.tmp.json";
     ASSERT_TRUE(std::filesystem::create_directory(obstruction));
     ASSERT_FALSE(session.checkpointWorldClock());
     ASSERT_TRUE(session.baseDailySaveBlocked());
@@ -108,7 +103,7 @@ TEST(BaseDailySaveUiTest, FailedCheckpointHasClickableRetryWithoutFireOrDefense)
     EXPECT_FALSE(session.baseDefenseActive());
     EXPECT_FALSE(flow.baseWorld().shotFiredLastUpdate());
     EXPECT_FALSE(Access::pointerPressed(*app));
-    const auto saved = SaveRepository{store.path}.load(publishedContentRegistry());
+    const auto saved = SaveRepository{store.path()}.load(publishedContentRegistry());
     ASSERT_TRUE(saved.profile);
     EXPECT_EQ(profileStateFingerprint(*saved.profile), accepted);
 }

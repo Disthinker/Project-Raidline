@@ -5,7 +5,6 @@
 #include "home_perimeter_domain.h"
 
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -64,29 +63,6 @@ void stripSceneStorageForLegacySnapshot(ProfileState &profile)
     for (auto id : roots) static_cast<void>(profile.assets.erase(id));
     profile.pendingRaid->startingAssets.reset();
 }
-
-class TemporarySaveDirectory
-{
-public:
-    TemporarySaveDirectory()
-        : path_{std::filesystem::temp_directory_path() /
-                ("raidline-save-test-" + std::to_string(
-                    std::chrono::steady_clock::now()
-                        .time_since_epoch().count()))}
-    {
-    }
-
-    ~TemporarySaveDirectory()
-    {
-        std::error_code error;
-        std::filesystem::remove_all(path_, error);
-    }
-
-    const std::filesystem::path &path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
 
 std::string testSaveChecksum(std::string_view text)
 {
@@ -1640,7 +1616,7 @@ void downgradeFrontierLootIdentityToRulesV26(ProfileState &profile)
 
 TEST(SaveRepositoryTest, SchemaV11RoundTripPreservesClockResourcesPriorityAndIntake)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-save-test-"};
     SaveRepository repository{temporary.path()};
     ProfileState profile = makeNewAlphaProfile(
         "save-test",
@@ -2598,7 +2574,7 @@ TEST(SaveRepositoryTest, SchemaV4MigratesWeaponConditionToFactoryState)
 
 TEST(SaveRepositoryTest, FirstSuccessfulSaveAlsoCreatesRecoveryBackup)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-save-test-"};
     SaveRepository repository{temporary.path()};
     ProfileState profile = makeNewAlphaProfile(
         "save-test",
@@ -2620,7 +2596,7 @@ TEST(SaveRepositoryTest, FirstSuccessfulSaveAlsoCreatesRecoveryBackup)
 
 TEST(SaveRepositoryTest, CorruptPrimaryRecoversMostRecentValidBackup)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-save-test-"};
     SaveRepository repository{temporary.path()};
     ProfileState first = makeNewAlphaProfile(
         "save-test",
@@ -2652,7 +2628,7 @@ TEST(SaveRepositoryTest, CorruptPrimaryRecoversMostRecentValidBackup)
 
 TEST(SaveRepositoryTest, SavingOverCorruptPrimaryPreservesExistingValidBackup)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-save-test-"};
     SaveRepository repository{temporary.path()};
     ProfileState first = makeNewAlphaProfile(
         "save-test",
@@ -2724,7 +2700,7 @@ TEST(SaveRepositoryTest, UnsupportedContentVersionIsRejected)
 
 TEST(SaveRepositoryTest, CorruptPrimaryAndBackupFailExplicitly)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-save-test-"};
     SaveRepository repository{temporary.path()};
     ProfileState profile = makeNewAlphaProfile(
         "save-double-corrupt",

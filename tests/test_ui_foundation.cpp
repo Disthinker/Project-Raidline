@@ -1,8 +1,8 @@
+#include "test_temp_directory.h"
 #include "app.h"
 #include "ui_app_persistence_wait.h"
 #include "raid_camera.h"
 #include "ui_foundation.h"
-#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -63,19 +63,6 @@ struct UiFoundationTestAccess {
 };
 namespace {
 using A = UiFoundationTestAccess;
-std::filesystem::path temporaryPath() {
-  return std::filesystem::temp_directory_path() /
-         ("raidline-ui-foundation-" +
-          std::to_string(
-              std::chrono::steady_clock::now().time_since_epoch().count()));
-}
-struct TemporaryDirectory {
-  std::filesystem::path path = temporaryPath();
-  ~TemporaryDirectory() {
-    std::error_code ec;
-    std::filesystem::remove_all(path, ec);
-  }
-};
 void pointEquals(Vec2 a, Vec2 b) {
   EXPECT_NEAR(a.x, b.x, 0.02F);
   EXPECT_NEAR(a.y, b.y, 0.02F);
@@ -104,9 +91,9 @@ TEST(UiFoundationTest, WindowLogicalRoundTripsPreserveCornersAndLetterbox) {
   EXPECT_LT(view.toLogical({10, 0}).y, 0);
 }
 TEST(UiFoundationTest, LanguageAndWindowRoundTripPreserveUnknownSettings) {
-  TemporaryDirectory temp;
-  std::filesystem::create_directories(temp.path);
-  const auto path = temp.path / "设置.json";
+  raidline::test::TemporaryDirectory temp{"raidline-ui-foundation-"};
+  std::filesystem::create_directories(temp.path());
+  const auto path = temp.path() / "设置.json";
   {
     std::ofstream out(path);
     out << R"({"language":"en-US","future":{"enabled":true}})";
@@ -131,9 +118,9 @@ TEST(UiFoundationTest, LanguageAndWindowRoundTripPreserveUnknownSettings) {
 }
 TEST(UiFoundationTest,
      LegacyCorruptAndWrongTypeSettingsHaveSafeIndependentDefaults) {
-  TemporaryDirectory temp;
-  std::filesystem::create_directories(temp.path);
-  const auto path = temp.path / "settings.json";
+  raidline::test::TemporaryDirectory temp{"raidline-ui-foundation-"};
+  std::filesystem::create_directories(temp.path());
+  const auto path = temp.path() / "settings.json";
   for (auto value :
        {R"({"language":"en-US"})",
         R"({"language":"en-US","window":{"width":"large","height":1080}})",
@@ -151,8 +138,8 @@ TEST(UiFoundationTest,
     out << "bad json";
   }
   EXPECT_EQ(loadUiClientSettings(path).language, UiLanguage::SimplifiedChinese);
-  EXPECT_FALSE(saveUiClientSettings(temp.path, {}));
-  EXPECT_TRUE(std::filesystem::is_directory(temp.path));
+  EXPECT_FALSE(saveUiClientSettings(temp.path(), {}));
+  EXPECT_TRUE(std::filesystem::is_directory(temp.path()));
 }
 TEST(UiFoundationTest, Utf8WrappingAndEllipsisNeverSplitCodePoints) {
   const auto measure = [](std::string_view text) {
@@ -190,7 +177,7 @@ TEST(UiFoundationTest, HoverAnimationIsBoundedAndHitAreasStayFixed) {
 
 class UiFoundationUiTest : public testing::Test {
 protected:
-  TemporaryDirectory temp;
+  raidline::test::TemporaryDirectory temp{"raidline-ui-foundation-"};
   std::unique_ptr<App> app;
   SDL_Window *window{};
   SDL_Renderer *renderer{};
@@ -206,8 +193,8 @@ protected:
     ASSERT_TRUE(SDL_SetRenderLogicalPresentation(
         renderer, 1280, 720, SDL_LOGICAL_PRESENTATION_LETTERBOX));
     app = std::make_unique<App>();
-    A::attach(*app, window, renderer, temp.path / "settings.json");
-    A::flow(*app).configurePersistence(temp.path / "profile");
+    A::attach(*app, window, renderer, temp.path() / "settings.json");
+    A::flow(*app).configurePersistence(temp.path() / "profile");
     SDL_Event e{};
     while (SDL_PollEvent(&e)) {
     }
@@ -258,7 +245,7 @@ protected:
   void enterBase() {
     auto profile = makeNewPublishedProfile("ui-foundation-test",
                                            publishedContentRegistry());
-    ASSERT_TRUE(SaveRepository{temp.path / "profile"}
+    ASSERT_TRUE(SaveRepository{temp.path() / "profile"}
                     .save(profile, publishedContentRegistry().contentVersion())
                     .succeeded);
     ASSERT_TRUE(A::flow(*app).continueGame());
@@ -295,13 +282,13 @@ TEST_F(UiFoundationUiTest,
   EXPECT_LE(x + 1600, 3840);
   EXPECT_LE(y + 900, 2160);
   EXPECT_FALSE(A::selection(*app));
-  EXPECT_EQ(loadUiClientSettings(temp.path / "settings.json").window.width,
+  EXPECT_EQ(loadUiClientSettings(temp.path() / "settings.json").window.width,
             1600);
   click({640, 314});
   A::frame(*app);
-  EXPECT_EQ(loadUiLanguage(temp.path / "settings.json"),
+  EXPECT_EQ(loadUiLanguage(temp.path() / "settings.json"),
             UiLanguage::SimplifiedChinese);
-  EXPECT_EQ(loadUiClientSettings(temp.path / "settings.json").window.width,
+  EXPECT_EQ(loadUiClientSettings(temp.path() / "settings.json").window.width,
             1600);
 }
 TEST_F(UiFoundationUiTest,
@@ -337,7 +324,7 @@ TEST_F(UiFoundationUiTest,
   click({610, 350});
   A::frame(*app);
   EXPECT_EQ(A::flow(*app).state(), GameFlowState::MainMenu);
-  EXPECT_FALSE(std::filesystem::exists(temp.path / "profile/profile.json"));
+  EXPECT_FALSE(std::filesystem::exists(temp.path() / "profile/profile.json"));
 }
 TEST_F(UiFoundationUiTest, TextMeasuresWrapsAndReusesBoundedTextures) {
   auto &text = A::text(*app);

@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include "test_temp_directory.h"
 #include "alpha_content_ids.h"
 #include "chest_rig_layout_migration.h"
 #include "game_session.h"
@@ -32,12 +32,6 @@ ProfileState fullLegacyRig(std::string_view name, const ContentRegistry &c=publi
     }
     return p;
 }
-struct TemporaryDirectory {
-    std::filesystem::path path=std::filesystem::temp_directory_path()/
-        ("raidline-chest-layout-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    TemporaryDirectory(){std::filesystem::create_directory(path);}
-    ~TemporaryDirectory(){std::error_code e;std::filesystem::remove_all(path,e);}
-};
 }
 TEST(ChestRigLayoutTest, AllThreeFullLegacyRigsMigrateWithoutLossOrRepacking) {
     const auto &c=publishedContentRegistry();
@@ -72,13 +66,13 @@ TEST(ChestRigLayoutTest, InvalidOldPocketIsRejectedWithoutMutation) {
     EXPECT_FALSE(loaded.profile);EXPECT_EQ(p.chestRigLayoutVersion,0);
 }
 TEST(ChestRigLayoutTest, LegacySaveUpgradesOnceAndPreservesExactSourceBeforeWrite) {
-    const auto &c=publishedContentRegistry();TemporaryDirectory temp;SaveRepository saves{temp.path};
+    const auto &c=publishedContentRegistry();raidline::test::TemporaryDirectory temp{"raidline-chest-layout-"};SaveRepository saves{temp.path()};
     const auto old=fullLegacyRig("assault");const auto bytes=serializeProfileEnvelope(old,"raid-noise-decoy-content-67",55);
     {std::ofstream out(saves.primaryPath(),std::ios::binary);out<<bytes;}
     auto loaded=saves.load(c);ASSERT_TRUE(loaded.profile)<<loaded.message;EXPECT_TRUE(loaded.migratedChestRigLayout);
     ASSERT_TRUE(saves.preserveChestRigMigrationSources(loaded.status).succeeded);
     std::size_t snapshots{};
-    for(const auto &entry:std::filesystem::directory_iterator(temp.path))if(entry.path().filename().string().starts_with("profile.pre-chest-rig-v2.")) {
+    for(const auto &entry:std::filesystem::directory_iterator(temp.path()))if(entry.path().filename().string().starts_with("profile.pre-chest-rig-v2.")) {
         std::ifstream in(entry.path(),std::ios::binary);const std::string actual{std::istreambuf_iterator<char>{in},{}};
         EXPECT_EQ(actual,bytes);++snapshots;
     }
@@ -90,14 +84,14 @@ TEST(ChestRigLayoutTest, LegacySaveUpgradesOnceAndPreservesExactSourceBeforeWrit
     EXPECT_EQ(json["schema_version"],75);EXPECT_EQ(json["payload"]["chest_rig_layout_version"],1);
 }
 TEST(ChestRigLayoutTest, CorruptPrimaryRecoversLegacyBackupAndKeepsBothSources) {
-    const auto &c=publishedContentRegistry();TemporaryDirectory temp;SaveRepository saves{temp.path};
+    const auto &c=publishedContentRegistry();raidline::test::TemporaryDirectory temp{"raidline-chest-layout-"};SaveRepository saves{temp.path()};
     const auto bytes=serializeProfileEnvelope(fullLegacyRig("patrol"),"raid-noise-decoy-content-67",55);
     {std::ofstream out(saves.primaryPath());out<<"broken";}
     {std::ofstream out(saves.backupPath(),std::ios::binary);out<<bytes;}
     const auto loaded=saves.load(c);ASSERT_TRUE(loaded.profile)<<loaded.message;
     EXPECT_EQ(loaded.status,SaveLoadStatus::RecoveredBackup);EXPECT_TRUE(loaded.migratedChestRigLayout);
     ASSERT_TRUE(saves.preserveChestRigMigrationSources(loaded.status).succeeded);
-    std::size_t snapshots{};for(const auto &e:std::filesystem::directory_iterator(temp.path))if(e.path().filename().string().find("pre-chest-rig-v2.")!=std::string::npos)++snapshots;
+    std::size_t snapshots{};for(const auto &e:std::filesystem::directory_iterator(temp.path()))if(e.path().filename().string().find("pre-chest-rig-v2.")!=std::string::npos)++snapshots;
     EXPECT_EQ(snapshots,2);
 }
 TEST(ChestRigLayoutTest, PendingRaidAndStartingAssetSnapshotMigrateTogether) {
@@ -163,14 +157,14 @@ TEST(ChestRigLayoutTest, LostRaidRootAndAllItsChildrenStayOwnedAfterMigration) {
     EXPECT_EQ(profileStateFingerprint(legacyChestRigSnapshot(*loaded.profile)),profileStateFingerprint(expected));
 }
 TEST(ChestRigLayoutTest, FailedImmutableBackupPreventsContinueFromReplacingProfileOrOriginalFile) {
-    const auto &c=publishedContentRegistry();TemporaryDirectory temp;SaveRepository saves{temp.path};
+    const auto &c=publishedContentRegistry();raidline::test::TemporaryDirectory temp{"raidline-chest-layout-"};SaveRepository saves{temp.path()};
     const auto bytes=serializeProfileEnvelope(fullLegacyRig("small"),"raid-noise-decoy-content-67",55);
     {std::ofstream out(saves.primaryPath(),std::ios::binary);out<<bytes;}
     ASSERT_TRUE(saves.preserveChestRigMigrationSources(SaveLoadStatus::LoadedPrimary).succeeded);
-    for(const auto &e:std::filesystem::directory_iterator(temp.path))if(e.path().filename().string().starts_with("profile.pre-chest-rig-v2.")) {
+    for(const auto &e:std::filesystem::directory_iterator(temp.path()))if(e.path().filename().string().starts_with("profile.pre-chest-rig-v2.")) {
         std::ofstream out(e.path(),std::ios::binary|std::ios::trunc);out<<"immutable collision";
     }
-    GameSession session;session.configurePersistence(temp.path);const auto before=profileStateFingerprint(session.profile());
+    GameSession session;session.configurePersistence(temp.path());const auto before=profileStateFingerprint(session.profile());
     EXPECT_FALSE(session.continueProfile());EXPECT_EQ(profileStateFingerprint(session.profile()),before);
     std::ifstream in(saves.primaryPath(),std::ios::binary);const std::string actual{std::istreambuf_iterator<char>{in},{}};
     EXPECT_EQ(actual,bytes);
