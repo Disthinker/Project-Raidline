@@ -1,11 +1,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 
+#include "test_temp_directory.h"
 #include "app.h"
 #include "game_session.h"
 #include "profile_ui_test_wait.h"
@@ -25,14 +25,6 @@ namespace
 {
 const MapDefinitionId frontier{"map.raid.frontier_exchange"};
 const RaidExtractionPermissionDefinitionId permit{"raid_permission.frontier_exchange.freight_exit"};
-
-struct TemporaryProfile
-{
-    std::filesystem::path path = std::filesystem::temp_directory_path() /
-        ("raidline-credential-session-" + std::to_string(
-            std::chrono::steady_clock::now().time_since_epoch().count()));
-    ~TemporaryProfile() { std::error_code error; std::filesystem::remove_all(path, error); }
-};
 
 void position(GameSession &session, Vec2 center)
 {
@@ -110,8 +102,8 @@ void extractNormally(GameSession &session)
 
 TEST(RaidCredentialSessionTest, RealInvestigationSettlesThenReloadsAndUsesNewHighRiskRoute)
 {
-    TemporaryProfile temporary;
-    GameSession session; session.configurePersistence(temporary.path);
+    raidline::test::TemporaryDirectory temporary{"raidline-credential-session-"};
+    GameSession session; session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.startNewProfile("credential-complete-loop"));
     ASSERT_TRUE(session.deployAlpha(9917, frontier));
     investigate(session);
@@ -122,7 +114,7 @@ TEST(RaidCredentialSessionTest, RealInvestigationSettlesThenReloadsAndUsesNewHig
     EXPECT_EQ(session.profile().lastRaidResult->unlockedExtractionPermissions,
         std::vector<RaidExtractionPermissionDefinitionId>{permit});
 
-    GameSession resumed; resumed.configurePersistence(temporary.path);
+    GameSession resumed; resumed.configurePersistence(temporary.path());
     ASSERT_TRUE(resumed.continueProfile());
     ASSERT_TRUE(resumed.profile().raidExtractionPermissions.contains(permit));
     EXPECT_TRUE(resumed.profile().raidIntelligence.counts.empty());
@@ -182,13 +174,13 @@ TEST(RaidCredentialSessionTest, RealMenuInterruptionResetsInvestigationAndDoesNo
 
 TEST(RaidCredentialSessionTest, InvestigatedButAbnormalExitRestoresExactPreRaidProfile)
 {
-    TemporaryProfile temporary;
-    GameSession session; session.configurePersistence(temporary.path);
+    raidline::test::TemporaryDirectory temporary{"raidline-credential-session-"};
+    GameSession session; session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.startNewProfile("credential-abnormal"));
     const auto before = profileStateFingerprint(session.profile());
     ASSERT_TRUE(session.deployAlpha(9917, frontier));
     investigate(session);
-    GameSession reopened; reopened.configurePersistence(temporary.path);
+    GameSession reopened; reopened.configurePersistence(temporary.path());
     ASSERT_TRUE(reopened.continueProfile());
     EXPECT_EQ(profileStateFingerprint(reopened.profile()), before);
     EXPECT_FALSE(reopened.profile().pendingRaid);
@@ -216,12 +208,12 @@ TEST(RaidCredentialSessionTest, InvestigatedThenDeathOrActiveQuitNeverRegisters)
 
 TEST(RaidCredentialSessionTest, SaveFailureRetainsPendingFactAndRetryRegistersExactlyOnce)
 {
-    TemporaryProfile temporary;
-    GameSession session; session.configurePersistence(temporary.path);
+    raidline::test::TemporaryDirectory temporary{"raidline-credential-session-"};
+    GameSession session; session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.startNewProfile("credential-save-failure"));
     ASSERT_TRUE(session.deployAlpha(9917, frontier));
     investigate(session);
-    const auto blocking = temporary.path / "profile.tmp.json";
+    const auto blocking = temporary.path() / "profile.tmp.json";
     ASSERT_TRUE(std::filesystem::create_directory(blocking));
     extractNormally(session);
     ASSERT_EQ(session.state(), GameSessionState::SettlementBlocked);
@@ -303,10 +295,10 @@ TEST(RaidCredentialSessionTest, LooseBatteryKeepsFPickupPriorityAtDocumentOverla
 TEST(RaidCredentialSessionTest, RealAppPauseCancelsPartialInvestigationBeforeReturning)
 {
     ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
-    TemporaryProfile temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-credential-session-"};
     auto app = std::make_unique<App>();
     auto &flow = RaidCredentialSessionTestAccess::flow(*app);
-    flow.configurePersistence(temporary.path);
+    flow.configurePersistence(temporary.path());
     ASSERT_TRUE(flow.startNewGame("credential-real-pause"));
     ASSERT_TRUE(flow.deploy(frontier));
     auto &session = RaidCredentialSessionTestAccess::session(*app);

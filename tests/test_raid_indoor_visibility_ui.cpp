@@ -1,3 +1,4 @@
+#include "test_software_render_target.h"
 #include "app.h"
 #include "save_repository.h"
 #include <algorithm>
@@ -448,10 +449,7 @@ class RaidIndoorVisibilityUiTest : public testing::Test
                 loc && loc->spaceId == session().world().activeRaidSpaceId())
                 box = id;
         ASSERT_NE(box, 0U);
-        surface = SDL_CreateSurface(1280, 720, SDL_PIXELFORMAT_RGBA32);
-        ASSERT_NE(surface, nullptr);
-        renderer = SDL_CreateSoftwareRenderer(surface);
-        ASSERT_NE(renderer, nullptr);
+        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, 1280, 720)) << SDL_GetError();
         ASSERT_TRUE(A::attach(*app, renderer));
         A::sprites(*app);
     }
@@ -459,8 +457,7 @@ class RaidIndoorVisibilityUiTest : public testing::Test
     {
         if (app)
             A::detach(*app);
-        SDL_DestroyRenderer(renderer);
-        SDL_DestroySurface(surface);
+        raidline::test::destroySoftwareRenderTarget(surface, renderer);
         app.reset();
         SDL_Quit();
         std::error_code ec;

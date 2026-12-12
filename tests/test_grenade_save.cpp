@@ -1,6 +1,5 @@
 #include <gtest/gtest.h>
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -8,6 +7,7 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 
+#include "test_temp_directory.h"
 #include "economy_domain.h"
 #include "game_session.h"
 #include "grenade_domain.h"
@@ -19,17 +19,6 @@
 namespace
 {
 const ItemDefinitionId grenade{"item.throwable.frag_grenade_basic"};
-class GrenadeSaveDirectory
-{
-public:
-    GrenadeSaveDirectory() : path_{std::filesystem::temp_directory_path()/
-        ("raidline-grenade-save-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))}
-    { std::filesystem::create_directories(path_); }
-    ~GrenadeSaveDirectory() { std::error_code error;std::filesystem::remove_all(path_,error); }
-    const auto &path() const { return path_; }
-private:
-    std::filesystem::path path_;
-};
 ContentRegistry content71()
 {
     auto root=nlohmann::json::parse(publishedContentJson());
@@ -127,7 +116,7 @@ TEST(GrenadeSaveTest, Content71PreservesInstalledSuppressorAndFrozenRaidWithoutN
 
 TEST(GrenadeSaveTest, Content71UpgradeKeepsBothByteExactSourcesImmutable)
 {
-    const auto &content=publishedContentRegistry();GrenadeSaveDirectory directory;SaveRepository repository{directory.path()};
+    const auto &content=publishedContentRegistry();raidline::test::TemporaryDirectory directory{"raidline-grenade-save-"};SaveRepository repository{directory.path()};
     auto profile=makeNewAlphaProfile("grenade-upgrade",content);
     const auto primary=serializeProfileEnvelope(profile,"weapon-suppressor-acoustics-content-71");
     ++profile.revision;const auto backup=serializeProfileEnvelope(profile,"weapon-suppressor-acoustics-content-71");
@@ -146,7 +135,7 @@ TEST(GrenadeSaveTest, Content71UpgradeKeepsBothByteExactSourcesImmutable)
 TEST(GrenadeSaveTest, PendingMirrorPreservesOldSourcesAndDoesNotRerollFrozenLoot)
 {
     const auto old=content71();const auto &content=publishedContentRegistry();
-    GrenadeSaveDirectory directory;SaveRepository repository{directory.path()};auto profile=makeNewPublishedProfile("grenade-mirror",old);
+    raidline::test::TemporaryDirectory directory{"raidline-grenade-save-"};SaveRepository repository{directory.path()};auto profile=makeNewPublishedProfile("grenade-mirror",old);
     ASSERT_TRUE(executeDeploy(profile,old,DeployCommand{"grenade-mirror-raid","grenade-mirror-result",9152U,
         MapDefinitionId{"map.raid.frontier_exchange"}},{profile.revision,"deploy"}).succeeded);
     const auto primary=serializeProfileEnvelope(profile,old.contentVersion());++profile.revision;
@@ -163,7 +152,7 @@ TEST(GrenadeSaveTest, ArchiveConflictAndCreationFailureDoNotReplaceRecoverySourc
 {
     const auto &content=publishedContentRegistry();
     for(int mode{};mode<3;++mode) {
-        SCOPED_TRACE(mode);GrenadeSaveDirectory directory;SaveRepository repository{directory.path()};
+        SCOPED_TRACE(mode);raidline::test::TemporaryDirectory directory{"raidline-grenade-save-"};SaveRepository repository{directory.path()};
         auto profile=makeNewAlphaProfile("grenade-archive-failure",content);
         const auto primary=serializeProfileEnvelope(profile,"weapon-suppressor-acoustics-content-71");++profile.revision;
         const auto backup=serializeProfileEnvelope(profile,"weapon-suppressor-acoustics-content-71");
@@ -179,7 +168,7 @@ TEST(GrenadeSaveTest, ArchiveConflictAndCreationFailureDoNotReplaceRecoverySourc
 
 TEST(GrenadeSaveTest, OldBackupRecoveryPreservesCorruptPrimaryAndCurrentSavesDoNotArchive)
 {
-    const auto &content=publishedContentRegistry();GrenadeSaveDirectory directory;SaveRepository repository{directory.path()};
+    const auto &content=publishedContentRegistry();raidline::test::TemporaryDirectory directory{"raidline-grenade-save-"};SaveRepository repository{directory.path()};
     auto profile=makeNewAlphaProfile("grenade-corrupt-main",content);
     const auto backup=serializeProfileEnvelope(profile,"weapon-suppressor-acoustics-content-71");const std::string primary{"{corrupt source\r\n"};
     writeBytes(repository.primaryPath(),primary);writeBytes(repository.backupPath(),backup);const auto recovered=repository.load(content);
@@ -199,7 +188,7 @@ TEST(GrenadeSaveTest, PartialStackSurvivesExtractionAndSchema57DiskRoundTrip)
     const CommandContext context{profile.revision,"throw-one"};ASSERT_TRUE(consumeGrenade(profile,content,id,context).succeeded);
     EXPECT_TRUE(consumeGrenade(profile,content,id,context).alreadyCommitted);EXPECT_EQ(profile.assets.find(id)->quantity,1U);
     ASSERT_TRUE(settlePendingRaid(profile,content,"grenade-partial-result",RaidResultOutcome::Extracted).succeeded);
-    GrenadeSaveDirectory directory;SaveRepository repository{directory.path()};ASSERT_TRUE(repository.save(profile,content.contentVersion()).succeeded);
+    raidline::test::TemporaryDirectory directory{"raidline-grenade-save-"};SaveRepository repository{directory.path()};ASSERT_TRUE(repository.save(profile,content.contentVersion()).succeeded);
     const auto loaded=repository.load(content);ASSERT_TRUE(loaded.profile)<<loaded.message;
     EXPECT_EQ(profileStateFingerprint(*loaded.profile),profileStateFingerprint(profile));
     ASSERT_NE(loaded.profile->assets.find(id),nullptr);EXPECT_EQ(loaded.profile->assets.find(id)->quantity,1U);EXPECT_EQ(loaded.profile->assets.find(id)->location,location);
@@ -208,7 +197,7 @@ TEST(GrenadeSaveTest, PartialStackSurvivesExtractionAndSchema57DiskRoundTrip)
 
 TEST(GrenadeSaveTest, UnfinishedRaidReopenRestoresPreRaidQuantityWithoutSavingTransientGrenade)
 {
-    const auto &content=publishedContentRegistry();GrenadeSaveDirectory directory;
+    const auto &content=publishedContentRegistry();raidline::test::TemporaryDirectory directory{"raidline-grenade-save-"};
     auto profile=makeNewPublishedProfile("grenade-unfinished",content);profile.tutorial=TutorialProgress::Complete;
     const auto id=addGrenade(profile);ASSERT_NE(id,0U);const auto location=profile.assets.find(id)->location;
     ASSERT_TRUE(SaveRepository(directory.path()).save(profile,content.contentVersion()).succeeded);

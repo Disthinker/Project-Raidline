@@ -1,8 +1,11 @@
 #include "alpha_content_ids.h"
 #include "base_siege_domain.h"
 #include "game_flow.h"
+#include "home_founding_domain.h"
 #include "home_founding_types.h"
 #include "home_perimeter_domain.h"
+#include "home_town_progress.h"
+#include "test_temp_directory.h"
 #include "weapon_ammo_domain.h"
 #include <algorithm>
 #include <chrono>
@@ -12,17 +15,6 @@
 #include <nlohmann/json.hpp>
 
 namespace {
-struct SaveFixture {
-  std::filesystem::path path =
-      std::filesystem::temp_directory_path() /
-      ("raidline-defense-session-" +
-       std::to_string(
-           std::chrono::steady_clock::now().time_since_epoch().count()));
-  ~SaveFixture() {
-    std::error_code ignored;
-    std::filesystem::remove_all(path, ignored);
-  }
-};
 void begin(GameFlow &flow) {
   ASSERT_TRUE(flow.startNewGame("defense-session", false));
   ASSERT_TRUE(flow.gameSession().triggerDeveloperBaseSiegeWarning());
@@ -112,7 +104,7 @@ nlohmann::json assetsJson(const ProfileState &profile) {
 }
 
 void checkTerminalRecovery(BaseDefenseEndReason reason, bool failFirstWrite) {
-  SaveFixture save;
+  raidline::test::TemporaryDirectory save{"raidline-defense-session-"};
   GameFlow source;
   begin(source);
   ASSERT_TRUE(source.gameSession().profile().activeBaseDefense);
@@ -127,12 +119,12 @@ void checkTerminalRecovery(BaseDefenseEndReason reason, bool failFirstWrite) {
   const auto expectedOutcome = reason == BaseDefenseEndReason::Completed
                                    ? BaseSiegeOutcome::Defended
                                    : BaseSiegeOutcome::SoftFailure;
-  SaveRepository repository(save.path);
+  SaveRepository repository(save.path());
   const auto written =
       repository.save(terminal, publishedContentRegistry().contentVersion());
   ASSERT_TRUE(written.succeeded) << written.message;
   GameFlow resumed;
-  resumed.configurePersistence(save.path);
+  resumed.configurePersistence(save.path());
   ASSERT_TRUE(resumed.continueGame())
       << resumed.gameSession().persistenceMessage();
   ASSERT_TRUE(resumed.gameSession().baseDefenseActive());
@@ -145,7 +137,7 @@ void checkTerminalRecovery(BaseDefenseEndReason reason, bool failFirstWrite) {
   const auto previousResolved =
       resumed.gameSession().profile().baseSiege.lastResolvedSequence;
   const auto previousCurrency = resumed.gameSession().profile().currency;
-  const auto temporaryObstruction = save.path / "profile.tmp.json";
+  const auto temporaryObstruction = save.path() / "profile.tmp.json";
   if (failFirstWrite)
     ASSERT_TRUE(std::filesystem::create_directory(temporaryObstruction));
 
@@ -214,6 +206,68 @@ void checkTerminalRecovery(BaseDefenseEndReason reason, bool failFirstWrite) {
 }
 } // namespace
 
+TEST(BaseDefenseSessionTest, FixedTownWarningsFreezeDailyGeometryAndResumeAllPlots) {
+  const auto &content = publishedContentRegistry();
+  for (const auto &plot : homePlotDefinitions(kFixedHomeTownLayout)) {
+    SCOPED_TRACE(plot.id);
+    for (const unsigned stage : {0U, 3U}) {
+      SCOPED_TRACE(stage);
+      raidline::test::TemporaryDirectory dir;
+      dir.claim("raidline-defense-town-", plot.id);
+      auto profile = makeNewHomeProfile("town-defense", content, kFixedHomeTownLayout);
+      ASSERT_TRUE(executeHomeFounding(profile, content, plot.id, kFoundingRegion,
+                                      plot.corePosition, {profile.revision, "claim"}).succeeded);
+      auto &town = profile.homeFounding.town;
+      town.hasPlayerPosition = true;
+      town.playerPosition = plot.corePosition;
+      town.deviceRepaired = stage != 0;
+      if (town.deviceRepaired) town.devicePosition = kHomeTownCulvertWork;
+      town.clearanceSeconds = stage * kHomeTownClearStageSeconds;
+      const auto saved = SaveRepository(dir.path()).save(profile, content.contentVersion());
+      ASSERT_TRUE(saved.succeeded) << saved.message;
+
+      std::uint64_t frozenHash{};
+      auto expected = generateFoundingHomeRegionLayout(
+          kFoundingRegion.value(), plot.id, kFixedHomeTownLayout);
+      updateTownCulvertGeometry(expected, stage);
+      {
+        GameFlow flow;
+        flow.configurePersistence(dir.path());
+        auto &session = flow.gameSession();
+        auto &world = flow.baseWorld();
+        ASSERT_TRUE(flow.continueGame()) << session.persistenceMessage();
+        ASSERT_EQ(world.layout().movementBlockers, expected.movementBlockers);
+        ASSERT_TRUE(session.triggerDeveloperBaseSiegeWarning()) << session.persistenceMessage();
+        const auto &warning = session.profile().baseDefenseWarning;
+        ASSERT_TRUE(warning && warning->layout);
+        const auto &frozen = *warning->layout;
+        EXPECT_EQ(frozen.plotId, plot.id);
+        EXPECT_EQ((ContentRect{frozen.safeCore.position, frozen.safeCore.size}), plot.bounds);
+        auto daily = world.layout().movementBlockers;
+        for (const auto &facility : world.facilities())
+          if (facility.active)
+            daily.push_back({facility.bounds.position, facility.bounds.size});
+        std::vector<ContentRect> blockers;
+        for (const auto &bounds : frozen.movementBlockers)
+          blockers.push_back({bounds.position, bounds.size});
+        EXPECT_EQ(blockers, daily);
+        frozenHash = frozen.layoutHash;
+        ASSERT_TRUE(session.startBaseRealtimeDefense(world)) << session.persistenceMessage();
+        ASSERT_NE(world.baseDefenseState(), nullptr);
+        EXPECT_EQ(world.baseDefenseState()->layoutHash, frozenHash);
+        ASSERT_TRUE(session.checkpointWorldClock()) << session.persistenceMessage();
+      }
+      GameFlow reload;
+      reload.configurePersistence(dir.path());
+      ASSERT_TRUE(reload.continueGame()) << reload.gameSession().persistenceMessage();
+      const auto &world = reload.baseWorld();
+      ASSERT_NE(world.baseDefenseState(), nullptr);
+      EXPECT_EQ(world.baseDefenseState()->layoutHash, frozenHash);
+      EXPECT_EQ(world.layout().movementBlockers, expected.movementBlockers);
+    }
+  }
+}
+
 TEST(BaseDefenseSessionTest, ManualStartExcludesRaidAndAutoDefense) {
   GameFlow flow;
   begin(flow);
@@ -231,9 +285,9 @@ TEST(BaseDefenseSessionTest,
      RealAndInfiniteAmmunitionFireAtCoreDoesNotPauseDefense) {
   for (const bool infinite : {false, true}) {
     SCOPED_TRACE(infinite);
-    SaveFixture save;
+    raidline::test::TemporaryDirectory save{"raidline-defense-session-"};
     GameFlow flow;
-    flow.configurePersistence(save.path);
+    flow.configurePersistence(save.path());
     ASSERT_TRUE(flow.startNewGame("defense-continuous-fire", false));
     auto &session = flow.gameSession();
     const auto rifle = assetFor(session.profile(), alpha_content::rifle);
@@ -337,9 +391,9 @@ TEST(BaseDefenseSessionTest, AbandonUsesOneSoftResultWithoutPersonalAssetLoss) {
 
 TEST(BaseDefenseSessionTest,
      NormalQuitRestoresSameEventAndFullCombatCheckpoint) {
-  SaveFixture save;
+  raidline::test::TemporaryDirectory save{"raidline-defense-session-"};
   GameFlow flow;
-  flow.configurePersistence(save.path);
+  flow.configurePersistence(save.path());
   begin(flow);
   for (int i{}; i < 100; ++i)
     flow.updateBase({}, 0.016F);
@@ -377,9 +431,9 @@ TEST(BaseDefenseSessionTest, OpeningFacilityDoesNotFreezeAttack) {
 }
 
 TEST(BaseDefenseSessionTest, SameProcessAndFreshLoadPreserveOwnFlightAndWeaponConfiguration) {
-  SaveFixture save;
+  raidline::test::TemporaryDirectory save{"raidline-defense-session-"};
   GameFlow flow;
-  flow.configurePersistence(save.path);
+  flow.configurePersistence(save.path());
   ASSERT_TRUE(flow.startNewGame("boundary-defense-flight"));
   auto &session = flow.gameSession();
   const auto rifle = assetFor(session.profile(), alpha_content::rifle);
@@ -410,7 +464,7 @@ TEST(BaseDefenseSessionTest, SameProcessAndFreshLoadPreserveOwnFlightAndWeaponCo
   EXPECT_FALSE(flow.baseWorld().shotFiredLastUpdate());
 
   GameFlow fresh;
-  fresh.configurePersistence(save.path);
+  fresh.configurePersistence(save.path());
   ASSERT_TRUE(fresh.continueGame());
   EXPECT_EQ(baseDefenseCheckpointHash(*flow.baseWorld().baseDefenseCheckpoint()),
             baseDefenseCheckpointHash(*fresh.baseWorld().baseDefenseCheckpoint()));
@@ -424,14 +478,17 @@ TEST(BaseDefenseSessionTest, SameProcessAndFreshLoadPreserveOwnFlightAndWeaponCo
 }
 
 TEST(BaseDefenseSessionTest, StartSaveFailureLeavesWarningAndProfileUntouched) {
-  SaveFixture save;
+  raidline::test::TemporaryDirectory save{"raidline-defense-session-"};
   GameFlow flow;
   ASSERT_TRUE(flow.startNewGame("failure", false));
   ASSERT_TRUE(flow.gameSession().triggerDeveloperBaseSiegeWarning());
-  std::ofstream obstruction(save.path);
+  const auto blocked = save.path() / "not-a-directory";
+  std::ofstream obstruction(blocked);
+  ASSERT_TRUE(obstruction);
   obstruction << "not a directory";
   obstruction.close();
-  flow.configurePersistence(save.path);
+  ASSERT_TRUE(std::filesystem::is_regular_file(blocked));
+  flow.configurePersistence(blocked);
   const auto before = profileStateFingerprint(flow.gameSession().profile());
   EXPECT_FALSE(flow.gameSession().startBaseRealtimeDefense(flow.baseWorld()));
   EXPECT_EQ(profileStateFingerprint(flow.gameSession().profile()), before);
@@ -467,7 +524,8 @@ TEST(BaseDefenseSessionTest, FailedBreachSaveRetriesWithoutDoublePublicLoss) {
 
 TEST(BaseDefenseSessionTest,
      SafeCoreMedicalTimersContinueAcrossCheckpointResume) {
-  SaveFixture initialSave, resumedSave;
+  raidline::test::TemporaryDirectory initialSave{"raidline-defense-initial-"};
+  raidline::test::TemporaryDirectory resumedSave{"raidline-defense-resumed-"};
   GameFlow source;
   begin(source);
   ASSERT_TRUE(source.gameSession().baseDefenseActive());
@@ -476,11 +534,11 @@ TEST(BaseDefenseSessionTest,
       MedicalStatusState{BleedingSeverity::Light, 40000U, 1000U, 350U, 500U};
   ASSERT_TRUE(validateProfileState(wounded, publishedContentRegistry()).valid);
   const auto saved =
-      SaveRepository(initialSave.path)
+      SaveRepository(initialSave.path())
           .save(wounded, publishedContentRegistry().contentVersion());
   ASSERT_TRUE(saved.succeeded) << saved.message;
   GameFlow uninterrupted;
-  uninterrupted.configurePersistence(initialSave.path);
+  uninterrupted.configurePersistence(initialSave.path());
   ASSERT_TRUE(uninterrupted.continueGame())
       << uninterrupted.gameSession().persistenceMessage();
   const auto position = uninterrupted.baseWorld().playerPosition();
@@ -512,11 +570,11 @@ TEST(BaseDefenseSessionTest,
   EXPECT_GT(midpoint.activeBaseDefense->medicalTickAccumulatorSeconds, 0.0F);
   EXPECT_GT(midpoint.activeBaseDefense->medicalRandomSequence, 0U);
   const auto copied =
-      SaveRepository(resumedSave.path)
+      SaveRepository(resumedSave.path())
           .save(midpoint, publishedContentRegistry().contentVersion());
   ASSERT_TRUE(copied.succeeded) << copied.message;
   GameFlow resumed;
-  resumed.configurePersistence(resumedSave.path);
+  resumed.configurePersistence(resumedSave.path());
   ASSERT_TRUE(resumed.continueGame())
       << resumed.gameSession().persistenceMessage();
   ASSERT_TRUE(resumed.gameSession().profile().activeBaseDefense);
@@ -553,9 +611,9 @@ TEST(BaseDefenseSessionTest,
 
 TEST(BaseDefenseSessionTest,
      NewSurveyAfterActiveMenuExitClearsOldDefenseRuntime) {
-  SaveFixture save;
+  raidline::test::TemporaryDirectory save{"raidline-defense-session-"};
   GameFlow flow;
-  flow.configurePersistence(save.path);
+  flow.configurePersistence(save.path());
   begin(flow);
   flow.updateBase({}, 0.1F);
   ASSERT_TRUE(flow.baseWorld().baseDefenseActive());
@@ -582,9 +640,9 @@ TEST(BaseDefenseSessionTest,
 
 TEST(BaseDefenseSessionTest,
      ConsecutiveEventsAcrossRestartUseDistinctTransactions) {
-  SaveFixture save;
+  raidline::test::TemporaryDirectory save{"raidline-defense-session-"};
   GameFlow first;
-  first.configurePersistence(save.path);
+  first.configurePersistence(save.path());
   begin(first);
   ASSERT_TRUE(first.gameSession().baseDefenseActive());
   const auto firstId = first.gameSession().profile().activeBaseDefense->eventId;
@@ -602,7 +660,7 @@ TEST(BaseDefenseSessionTest,
   ASSERT_TRUE(first.returnToMainMenu());
 
   GameFlow second;
-  second.configurePersistence(save.path);
+  second.configurePersistence(save.path());
   ASSERT_TRUE(second.continueGame())
       << second.gameSession().persistenceMessage();
   EXPECT_FALSE(second.gameSession().baseDefenseActive());
@@ -630,7 +688,7 @@ TEST(BaseDefenseSessionTest,
   EXPECT_EQ(profileStateFingerprint(second.gameSession().profile()),
             secondResult);
   const auto loaded =
-      SaveRepository(save.path).load(publishedContentRegistry());
+      SaveRepository(save.path()).load(publishedContentRegistry());
   ASSERT_TRUE(loaded.profile) << loaded.message;
   EXPECT_FALSE(loaded.profile->activeBaseDefense);
   EXPECT_EQ(loaded.profile->baseSiege.lastResolvedSequence, secondSequence);

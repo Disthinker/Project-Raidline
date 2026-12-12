@@ -11,6 +11,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "test_temp_directory.h"
 #include "base_defense_checkpoint_writer.h"
 
 namespace {
@@ -412,26 +413,11 @@ TEST(BaseDefenseCheckpointWriterTest,
   EXPECT_EQ(store.versions, (std::vector<std::string>{"v1", "v3"}));
 }
 
-class TemporaryCheckpointDirectory {
-public:
-  TemporaryCheckpointDirectory()
-      : path_{std::filesystem::temp_directory_path() /
-              ("raidline-defense-checkpoint-" +
-               std::to_string(std::chrono::steady_clock::now()
-                                  .time_since_epoch()
-                                  .count()))} {}
-  ~TemporaryCheckpointDirectory() {
-    std::error_code error;
-    std::filesystem::remove_all(path_, error);
-  }
-  std::filesystem::path path_;
-};
-
 TEST(BaseDefenseCheckpointWriterTest,
      AtomicRepositoryPersistsFullProfileWithMeasuredWorkerStages) {
-  TemporaryCheckpointDirectory directory;
+  raidline::test::TemporaryDirectory directory{"raidline-defense-checkpoint-"};
   const ContentRegistry &content = publishedContentRegistry();
-  SaveRepository repository{directory.path_};
+  SaveRepository repository{directory.path()};
   ProfileState profile = makeNewAlphaProfile("checkpoint-round-trip", content);
   const auto originalFingerprint = profileStateFingerprint(profile);
   BaseDefenseCheckpointWriter writer{repository};

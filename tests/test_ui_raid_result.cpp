@@ -1,3 +1,4 @@
+#include "test_software_render_target.h"
 #include "app.h"
 #include "test_temp_directory.h"
 #include "ui_app_persistence_wait.h"
@@ -156,14 +157,13 @@ protected:
         attach(1280, 720); A::text(*app).setLanguage(UiLanguage::English);
     }
     void attach(int width, int height) {
-        surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32); ASSERT_NE(surface, nullptr);
-        renderer = SDL_CreateSoftwareRenderer(surface); ASSERT_NE(renderer, nullptr);
+        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, width, height)) << SDL_GetError();
         ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer, 1280, 720, SDL_LOGICAL_PRESENTATION_LETTERBOX));
         A::attach(*app, renderer, width / 1280.0F);
     }
     void detach() {
         if (app) A::detach(*app);
-        SDL_DestroyRenderer(renderer); SDL_DestroySurface(surface);
+        raidline::test::destroySoftwareRenderTarget(surface, renderer);
         renderer = nullptr; surface = nullptr;
     }
     void TearDown() override {

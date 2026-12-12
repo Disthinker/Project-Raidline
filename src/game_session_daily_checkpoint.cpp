@@ -5,6 +5,9 @@
 
 namespace {
 constexpr float kDailyCheckpointSeconds = 0.25F;
+// Two half-second work ticks share one snapshot. Combat and other changes
+// still request the faster daily cadence and include the latest town state.
+constexpr float kTownCheckpointSeconds = 1.0F;
 constexpr double kMaximumDailySaveLagMilliseconds = 1000.0;
 } // namespace
 
@@ -29,14 +32,14 @@ bool GameSession::prepareBaseDailyFrame(float deltaTime) {
   }
   if (std::isfinite(deltaTime) && deltaTime > 0.0F)
     baseDailyCheckpointElapsed_ =
-        std::min(kDailyCheckpointSeconds,
+        std::min(kTownCheckpointSeconds,
                  baseDailyCheckpointElapsed_ + std::min(deltaTime, 0.1F));
   return true;
 }
 
 void GameSession::finishBaseDailyFrame() {
-  if (worldClockDirty_ &&
-      baseDailyCheckpointElapsed_ >= kDailyCheckpointSeconds)
+  if ((worldClockDirty_ && baseDailyCheckpointElapsed_ >= kDailyCheckpointSeconds) ||
+      (townProgressDirty_ && baseDailyCheckpointElapsed_ >= kTownCheckpointSeconds))
     static_cast<void>(checkpointBaseDaily(false));
 }
 
@@ -52,7 +55,7 @@ bool GameSession::checkpointBaseDaily(bool wait) {
   }
   if (wait && inventoryPersistencePending())
     worldClockDirty_ = true;
-  if (!worldClockDirty_ && !baseDailyWriter_)
+  if (!worldClockDirty_ && !townProgressDirty_ && !baseDailyWriter_)
     return true;
   if (wait && !saveRepository_) {
     const auto validation =
@@ -62,7 +65,7 @@ bool GameSession::checkpointBaseDaily(bool wait) {
       return false;
     }
   }
-  if (worldClockDirty_) {
+  if (worldClockDirty_ || townProgressDirty_) {
     if (saveRepository_) {
       if (!baseDailyWriter_)
         baseDailyWriter_ =
@@ -82,6 +85,7 @@ bool GameSession::checkpointBaseDaily(bool wait) {
       }
     }
     worldClockDirty_ = false; // queued, NOT a claim of durable completion
+    townProgressDirty_ = false;
     worldClockCheckpointElapsedSeconds_ = 0.0F;
     baseDailyCheckpointElapsed_ = 0.0F;
   }
@@ -127,7 +131,8 @@ bool GameSession::drainBaseDailyCheckpoint() {
     return true;
   }
   if (!baseDailyWriter_ &&
-      ((!worldClockDirty_ && !inventoryPersistencePending()) || baseDefenseActive() || alphaRaidActive_))
+      ((!worldClockDirty_ && !townProgressDirty_ && !inventoryPersistencePending()) ||
+       baseDefenseActive() || alphaRaidActive_))
     return true;
   if (!checkpointBaseDaily(true))
     return false;

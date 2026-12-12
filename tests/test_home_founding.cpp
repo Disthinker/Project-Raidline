@@ -6,6 +6,8 @@
 #include "game_flow.h"
 #include "home_founding_domain.h"
 #include "home_town_progress.h"
+#include "home_town_rooms.h"
+#include "test_temp_directory.h"
 #include "economy_domain.h"
 #include "raid_lifecycle.h"
 #include "raid_optics_legacy_fixture.h"
@@ -90,7 +92,12 @@ TEST(HomeFoundingTest, FixedTownFoodTransferAndClearanceSurviveReloadWithoutAWea
 TEST(HomeFoundingTest, FixedTownSearchFinitePerShopAndPoliceGrantOnceAcrossReload) {
   for (const auto room:{"food","supermarket","repair","electronics","pharmacy","clothes","police","market"}) {
     auto profile=makeNewHomeProfile("town-search",content,kFixedHomeTownLayout);
-    if (std::string_view(room)!="market") profile.homeFounding.town.roomId=room;
+    if (std::string_view(room)!="market") {
+      auto &town=profile.homeFounding.town;
+      town.roomId=room;
+      town.hasPlayerPosition=true;
+      town.playerPosition=findHomeTownRoom(room)->doors.front().insidePoint;
+    }
     const auto result=homeTownSearch(profile,content,room);
     ASSERT_TRUE(result.succeeded)<<room<<" "<<result.message;
     const auto saved=deserializeProfileEnvelope(serializeProfileEnvelope(profile,content.contentVersion()),content);
@@ -111,7 +118,9 @@ TEST(HomeFoundingTest, FixedTownSearchFinitePerShopAndPoliceGrantOnceAcrossReloa
 }
 
 TEST(HomeFoundingTest, FixedTownPoliceCanInjureAndRescueBeforeFounding) {
+  raidline::test::TemporaryDirectory dir{"raidline-town-injury-"};
   GameFlow flow;
+  flow.configurePersistence(dir.path());
   ASSERT_TRUE(flow.startNewGame("town-risk",true,kFixedHomeTownLayout));
   auto &world=flow.baseWorld();
   const auto &police=*findHomeTownRoom("police");
@@ -127,7 +136,14 @@ TEST(HomeFoundingTest, FixedTownPoliceCanInjureAndRescueBeforeFounding) {
     const auto &enemy=world.perimeterEnemies().front();
     ASSERT_TRUE(world.restorePlayerBody(enemy.position(),{1,0},0,0,true));
     flow.updateBase({},.05F);
-    damaged=damaged || session.profile().currentHealth<100;
+    if (!damaged && session.profile().currentHealth<100) {
+      damaged=true;
+      ASSERT_TRUE(session.retryBaseDailySave()) << session.persistenceMessage();
+      const auto saved=SaveRepository{dir.path()}.load(content);
+      ASSERT_TRUE(saved.profile) << saved.message;
+      EXPECT_EQ(saved.profile->currentHealth,session.profile().currentHealth);
+      EXPECT_EQ(saved.profile->homeFounding.town.roomId,"police");
+    }
   }
   EXPECT_TRUE(damaged)<<session.persistenceMessage();
   EXPECT_EQ(world.townRoom(),nullptr)<<session.persistenceMessage();
@@ -468,13 +484,8 @@ TEST(HomeFoundingTest, RealMovementCanInspectFoundAndUseTheSelectedBase) {
   ASSERT_TRUE(flow.returnToMainMenu());
 }
 
-TEST(HomeFoundingTest,
-     MalformedFoundingSavesAreRejectedEvenWithValidChecksums) {
-  auto profile = fresh();
-  ASSERT_TRUE(found(profile).succeeded);
-  const auto original = nlohmann::json::parse(
-      serializeProfileEnvelope(profile, content.contentVersion()));
-  auto signedEnvelope = [](nlohmann::json envelope) {
+namespace {
+std::string signedEnvelope(nlohmann::json envelope) {
     std::uint64_t hash = 1469598103934665603ULL;
     for (const unsigned char c : envelope["payload"].dump()) {
       hash ^= c;
@@ -488,7 +499,96 @@ TEST(HomeFoundingTest,
     }
     envelope["payload_checksum"] = checksum;
     return envelope.dump();
-  };
+}
+} // namespace
+
+TEST(HomeFoundingTest, FixedTownValidatesTheFinalBodyPositionBeforeChoosingASaveSlot) {
+  auto profile = makeNewHomeProfile("town-recovery", content, kFixedHomeTownLayout);
+  const auto &room = *findHomeTownRoom("food");
+  auto &town = profile.homeFounding.town;
+  town.roomId = room.id;
+  town.hasPlayerPosition = true;
+  town.playerPosition = room.doors.front().insidePoint;
+  auto &body = profile.basePlayerEffects.emplace();
+  body.scope = {WeaponActionActivity::BaseDaily, kFoundingRegion, std::string{kFoundingRegion.value()}};
+  body.worldSize = room.size;
+  // The body may have moved since the town anchor was recorded.
+  body.playerPosition = {280, 360};
+  const auto good = nlohmann::json::parse(serializeProfileEnvelope(profile, content.contentVersion()));
+  ASSERT_TRUE(deserializeProfileEnvelope(good.dump(), content).profile);
+
+  auto bad = good;
+  bad["payload"]["base_player_effects"]["world_size"]["x"] = room.size.x + 1;
+  EXPECT_FALSE(deserializeProfileEnvelope(signedEnvelope(bad), content).profile);
+  bad = good;
+  // Only the effects checkpoint puts the body inside the shelf.
+  bad["payload"]["base_player_effects"]["player_position"] = {{"x", 160}, {"y", 64}};
+  const auto blocked = signedEnvelope(bad);
+  EXPECT_FALSE(deserializeProfileEnvelope(blocked, content).profile);
+
+  raidline::test::TemporaryDirectory dir;
+  dir.claim("raidline-town-", "blocked-body");
+  const SaveRepository store{dir.path()};
+  std::ofstream{store.primaryPath()} << blocked;
+  std::ofstream{store.backupPath()} << good.dump();
+  GameFlow flow;
+  flow.configurePersistence(dir.path());
+  ASSERT_TRUE(flow.continueGame()) << flow.gameSession().persistenceMessage();
+  EXPECT_EQ(flow.gameSession().lastSaveLoadStatus(), SaveLoadStatus::RecoveredBackup);
+  ASSERT_EQ(flow.baseWorld().townRoom(), &room);
+  EXPECT_EQ(flow.baseWorld().playerPosition().x, body.playerPosition.x);
+  EXPECT_EQ(flow.baseWorld().playerPosition().y, body.playerPosition.y);
+}
+
+TEST(HomeFoundingTest, FixedTownRejectsUnrestorableSavesAndRecoversIndoorBackup) {
+  auto profile=makeNewHomeProfile("town-backup",content,kFixedHomeTownLayout);
+  const auto &food=*findHomeTownRoom("food");
+  auto &town=profile.homeFounding.town;
+  town.roomId=food.id;
+  town.hasPlayerPosition=true;
+  town.playerPosition=food.doors.front().insidePoint;
+  town.depletedRooms.emplace(food.id);
+  const auto original=nlohmann::json::parse(
+      serializeProfileEnvelope(profile,content.contentVersion()));
+  ASSERT_TRUE(deserializeProfileEnvelope(signedEnvelope(original),content).profile);
+  auto corrupt=original;
+  corrupt["payload"]["home_founding"].erase("town");
+  EXPECT_FALSE(deserializeProfileEnvelope(signedEnvelope(corrupt),content).profile);
+  corrupt=original;
+  auto &state=corrupt["payload"]["home_founding"]["town"];
+  state["has_position"]=false;
+  EXPECT_FALSE(deserializeProfileEnvelope(signedEnvelope(corrupt),content).profile);
+  state["has_position"]=true;
+  state["player_x"]=food.size.x+1;
+  EXPECT_FALSE(deserializeProfileEnvelope(signedEnvelope(corrupt),content).profile);
+  // The center is outside the shelf, but the player's feet overlap it.
+  state["player_x"]=180;
+  state["player_y"]=90;
+  EXPECT_FALSE(deserializeProfileEnvelope(signedEnvelope(corrupt),content).profile);
+
+  raidline::test::TemporaryDirectory dir;
+  dir.claim("raidline-town-","invalid-arrival");
+  const SaveRepository store{dir.path()};
+  std::ofstream{store.primaryPath()} << signedEnvelope(corrupt);
+  EXPECT_EQ(store.load(content).status,SaveLoadStatus::Failed);
+  std::ofstream{store.backupPath()} << original.dump();
+  const auto recovered=store.load(content);
+  ASSERT_EQ(recovered.status,SaveLoadStatus::RecoveredBackup);
+  ASSERT_TRUE(recovered.profile);
+  EXPECT_EQ(recovered.profile->homeFounding.town,town);
+  GameFlow flow;
+  flow.configurePersistence(dir.path());
+  ASSERT_TRUE(flow.continueGame()) << flow.gameSession().persistenceMessage();
+  EXPECT_EQ(flow.baseWorld().townRoom(),&food);
+  EXPECT_EQ(flow.gameSession().profile().homeFounding.town,town);
+}
+
+TEST(HomeFoundingTest,
+     MalformedFoundingSavesAreRejectedEvenWithValidChecksums) {
+  auto profile = fresh();
+  ASSERT_TRUE(found(profile).succeeded);
+  const auto original = nlohmann::json::parse(
+      serializeProfileEnvelope(profile, content.contentVersion()));
   auto corrupt = original;
   corrupt["payload"]["home_founding"]["plots"][0]["plot"] = "home_plot.unknown";
   EXPECT_FALSE(

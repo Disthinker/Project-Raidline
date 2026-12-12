@@ -1,3 +1,4 @@
+#include "test_software_render_target.h"
 #include "app.h"
 #include "ui_app_persistence_wait.h"
 #include "test_temp_directory.h"
@@ -117,8 +118,7 @@ protected:
         app=std::make_unique<App>();A::flow(*app).configurePersistence(path);ASSERT_TRUE(A::flow(*app).continueGame());A::frame(*app);A::reset(*app);
     }
     void attach(int width=1280,int height=720){
-        surface=SDL_CreateSurface(width,height,SDL_PIXELFORMAT_RGBA32);ASSERT_NE(surface,nullptr);
-        renderer=SDL_CreateSoftwareRenderer(surface);ASSERT_NE(renderer,nullptr);
+        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, width, height)) << SDL_GetError();
         ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer,1280,720,SDL_LOGICAL_PRESENTATION_LETTERBOX));A::attach(*app,renderer,width/1280.0F);
     }
     void detach(){if(app && renderer)A::detach(*app);SDL_DestroyRenderer(renderer);SDL_DestroySurface(surface);renderer=nullptr;surface=nullptr;}

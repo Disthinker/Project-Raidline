@@ -1,8 +1,8 @@
+#include "test_temp_directory.h"
 #include "raid_visibility_fixture.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -19,29 +19,6 @@
 
 namespace
 {
-class TemporarySaveDirectory
-{
-public:
-    TemporarySaveDirectory()
-        : path_{std::filesystem::temp_directory_path() /
-                ("raidline-alpha-hardening-" + std::to_string(
-                    std::chrono::steady_clock::now()
-                        .time_since_epoch().count()))}
-    {
-    }
-
-    ~TemporarySaveDirectory()
-    {
-        std::error_code error;
-        std::filesystem::remove_all(path_, error);
-    }
-
-    const std::filesystem::path &path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
-
 std::vector<AssetInstanceId> assets(
     const ProfileState &profile,
     const ItemDefinitionId &definitionId)
@@ -276,7 +253,7 @@ void keepPendingAllocation(ProfileState &profile, int cycle)
 
 TEST(AlphaHardeningTest, TenMixedRaidsSurviveRepeatedProcessReloads)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-alpha-hardening-"};
     SaveRepository repository{temporary.path()};
     ProfileState profile = makeNewAlphaProfile(
         "alpha-hardening-sequence",
@@ -470,16 +447,17 @@ TEST(AlphaHardeningTest, StableSeedsReachAllConfigurationsAndEveryRoute)
 
 TEST(AlphaHardeningTest, DeploySaveFailureDoesNotEnterRaidOrMutateProfile)
 {
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-alpha-hardening-"};
+    const auto savePath = temporary.path() / "profile";
     GameSession session;
-    session.configurePersistence(temporary.path());
+    session.configurePersistence(savePath);
     ASSERT_TRUE(session.startNewProfile("alpha-save-failure"));
     const std::uint64_t before = profileStateFingerprint(session.profile());
 
     std::error_code error;
-    std::filesystem::remove_all(temporary.path(), error);
+    std::filesystem::remove_all(savePath, error);
     ASSERT_FALSE(error);
-    std::ofstream blockingFile(temporary.path());
+    std::ofstream blockingFile(savePath);
     blockingFile << "not a directory";
     blockingFile.close();
 

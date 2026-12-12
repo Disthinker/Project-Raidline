@@ -6,9 +6,10 @@
 #include <fmt/format.h>
 
 namespace {
-constexpr SDL_Color mainText{225,222,215,255}, secondaryText{183,182,177,255};
-constexpr SDL_Color brightText{237,231,220,255}, mutedText{189,191,191,255}, selection{230,196,149,255};
-constexpr SDL_Color tray{37,43,47,255}, rule{78,83,86,255};
+constexpr SDL_Color mainText{235,222,196,255}, secondaryText{206,193,168,255};
+constexpr SDL_Color brightText{237,231,220,255}, mutedText{185,171,143,255}, selection{230,196,149,255};
+constexpr SDL_Color tray{56,51,45,255}, rule{119,102,80,255};
+constexpr SDL_Color paperCell{54,52,48,255}, paperLine{93,87,77,255};
 
 void color(SDL_Renderer *renderer, SDL_Color c) {
     SDL_SetRenderDrawColor(renderer,c.r,c.g,c.b,c.a);
@@ -16,6 +17,12 @@ void color(SDL_Renderer *renderer, SDL_Color c) {
 void fill(SDL_Renderer *renderer, SDL_FRect box, SDL_Color c) {
     color(renderer,c);
     SDL_RenderFillRect(renderer,&box);
+}
+void capacityLine(SDL_Renderer *r, SDL_FRect line, int occupied, int capacity) {
+    if (capacity<=0) return;
+    fill(r,line,{89,76,62,255});
+    line.w=std::round(line.w*std::clamp(float(occupied)/capacity,0.f,1.f));
+    fill(r,line,{186,94,78,255});
 }
 void label(SDL_Renderer *renderer, UiTextRenderer &type, SDL_FRect box,
            std::string_view value, int size, SDL_Color c, UiTextAlign align=UiTextAlign::Left, int rows=1) {
@@ -50,10 +57,66 @@ public:
 
 bool App::fieldKitPageOpen() const {
     return gameFlow_.state()==GameFlowState::Base && !openedBaseGroundContainerId_ &&
-        (inventoryOverlayState_.showsExternalContainer() || gameFlow_.activeBaseFacility()==BaseFacilityKind::Storage);
+        (inventoryOverlayState_.isOpen() || gameFlow_.activeBaseFacility()==BaseFacilityKind::Storage);
 }
 bool App::fieldKitActive() const {
     return fieldKit_ && !fieldKitLegacy_ && fieldKitPageOpen();
+}
+
+bool App::profileStashInteractive() const {
+    return fieldKitPageOpen() && gameFlow_.baseWorld().canAccessStash() &&
+        (inventoryOverlayState_.showsExternalContainer() || gameFlow_.activeBaseFacility()==BaseFacilityKind::Storage);
+}
+
+void App::syncFieldKitAccess() {
+    if (!inventoryOverlayState_.isOpen() || !fieldKitPageOpen()) return;
+    const bool access = gameFlow_.baseWorld().canAccessStash();
+    if (access == inventoryOverlayState_.showsExternalContainer()) return;
+
+    // The defense simulation can move the player with the inventory still open.
+    // Never carry a press, drag, menu or warehouse locator across that boundary.
+    if (access) inventoryOverlayState_.openContainerInventory();
+    else inventoryOverlayState_.openPlayerInventory();
+    const int scroll = profilePresentation_.chestScroll;
+    profilePresentation_ = {};
+    profilePresentation_.chestScroll = scroll;
+    profileInventoryInteraction_.reset();
+    clearProfileItemContext();
+    profileAssetSelection_.reset();
+    fieldKitSelection_.reset();
+    fieldKitDetailId_ = 0;
+    fieldKitDetailProgress_ = 0;
+    profileHoverTab_ = -1;
+    profileHoverSeconds_ = 0;
+    pendingInventoryUiEvents_.clear();
+    pendingProfileRightClicks_.clear();
+    if (!access) {
+        inventoryWeaponComponentsOpen_ = false;
+        resetWeaponComponentsUi();
+        profileDetailsAsset_.reset();
+        itemDetailsInteraction_ = {};
+        deviceBatteryDrag_.reset();
+    }
+}
+
+void App::updateFieldKitMotion(float dt) {
+    const bool open = fieldKitActive();
+    if (!fieldKit_ || fieldKitLegacy_ || gameFlow_.state()!=GameFlowState::Base ||
+        openedBaseGroundContainerId_ || (!open && (gameFlow_.activeBaseFacility() ||
+        tacticalMapOpen_ || baseConstructionPanelOpen_ || homeFoundingPrompt_ ||
+        pauseMenu_.isOpen() || baseSiegeWarningVisible() || baseDefenseResultVisible_))) {
+        fieldKitOpenProgress_ = 0.f;
+        return;
+    }
+    if (open && !fieldKitWasOpen_) profilePresentation_.chestScroll = fieldKitCarriedScroll_;
+    // Reversing a Tab press keeps the fold at its current height. A real item
+    // interaction takes precedence over the reveal and uses the final layout.
+    if (fieldKitReducedMotion_ || profileDetailsAsset_ || inventoryWeaponComponentsOpen_ ||
+        profileContextMenu_ || profileInventoryInteraction_.pointerGestureActive()) {
+        fieldKitOpenProgress_ = open ? 1.f : 0.f;
+        return;
+    }
+    fieldKitOpenProgress_ = fieldKitFoldProgress(fieldKitOpenProgress_, open, dt);
 }
 
 void App::renderFieldKitItem(const AssetRecord &asset, SDL_FRect bounds, bool showName, bool showQuantity) {
@@ -99,7 +162,7 @@ void App::renderFieldKitItem(const AssetRecord &asset, SDL_FRect bounds, bool sh
     }
 }
 
-void App::renderFieldKitContents(const ProfileState &profile) {
+void App::renderFieldKitContents(const ProfileState &profile, bool includeStash) {
     const auto &page=fieldKitProjection_;
     const bool zh=uiTextRenderer_.language()==UiLanguage::SimplifiedChinese;
     const auto &content=publishedContentRegistry();
@@ -107,6 +170,14 @@ void App::renderFieldKitContents(const ProfileState &profile) {
     const auto text=[&](SDL_FRect b,std::string_view s,int size,SDL_Color c,UiTextAlign a=UiTextAlign::Left){
         label(renderer_,uiTextRenderer_,b,s,size,c,a);
     };
+    const auto &world=gameFlow_.baseWorld();
+    const auto pos=world.playerPosition();
+    const bool town=world.layout().layoutVersion==kFixedHomeTownLayout;
+    const bool west=town && !world.townRoom() &&
+        std::abs(pos.x - (kHomeTownSurveyCamp.position.x+kHomeTownSurveyCamp.size.x*.5f)) < kHomeTownSurveyCamp.size.x &&
+        std::abs(pos.y - (kHomeTownSurveyCamp.position.y+kHomeTownSurveyCamp.size.y*.5f)) < kHomeTownSurveyCamp.size.y;
+    text(bounds("location"),west ? (zh?"小镇  /  西口":"TOWN  /  WEST GATE") :
+         town ? (zh?"小镇":"TOWN") : (zh?"基地":"BASE"),12,{181,176,170,255});
     const auto stats=bounds("stats");
     text(stats,fmt::format(fmt::runtime(zh?"生命 {}    负重 {:.1f} kg":"HP {}    LOAD {:.1f} kg"),
                            profile.currentHealth,page.weightGrams/1000.0),18,brightText,UiTextAlign::Right);
@@ -122,7 +193,7 @@ void App::renderFieldKitContents(const ProfileState &profile) {
 
     const SDL_FPoint cursor{pointerWorldPosition_ ? pointerWorldPosition_->x : -1,
                             pointerWorldPosition_ ? pointerWorldPosition_->y : -1};
-    const bool allowSlotHover=windowHasInputFocus_ && uiPointerInside_ && !inventoryWeaponComponentsOpen_ &&
+    const bool allowSlotHover=fieldKitActive() && windowHasInputFocus_ && uiPointerInside_ && !inventoryWeaponComponentsOpen_ &&
         !profileContextMenu_ && !profileDetailsAsset_ && !pauseMenu_.isOpen();
     for (const auto &slot : page.slots) {
         const auto b=slot.bounds;
@@ -131,12 +202,12 @@ void App::renderFieldKitContents(const ProfileState &profile) {
         const bool hasMag=asset && page.magazines.contains(asset->instanceId);
         const bool hovered=allowSlotHover && SDL_PointInRectFloat(&cursor,&b);
         fill(renderer_,b,hovered ? selection : rule);
-        fill(renderer_,{b.x+1,b.y+1,b.w-2,b.h-2},{32,38,42,255});
+        fill(renderer_,{b.x+1,b.y+1,b.w-2,b.h-2},paperCell);
         const auto art=SDL_FRect{b.x+5,b.y+2,b.w-(hasMag ? 33.f : 10.f),b.h-4};
         if (asset) {
             renderFieldKitItem(*asset,art,false,false);
         } else {
-            fieldKit_->drawSlotGuide(slot.slot,art,{126,139,142,255});
+            fieldKit_->drawSlotGuide(slot.slot,art,{157,146,125,255});
         }
         const char* shortcut=nullptr;
         switch (slot.slot) {
@@ -168,10 +239,15 @@ void App::renderFieldKitContents(const ProfileState &profile) {
     const auto drop=bounds("ground-drop");
     fill(renderer_,drop,rule);
     fill(renderer_,{drop.x+2,drop.y+2,drop.w-4,drop.h-4},tray);
+    for (float x : {drop.x+9,drop.x+drop.w-13}) {
+        fill(renderer_,{x,drop.y+14,4,12},{125,92,65,255});
+        fill(renderer_,{x,drop.y+14,4,2},{184,147,98,255});
+    }
     text({drop.x,drop.y+8,drop.w,25},"DROP TO BASE GROUND",15,brightText,UiTextAlign::Center);
     const auto personal=bounds("carried-clip");
     bool carried=false;
     for (const auto &grid : page.grids) {
+        if (!grid.carried && !includeStash) continue;
         const auto &v=grid.viewport;
         const auto c=grid.clip;
         const float listX=v.x+v.size.width*v.cellSize+12;
@@ -180,14 +256,18 @@ void App::renderFieldKitContents(const ProfileState &profile) {
         if (grid.carried) {
             carried=true;
             Clip clip(renderer_,personal);
-            text({personal.x,v.y-29,personal.w-96,28},grid.heading,17,mainText);
+            const int capacity=v.size.width*v.size.height;
+            fill(renderer_,{personal.x,v.y-22,4,14},{160,79,64,255});
+            text({personal.x+11,v.y-29,personal.w-105,28},grid.heading,17,mainText);
+            if (uiTextRenderer_.measure(grid.heading,17) < personal.w-184)
+                capacityLine(renderer_,{personal.x+personal.w-158,v.y-16,66,3},grid.occupied,capacity);
             text({personal.x+personal.w-93,v.y-27,90,24},
-                 fmt::format("{} / {}{}",grid.occupied,v.size.width*v.size.height,zh?" 格":""),
+                 fmt::format("{} / {}{}",grid.occupied,capacity,zh?" 格":""),
                  13,secondaryText,UiTextAlign::Right);
             if (showList) {
                 const int limit=std::max(1,int(v.size.height*v.cellSize/24));
                 const auto count=std::min(grid.items.size(),static_cast<std::size_t>(limit));
-                fill(renderer_,{listX,v.y+2,2,float(count)*24},secondaryText);
+                fill(renderer_,{listX,v.y+2,2,float(count)*24},{110,91,66,255});
                 for (std::size_t i=0;i<count;++i) {
                     const auto &item=grid.items[i];
                     const auto *asset=profile.assets.find(item.id);
@@ -195,23 +275,35 @@ void App::renderFieldKitContents(const ProfileState &profile) {
                     const auto &stored=std::get<StoredAssetLocation>(asset->location);
                     const float y=v.y+float(i)*24;
                     const std::string position=fmt::format("{}{}",char('A'+stored.origin.x),stored.origin.y+1);
-                    text({listX+7,y+3,31,21},position,12,secondaryText);
+                    fill(renderer_,{listX+4,y+23,listW-4,1},{72,65,54,255});
+                    text({listX+7,y+3,31,21},position,12,{199,166,119,255});
                     text({listX+36,y,listW-36,24},compactUiItemName(content.item(asset->definitionId),uiTextRenderer_.language()),14,mainText);
                 }
             }
         } else {
-            text(bounds("stash-title"),grid.heading,24,brightText);
-            text(bounds("stash-count"),fmt::format("{} / {}{}",grid.occupied,v.size.width*v.size.height,zh?" 格":""),
-                 14,mutedText,UiTextAlign::Right);
+            text(bounds("stash-title"),grid.heading,24,mainText);
+            const int capacity=v.size.width*v.size.height;
+            text(bounds("stash-count"),fmt::format("{} / {}{}",grid.occupied,capacity,zh?" 格":""),
+                 14,secondaryText,UiTextAlign::Right);
+            if (!page.hasReturns && !page.hasLegacy && capacity>0) {
+                const auto area=bounds("stash-grid");
+                capacityLine(renderer_,{area.x,area.y-20,area.w,3},grid.occupied,capacity);
+            }
         }
         Clip clip(renderer_,c);
-        fill(renderer_,c,grid.carried ? SDL_Color{53,60,64,255} : SDL_Color{44,51,56,255});
-        color(renderer_,grid.carried ? SDL_Color{90,97,99,255} : SDL_Color{76,84,88,255});
+        fill(renderer_,c,paperCell);
+        color(renderer_,paperLine);
         const float step=v.cellSize;
         for(float x=v.x+std::ceil((c.x-v.x)/step)*step;x<c.x+c.w;x+=step)
             SDL_RenderLine(renderer_,x,c.y,x,c.y+c.h);
         for(float y=v.y+std::ceil((c.y-v.y)/step)*step;y<c.y+c.h;y+=step)
             SDL_RenderLine(renderer_,c.x,y,c.x+c.w,y);
+        if (grid.carried) {
+            // Clip the real outer edge only. Scrolling never produces a false rail.
+            const SDL_FRect rim{v.x,v.y,v.size.width*step,v.size.height*step};
+            color(renderer_,rule);
+            SDL_RenderRect(renderer_,&rim);
+        }
         for(const auto &item:grid.items) {
             if (const auto *asset=profile.assets.find(item.id)) {
                 const auto b=item.bounds;
@@ -226,14 +318,15 @@ void App::renderFieldKitContents(const ProfileState &profile) {
         text(personal,"NO CARRIED CONTAINER",16,secondaryText);
     if (page.maxScroll>0) {
         const auto thumb=std::max(24.f,personal.h*personal.h/(personal.h+page.maxScroll));
-        fill(renderer_,{personal.x+personal.w+4,personal.y,3,personal.h},{59,63,66,255});
-        fill(renderer_,{personal.x+personal.w+4,personal.y+(personal.h-thumb)*profilePresentation_.chestScroll/page.maxScroll,3,thumb},secondaryText);
+        fill(renderer_,{personal.x+personal.w+4,personal.y,3,personal.h},{69,59,48,255});
+        fill(renderer_,{personal.x+personal.w+4,personal.y+(personal.h-thumb)*page.view.chestScroll/page.maxScroll,3,thumb},secondaryText);
     }
     const auto footer=bounds("footer");
-    text(footer,zh?"拖放    R 旋转    F 快速转移    右键 操作    Tab 收起":"Drag    R Rotate    F Quick transfer    RMB Actions    Tab Close",14,brightText);
-    text(footer,zh?(fieldKitReducedMotion_?"F2 原版    F3 低动效·开    PgUp / PgDn 翻页":"F2 原版    F3 低动效·关    PgUp / PgDn 翻页"):
-                    (fieldKitReducedMotion_?"F2 Original    F3 Reduced motion ON    PgUp / PgDn":"F2 Original    F3 Reduced motion OFF    PgUp / PgDn"),13,mutedText,UiTextAlign::Right);
-    if (!uiMessage_.empty() && !profilePresentation_.locateAsset) {
+    text(footer,zh?"拖放    R 旋转    右键 操作    Tab 收起":"Drag    R Rotate    RMB Actions    Tab Close",14,brightText);
+    if (includeStash)
+        text(footer,zh?"F 快速转移    PgUp / PgDn 翻页":"F Quick transfer    PgUp / PgDn Pages",
+             14,brightText,UiTextAlign::Right);
+    if (fieldKitActive() && !uiMessage_.empty() && (!includeStash || !profilePresentation_.locateAsset)) {
         fill(renderer_,{330,645,918,24},{33,34,37,255});
         text({335,646,895,23},uiMessage_,14,fieldKitReceiptTick_ && !fieldKitReceiptSucceeded_ ? SDL_Color{255,170,152,255} : brightText);
     }
@@ -242,7 +335,9 @@ void App::renderFieldKitContents(const ProfileState &profile) {
         if(profile.medicalStatus.bleeding!=BleedingSeverity::None)
             status=localizeUiText(uiTextRenderer_.language(),profile.medicalStatus.bleeding==BleedingSeverity::Heavy?"HEAVY BLEEDING":"LIGHT BLEEDING");
         if(profile.medicalStatus.legFractured) status+="  "+localizeUiText(uiTextRenderer_.language(),"LEG FRACTURE");
-        text({584,31,375,35},status,16,{255,155,140,255},UiTextAlign::Right);
+        if (gameSession_.baseDefenseActive())
+            text({404,54,556,24},status,14,{255,155,140,255},UiTextAlign::Center);
+        else text({584,31,375,35},status,16,{255,155,140,255},UiTextAlign::Right);
     }
 }
 
@@ -270,7 +365,10 @@ void App::renderFieldKitDetail(const ProfileState &profile,float dt) {
     b.y-=2*std::round(4*(1-t));
     const Uint8 alpha=static_cast<Uint8>(185+70*t);
     fill(renderer_,{b.x+4,b.y+4,b.w,b.h},{9,11,13,alpha});
-    fill(renderer_,b,{58,60,61,alpha});
+    fill(renderer_,b,{48,46,41,alpha});
+    color(renderer_,{128,106,78,alpha});
+    SDL_RenderRect(renderer_,&b);
+    brackets(renderer_,b,{188,158,110,255});
     fill(renderer_,{b.x,b.y,6,b.h},{170,88,77,255});
     const float x=b.x+82;
     const auto title=localizeUiText(language,def.displayName);

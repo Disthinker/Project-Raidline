@@ -1,3 +1,4 @@
+#include "test_software_render_target.h"
 #include "app.h"
 #include "grenade_domain.h"
 #include "noise_decoy_fixture.h"
@@ -27,9 +28,7 @@ struct NoiseDecoyUiTestAccess
     static void sector(App &a, std::size_t sector) { a.throwableWheelSelected_=sector; }
     static void attach(App &a, SDL_Renderer *renderer) { a.renderer_=renderer; EXPECT_TRUE(a.uiTextRenderer_.initialize(renderer)); }
     static void detach(App &a) {
-        a.indoorInformationLayer_.reset();
-        a.indoorShadowMask_.reset();
-        a.uiTextRenderer_.shutdown();
+        a.releaseRenderResources();
         a.renderer_=nullptr;
     }
     static void aim(App &a) {
@@ -38,6 +37,16 @@ struct NoiseDecoyUiTestAccess
     }
     static void details(App &a, AssetInstanceId id) { a.profileDetailsAsset_=id; a.renderProfileWeaponDetails(); }
     static void drawWorld(App &a) { EXPECT_TRUE(a.renderIndoorInformationLayer({0,0,1280,720})) << SDL_GetError(); }
+    static void installTerrain(App &a) {
+        // This fixture bypasses App::init. Supply the same opaque ground to
+        // both render passes and recreate it for each SDL renderer.
+        auto *ground = SDL_CreateSurface(8, 8, SDL_PIXELFORMAT_RGBA32);
+        ASSERT_NE(ground, nullptr);
+        EXPECT_TRUE(SDL_FillSurfaceRect(ground, nullptr, SDL_MapSurfaceRGB(ground, 54, 60, 48)));
+        a.backgroundTexture_ = Texture{SDL_CreateTextureFromSurface(a.renderer_, ground)};
+        SDL_DestroySurface(ground);
+        ASSERT_TRUE(a.backgroundTexture_.valid());
+    }
     static void drawLitScene(App &a) { a.renderUnscopedRaidWorld(); }
     static void visibilityWorld(App &a, bool withWall = false) {
         RaidWorldConfig config; config.noiseDecoyEnabled=true; config.grenadeEnabled=true;
@@ -108,12 +117,12 @@ protected:
         app=std::make_unique<App>(); Access::flow(*app).configurePersistence(path);
         ASSERT_TRUE(Access::flow(*app).continueGame()); ASSERT_TRUE(Access::flow(*app).deploy());
         Access::frame(*app);Access::aim(*app);
-        surface=SDL_CreateSurface(1280,720,SDL_PIXELFORMAT_RGBA32);ASSERT_NE(surface,nullptr);
-        renderer=SDL_CreateSoftwareRenderer(surface);ASSERT_NE(renderer,nullptr);Access::attach(*app,renderer);
+        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, 1280, 720)) << SDL_GetError();
+        Access::attach(*app,renderer);
     }
     void TearDown() override {
         if(app)Access::detach(*app);
-        SDL_DestroyRenderer(renderer);SDL_DestroySurface(surface);app.reset();SDL_Quit();
+        raidline::test::destroySoftwareRenderTarget(surface, renderer);app.reset();SDL_Quit();
         std::error_code error;std::filesystem::remove_all(path,error);
     }
     auto &session() { return Access::session(*app); }
@@ -309,6 +318,7 @@ TEST_F(GrenadeUiTest, IlluminationWorldShowsTheLitOpeningAcrossWindowSizes)
         ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer, 1280, 720, SDL_LOGICAL_PRESENTATION_LETTERBOX));
         Access::attach(*app, renderer);
         clear();
+        Access::installTerrain(*app);
         // Compare the lit opening with the actual terrain behind the wall.
         // Drawing just the information layer leaves the clear color under that wall.
         Access::drawLitScene(*app);
@@ -317,6 +327,7 @@ TEST_F(GrenadeUiTest, IlluminationWorldShowsTheLitOpeningAcrossWindowSizes)
             Uint8 red{}, green{}, blue{}, alpha{};
             EXPECT_TRUE(SDL_ReadSurfacePixel(surface, x * size.width / 1280,
                 y * size.height / 720, &red, &green, &blue, &alpha));
+            EXPECT_GE(alpha, 248) << size.width << " px, at " << x << "," << y;
             return red;
         };
         EXPECT_GT(readRed(1080, 180), readRed(1050, 280));

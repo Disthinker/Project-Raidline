@@ -240,8 +240,11 @@ bool validateFan(const RaidVisibilityProjection &view, PrepareTriangle prepare)
                 // concave notch, including bridges ending exactly on a seam.
                 middleDelta = {q.x - p.x, q.y - p.y};
                 const auto &edge = middleDelta;
-                const float length=std::hypot(edge.x,edge.y);
-                std::array<float,4> cuts{0,1}; std::size_t count=2;
+                // Only the two seam rays can add interior cuts. The segment
+                // endpoints already have their final order, even if a cut
+                // rounds onto an endpoint.
+                std::array<float, 4> cuts{};
+                std::size_t count = 1;
                 auto *const cutData = cuts.data();
                 bool radialStep=false;
                 const auto *const lastRay = seamRays.data() + seamRays.size();
@@ -260,7 +263,10 @@ bool validateFan(const RaidVisibilityProjection &view, PrepareTriangle prepare)
                 }
                 if (!radialStep)
                 {
-                    std::sort(cutData,cutData+count);
+                    if (count == 3 && cutData[2] < cutData[1])
+                        std::swap(cutData[1], cutData[2]);
+                    cutData[count++] = 1.0F;
+                    const float length = std::hypot(edge.x, edge.y);
                     for (std::size_t n=1;n<count;++n)
                     {
                         const float a=cutData[n-1], b=cutData[n];
@@ -640,7 +646,7 @@ bool RaidVisibilityBoundsQuery::ordinaryBoundsVisible(Rect rect) const noexcept
 
 bool RaidVisibilityBoundsQuery::pointVisible(Vec2 point) const noexcept
 {
-    if (!valid_ || !finite(point) || smoke_.blocks(observer_, point))
+    if (!valid_ || !finite(point) || smoke_.blocks(observer_, point) || triangles_.empty())
         return false;
     const auto contains = [point](Vec2 minimum, Vec2 maximum) {
         return point.x >= minimum.x && point.x <= maximum.x &&
@@ -652,16 +658,17 @@ bool RaidVisibilityBoundsQuery::pointVisible(Vec2 point) const noexcept
             triangle.edges[1].overlaps(point, 0, 0, triangle.sign) &&
             triangle.edges[2].overlaps(point, 0, 0, triangle.sign);
     };
+    const auto *const triangles = triangles_.data();
     if (!triangleGroups_.empty())
     {
-        for (const auto &group : triangleGroups_)
-            if (contains(group.minimum, group.maximum) &&
-                std::any_of(triangles_.begin() + group.first,
-                    triangles_.begin() + group.end, inTriangle))
+        const auto *const end = triangleGroups_.data() + triangleGroups_.size();
+        for (auto group = triangleGroups_.data(); group != end; ++group)
+            if (contains(group->minimum, group->maximum) &&
+                std::any_of(triangles + group->first, triangles + group->end, inTriangle))
                 return true;
         return false;
     }
-    return std::any_of(triangles_.begin(), triangles_.end(), inTriangle);
+    return std::any_of(triangles, triangles + triangles_.size(), inTriangle);
 }
 
 RaidIlluminatedObservation::RaidIlluminatedObservation(

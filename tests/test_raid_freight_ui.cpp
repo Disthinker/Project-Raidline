@@ -1,3 +1,4 @@
+#include "test_software_render_target.h"
 #include "app.h"
 #include "test_temp_directory.h"
 #include "ui_item_context_presentation.h"
@@ -72,8 +73,7 @@ protected:
     }
     void TearDown() override {
         if (renderer) Access::detach(*app);
-        SDL_DestroyRenderer(renderer);
-        SDL_DestroySurface(surface);
+        raidline::test::destroySoftwareRenderTarget(surface, renderer);
         app.reset();
         SDL_Quit();
         ASSERT_NO_THROW(directory.cleanup());
@@ -150,15 +150,11 @@ protected:
     void capture(int width, int height, const char *filename) {
         if (renderer) {
             Access::detach(*app);
-            SDL_DestroyRenderer(renderer);
-            SDL_DestroySurface(surface);
+            raidline::test::destroySoftwareRenderTarget(surface, renderer);
             renderer = nullptr;
             surface = nullptr;
         }
-        surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32);
-        ASSERT_NE(surface, nullptr);
-        renderer = SDL_CreateSoftwareRenderer(surface);
-        ASSERT_NE(renderer, nullptr);
+        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, width, height)) << SDL_GetError();
         ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer, 1280, 720, SDL_LOGICAL_PRESENTATION_LETTERBOX));
         Access::attach(*app, renderer, width);
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);

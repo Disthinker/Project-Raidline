@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -10,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "test_temp_directory.h"
 #include "alpha_content_ids.h"
 #include "base_manufacturing_domain.h"
 #include "raid_lifecycle.h"
@@ -18,29 +18,6 @@
 
 namespace
 {
-class TemporarySaveDirectory
-{
-public:
-    TemporarySaveDirectory()
-        : path_{std::filesystem::temp_directory_path() /
-                ("raidline-save-test-" + std::to_string(
-                    std::chrono::steady_clock::now()
-                        .time_since_epoch().count()))}
-    {
-    }
-
-    ~TemporarySaveDirectory()
-    {
-        std::error_code error;
-        std::filesystem::remove_all(path_, error);
-    }
-
-    const std::filesystem::path &path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
-
 std::string testSaveChecksum(std::string_view text)
 {
     std::uint64_t hash = 1469598103934665603ULL;
@@ -192,7 +169,7 @@ TEST(FieldMedicalSaveTest, FieldMedicalContent70RoundTripsPartialMedicalChargesW
 TEST(FieldMedicalSaveTest, FieldMedicalUpgradeKeepsBothSourcesImmutableAndStopsArchivingCurrentContent)
 {
     const auto &content = publishedContentRegistry();
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-save-test-"};
     std::filesystem::create_directories(temporary.path());
     SaveRepository repository{temporary.path()};
     auto profile = makeNewAlphaProfile("medical-upgrade-rolling", content);
@@ -234,7 +211,7 @@ TEST(FieldMedicalSaveTest, FieldMedicalUpgradeProtectsOldSourcesBeforePendingRai
 {
     const auto &content = publishedContentRegistry();
     const auto oldContent = contentBeforeRunner("raid-credential-extraction-content-69");
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-save-test-"};
     std::filesystem::create_directories(temporary.path());
     SaveRepository repository{temporary.path()};
     auto profile = makeNewAlphaProfile("medical-upgrade-pending", oldContent);
@@ -266,7 +243,7 @@ TEST(FieldMedicalSaveTest, FieldMedicalUpgradeProtectsOldSourcesBeforePendingRai
 TEST(FieldMedicalSaveTest, FieldMedicalUpgradeRecoversOldBackupAndPreservesCorruptPrimaryBytes)
 {
     const auto &content = publishedContentRegistry();
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-save-test-"};
     std::filesystem::create_directories(temporary.path());
     SaveRepository repository{temporary.path()};
     const auto profile = makeNewAlphaProfile("medical-upgrade-recovery", content);
@@ -295,7 +272,7 @@ TEST(FieldMedicalSaveTest, FieldMedicalUpgradeArchiveConflictRejectsWriteWithout
     for (const bool blockBackup : {false, true})
     {
         SCOPED_TRACE(blockBackup ? "backup archive" : "primary archive");
-        TemporarySaveDirectory temporary;
+        raidline::test::TemporaryDirectory temporary{"raidline-save-test-"};
         std::filesystem::create_directories(temporary.path());
         SaveRepository repository{temporary.path()};
         auto profile = makeNewAlphaProfile("medical-upgrade-conflict", content);
@@ -322,7 +299,7 @@ TEST(FieldMedicalSaveTest, FieldMedicalUpgradeArchiveConflictRejectsWriteWithout
 TEST(FieldMedicalSaveTest, FieldMedicalUpgradeArchiveCreationFailureLeavesRecoverySourcesUntouched)
 {
     const auto &content = publishedContentRegistry();
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-save-test-"};
     std::filesystem::create_directories(temporary.path());
     SaveRepository repository{temporary.path()};
     const auto profile = makeNewAlphaProfile("medical-upgrade-create-failure", content);
@@ -344,7 +321,7 @@ TEST(FieldMedicalSaveTest, FieldMedicalUpgradeArchiveCreationFailureLeavesRecove
 TEST(FieldMedicalSaveTest, FieldMedicalUpgradeDoesNotArchiveInvalidOldContentOrOrdinaryCurrentSaves)
 {
     const auto &content = publishedContentRegistry();
-    TemporarySaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-save-test-"};
     std::filesystem::create_directories(temporary.path());
     SaveRepository repository{temporary.path()};
     auto profile = makeNewAlphaProfile("medical-invalid-old-content", content);

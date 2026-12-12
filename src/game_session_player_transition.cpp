@@ -1,3 +1,4 @@
+#include "home_perimeter_domain.h"
 #include "game_session.h"
 #include "home_town_progress.h"
 #include "base_world.h"

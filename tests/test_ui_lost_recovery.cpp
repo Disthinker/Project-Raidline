@@ -1,3 +1,5 @@
+#include "test_fill_container.h"
+#include "test_software_render_target.h"
 #include "app.h"
 #include "test_temp_directory.h"
 #include "ui_app_persistence_wait.h"
@@ -100,14 +102,13 @@ protected:
         open();
     }
     void attach(int width, int height) {
-        surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32); ASSERT_NE(surface, nullptr);
-        renderer = SDL_CreateSoftwareRenderer(surface); ASSERT_NE(renderer, nullptr);
+        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, width, height)) << SDL_GetError();
         ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer, 1280, 720, SDL_LOGICAL_PRESENTATION_LETTERBOX));
         A::attach(*app, renderer, width / 1280.0F);
     }
     void detach() {
         if (app) A::detach(*app);
-        SDL_DestroyRenderer(renderer); SDL_DestroySurface(surface); renderer = nullptr; surface = nullptr;
+        raidline::test::destroySoftwareRenderTarget(surface, renderer); renderer = nullptr; surface = nullptr;
     }
     void TearDown() override {
         detach(); app.reset(); SDL_Quit();
@@ -367,8 +368,7 @@ TEST_F(UiLostRecoveryTest, FullStashKeepsTheWholeReadyTaskAndAllowsRetryAfterSpa
     start(record()); ensureRecoveredRoot(); ready(); control(C::Task);
     const auto taskId = profile().recoveryTask->taskId; std::vector<AssetInstanceId> fillers;
     const auto &filler = content.item(alpha_content::ammunition);
-    while (const auto origin = findFirstProfileFit(profile(), content, ProfileContainerId::stash(), filler, ItemOrientation::Degrees0))
-        fillers.push_back(profile().assets.create(filler, StoredAssetLocation{ProfileContainerId::stash(), *origin}, 1));
+    fillers = raidline::test::fillContainer(profile(), content, ProfileContainerId::stash(), filler);
     ++profile().revision; A::refresh(*app); ASSERT_TRUE(validateProfileState(profile(), content).valid);
     const auto fp = profileStateFingerprint(profile()); control(C::Collect);
     ASSERT_TRUE(profile().recoveryTask); EXPECT_EQ(profile().recoveryTask->taskId, taskId);
@@ -458,8 +458,7 @@ TEST_F(UiLostRecoveryTest, TaskReadinessChangesInvalidateAnArmedCancellation) {
 TEST_F(UiLostRecoveryTest, CapacityChangeWithoutARevisionCannotReuseAnOldCollectionPress) {
     start(record()); ensureRecoveredRoot(); ready(); control(C::Task); down(C::Collect);
     const auto &filler = content.item(alpha_content::ammunition);
-    while (const auto origin = findFirstProfileFit(profile(), content, ProfileContainerId::stash(), filler, ItemOrientation::Degrees0))
-        static_cast<void>(profile().assets.create(filler, StoredAssetLocation{ProfileContainerId::stash(), *origin}, 1));
+    raidline::test::fillContainer(profile(), content, ProfileContainerId::stash(), filler);
     const auto fp = profileStateFingerprint(profile()); up(C::Collect);
     EXPECT_TRUE(profile().recoveryTask); EXPECT_EQ(profileStateFingerprint(profile()), fp);
 }

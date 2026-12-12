@@ -11,6 +11,7 @@
 
 inline constexpr std::uint32_t kLegacyHomeSurveyLayout = 2U;
 inline constexpr std::uint32_t kFixedHomeTownLayout = 3U;
+inline constexpr Vec2 kHomePlayerSize{40.F, 52.F};
 
 struct HomeTownEnemyState {
   std::uint32_t localId{};

@@ -1,10 +1,10 @@
+#include "test_temp_directory.h"
 #include "base_defense_preparation.h"
 #include "base_defense_positions.h"
 #include "base_fortification_domain.h"
 #include "base_siege_domain.h"
 #include "game_flow.h"
 #include "profile_ui_test_wait.h"
-#include <chrono>
 #include <filesystem>
 #include <gtest/gtest.h>
 
@@ -28,11 +28,6 @@ ProfileState prepared() {
     EXPECT_TRUE(validateProfileState(p, content).valid);
     return p;
 }
-struct Store {
-    std::filesystem::path path = std::filesystem::temp_directory_path() /
-        ("raidline-auto-wood-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    ~Store() { std::error_code ec; std::filesystem::remove_all(path, ec); }
-};
 }
 
 TEST(BaseAutoFortificationTest, FrozenSidesSelectTwoStableOwnersNotThreeWavesOrReserves) {
@@ -181,15 +176,15 @@ TEST(BaseAutoFortificationTest, RealTimeAndAutomaticAreMutuallyExclusive) {
 
 TEST(BaseAutoFortificationTest, SaveFailureRetryAndReloadCommitOneWholeOutcome) {
     auto p = prepared();
-    Store store;
-    SaveRepository repository{store.path};
+    raidline::test::TemporaryDirectory store{"raidline-auto-wood-"};
+    SaveRepository repository{store.path()};
     ASSERT_TRUE(repository.save(p, content.contentVersion()).succeeded);
     GameFlow flow;
-    flow.configurePersistence(store.path);
+    flow.configurePersistence(store.path());
     ASSERT_TRUE(flow.continueGame());
     const auto before = profileStateFingerprint(flow.gameSession().profile());
     const auto plan = flow.gameSession().baseAutoDefensePlan();
-    const auto obstruction = store.path / "profile.tmp.json";
+    const auto obstruction = store.path() / "profile.tmp.json";
     ASSERT_TRUE(std::filesystem::create_directory(obstruction));
     EXPECT_FALSE(flow.gameSession().executeBaseAutoDefense("auto").succeeded);
     EXPECT_EQ(profileStateFingerprint(flow.gameSession().profile()), before);
@@ -200,7 +195,7 @@ TEST(BaseAutoFortificationTest, SaveFailureRetryAndReloadCommitOneWholeOutcome) 
     EXPECT_EQ(profileStateFingerprint(*disk.profile), profileStateFingerprint(flow.gameSession().profile()));
     for (auto id : plan.participatingFortifications) EXPECT_EQ(disk.profile->baseFortifications.instances.at(id).durability, 90U);
     GameFlow reload;
-    reload.configurePersistence(store.path);
+    reload.configurePersistence(store.path());
     ASSERT_TRUE(reload.continueGame());
     const auto after = profileStateFingerprint(reload.gameSession().profile());
     EXPECT_TRUE(reload.gameSession().executeBaseAutoDefense("retry").alreadyCommitted);
@@ -211,10 +206,10 @@ TEST(BaseAutoFortificationTest, SavedPresetUsesSamePlanAtDeadlineAndCannotRepeat
     auto p = prepared();
     p.baseSiege.autoDefensePresetSaved = true;
     const auto plan = queryBaseAutoDefense(p, content);
-    Store store;
-    ASSERT_TRUE(SaveRepository{store.path}.save(p, content.contentVersion()).succeeded);
+    raidline::test::TemporaryDirectory store{"raidline-auto-wood-"};
+    ASSERT_TRUE(SaveRepository{store.path()}.save(p, content.contentVersion()).succeeded);
     GameFlow flow;
-    flow.configurePersistence(store.path);
+    flow.configurePersistence(store.path());
     ASSERT_TRUE(flow.continueGame());
     flow.gameSession().advanceBaseWorldClock(181);
     ASSERT_TRUE(waitForProfileUiDurability(flow.gameSession()));

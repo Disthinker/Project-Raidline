@@ -1,4 +1,6 @@
 #include "player_effects_checkpoint.h"
+#include "home_town_progress.h"
+#include "home_town_rooms.h"
 #include "profile_state.h"
 #include <algorithm>
 #include <bit>
@@ -90,6 +92,22 @@ ProfileValidationResult validateBasePlayerEffectsRecovery(const BasePlayerEffect
         !nonnegative(r.controlRemainingSeconds,10) || !nonnegative(r.impactSlowRemainingSeconds,10) ||
         !nonnegative(r.medicalTickAccumulatorSeconds,1) || !nonnegative(r.dailyDamageProtectionSeconds,10))
         return fail("invalid Base player effect scope or body recovery");
+    // Restoring effects places the body after restoring the town scene. A
+    // newer, valid body position need not be identical to the town anchor.
+    if (r.scope.activity == WeaponActionActivity::BaseDaily &&
+        r.scope.baseSiteDefinitionId == kFoundingRegion &&
+        profile.homeFounding.layoutVersion == kFixedHomeTownLayout)
+    {
+        const auto &id = profile.homeFounding.town.roomId;
+        const auto *room = id.empty() ? nullptr : findHomeTownRoom(id);
+        static const Vec2 outdoorSize = HomeRegionLayout{}.worldSize;
+        const Vec2 extent = room ? room->size : outdoorSize;
+        const Vec2 center{r.playerPosition.x + kHomePlayerSize.x / 2,
+                          r.playerPosition.y + kHomePlayerSize.y / 2};
+        if (r.worldSize.x != extent.x || r.worldSize.y != extent.y ||
+            !validHomeTownArrival(id, center, kHomePlayerSize, extent))
+            return fail("invalid town player body recovery");
+    }
     if (r.dailyActiveWeaponSlot != EquipmentSlotKind::PrimaryWeapon && r.dailyActiveWeaponSlot != EquipmentSlotKind::SecondaryWeapon && r.dailyActiveWeaponSlot != EquipmentSlotKind::Sidearm)
         return fail("invalid Base active weapon recovery");
     if (r.scope.activity == WeaponActionActivity::BaseDefense && (r.dailyCommandSequence || r.dailyWeaponFaultSequence || r.dailyMedicalRandomSequence || r.dailyWoundRandomSequence || r.dailyDamageProtectionSeconds))

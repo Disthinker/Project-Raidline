@@ -1,6 +1,6 @@
 # Project Raidline 构建与测试
 
-最后核对：2026-08-15。
+2026-12-12 更新了测试分组和定向验证说明。
 
 ## Windows 支持环境
 
@@ -11,11 +11,10 @@
 - Generator/配置/目标：Ninja / Debug / `x64-windows`
 - 代码页：UTF-8
 
-Developer Shell 初始化会改变当前目录，因此必须显式返回仓库：
+在本次工作树的根目录初始化开发环境，保留当前路径。
 
 ```powershell
-& 'E:\WorkPlace\VS 2022\IDE\Common7\Tools\Launch-VsDevShell.ps1' -Arch amd64 -HostArch amd64
-Set-Location -LiteralPath 'E:\WorkPlace\Projects\C\Project RaidLine'
+& 'E:\WorkPlace\VS 2022\IDE\Common7\Tools\Launch-VsDevShell.ps1' -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
 chcp 65001
 $env:VCPKG_ROOT = 'E:\WorkPlace\VS 2022\IDE\VC\vcpkg'
 ```
@@ -28,7 +27,22 @@ cmake --build --preset windows-debug
 ctest --test-dir build/windows-debug --output-on-failure -j 8
 ```
 
-当前 `codex/core-extraction-alpha-slice-0` 的精确代码提交 `d046753` 在重新配置和完整增量构建后注册 550 个 CTest，550/550 通过。射击/命中/GameplayWorld/GameSession/GameFlow 专项 102/102 通过；GitHub 范围检测、Windows 和 Ubuntu CI 全部成功。真实窗口与手感验收由用户在自动化完成后统一执行，开发代理不自行打开游戏，也不把进程存活冒烟当作人工验收。
+## 如何只跑一个模块
+
+按 `cmake/RaidlineTests.cmake` 中的源文件找到所属程序，再按用例名过滤。以下命令在已配置并完整构建过的目录中使用，示例只跑固定小镇的建家与读档用例。
+
+```powershell
+cmake --build --preset windows-debug --target BaseServiceTests
+ctest --test-dir build/windows-debug -R '^HomeFoundingTest[.]FixedTown' --no-tests=error --output-on-failure
+```
+
+- 新测试源优先加入同一层、依赖相同的已有程序。各源文件单独编译，每个用例仍由 CTest 单独启动，失败可以独立重跑。
+- 有耗时上限的程序标记 `TIMED`，在 `cmake/GameplayTimingTests.cmake` 核对需要独占运行的用例。普通功能用例继续并行。
+- 调整分组后，在完整构建目录运行 `ctest --test-dir build/windows-debug --show-only=json-v1`，核对 `--gtest_filter` 没有遗漏或重复，计时用例保留 `RUN_SERIAL`。使用自定义预设时，把示例里的预设和构建目录一并换成实际值。
+
+## 历史验证记录
+
+`codex/core-extraction-alpha-slice-0` 的精确代码提交 `d046753` 在重新配置和完整增量构建后注册 550 个 CTest，550/550 通过。射击/命中/GameplayWorld/GameSession/GameFlow 专项 102/102 通过；GitHub 范围检测、Windows 和 Ubuntu CI 全部成功。真实窗口与手感验收由用户在自动化完成后统一执行，开发代理不自行打开游戏，也不把进程存活冒烟当作人工验收。
 
 `codex/rl-inv-003-ammo-stack-merge` 吸收 `origin/main@c7a3931` 后重新配置并完成 55 步增量全目标构建；RL-INV-003 精确新增行为 8/8、广义库存/鼠标 37/37、全量 CTest 558/558 通过。精确 merge head `0523b3d` 的范围检测、Windows 和 Ubuntu CI 全部成功。
 

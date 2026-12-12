@@ -15,6 +15,7 @@ namespace raidline::test {
 class TemporaryDirectory {
 public:
     TemporaryDirectory() = default;
+    explicit TemporaryDirectory(std::string_view prefix) { claim(prefix, "test"); }
     TemporaryDirectory(const TemporaryDirectory &) = delete;
     TemporaryDirectory &operator=(const TemporaryDirectory &) = delete;
     TemporaryDirectory(TemporaryDirectory &&) = delete;

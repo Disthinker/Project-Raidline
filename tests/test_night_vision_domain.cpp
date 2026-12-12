@@ -1,3 +1,4 @@
+#include "test_fill_container.h"
 #include "base_ground_domain.h"
 #include "economy_domain.h"
 #include "lost_raid_domain.h"
@@ -107,8 +108,7 @@ TEST_F(NightVisionDomainTest, FullStashRejectsUnmountThenDeviceAndCellReturnToge
     const auto &battery = content.item(kCell);
     const auto stash = ProfileContainerId::stash();
     std::vector<AssetInstanceId> filler;
-    while (const auto fit = findFirstProfileFit(profile, content, stash, battery, ItemOrientation::Degrees0))
-        filler.push_back(profile.assets.create(battery, StoredAssetLocation{stash, *fit}, 1));
+    filler = raidline::test::fillContainer(profile, content, stash, battery);
     const auto full = profileStateFingerprint(profile);
     EXPECT_FALSE(queryHelmetDeviceChange(profile, content, {helmet, 0}).canCommit);
     EXPECT_FALSE(executeHelmetDeviceChange(profile, content, {helmet, 0}, {profile.revision, "full"}).succeeded);

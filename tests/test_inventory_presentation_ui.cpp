@@ -1,13 +1,18 @@
+#include "test_software_render_target.h"
+#include "test_temp_directory.h"
 #include "app.h"
 #include "authored_player_sprite.h"
 #include "ui_app_persistence_wait.h"
 #include "alpha_content_ids.h"
+#include "ui_pixel_font.h"
 #include <gtest/gtest.h>
+#include <array>
 #include <chrono>
 #include <cstring>
 #include <cstdlib>
 #include <memory>
 #include <fstream>
+#include <vector>
 #include <SDL3_image/SDL_image.h>
 
 struct InventoryPresentationUiTestAccess
@@ -65,6 +70,7 @@ struct InventoryPresentationUiTestAccess
     }
     static void detach(App &a)
     {
+        a.fieldKit_.reset();
         for (auto &t : a.inventoryItemTextures_)
             t.reset();
         a.playerAtlas_.reset();a.uiTextRenderer_.shutdown();
@@ -74,6 +80,51 @@ struct InventoryPresentationUiTestAccess
     {
         a.uiTextRenderer_.setLanguage(language);
         a.renderProfileInventory(true, false);
+    }
+    static void attachFieldKit(App &a)
+    {
+        const auto assets = std::filesystem::path{__FILE__}.parent_path().parent_path() / "assets";
+        a.fieldKit_ = UiFieldCanvas::create(a.renderer_, assets);
+        ASSERT_NE(a.fieldKit_, nullptr);
+        ASSERT_TRUE(a.uiTextRenderer_.loadPixelFont(assets / UiPixelFont::asset));
+    }
+    static void walkAcrossBoundary(App &a, bool returning)
+    {
+        auto &world = flow(a).baseWorld();
+        BaseInput input;
+        input.moveDown = !returning;
+        input.moveUp = returning;
+        for (int i = 0; i < 30 && world.canAccessStash() != returning; ++i)
+            static_cast<void>(world.update(input, .1f));
+        ASSERT_EQ(world.canAccessStash(), returning);
+    }
+    static void reopenAcrossBoundary(App &a, bool returning)
+    {
+        close(a);
+        wait(a);
+        ASSERT_FALSE(isOpen(a));
+        a.updateFieldKitMotion(a.fieldKitReducedMotion_ ? 0.f : .28f);
+        EXPECT_FLOAT_EQ(a.fieldKitOpenProgress_, 0.f);
+        ASSERT_NO_FATAL_FAILURE(walkAcrossBoundary(a, returning));
+        if (returning) open(a);
+        else a.inventoryOverlayState_.openPlayerInventory();
+    }
+    static void syncAccess(App &a) { a.syncFieldKitAccess(); }
+    static bool acceptsStash(App &a) { return a.profileStashInteractive(); }
+    static void reduceMotion(App &a) { a.fieldKitReducedMotion_ = true; }
+    static float progress(const App &a) { return a.fieldKitOpenProgress_; }
+    static void advanceMotion(App &a, float dt) { a.updateFieldKitMotion(dt); }
+    static const auto &projection(const App &a) { return a.fieldKitProjection_; }
+    static UiFieldCanvas &canvas(App &a) { return *a.fieldKit_; }
+    static void drawFieldKit(App &a, float dt)
+    {
+        const bool stash = a.inventoryOverlayState_.showsExternalContainer();
+        a.updateFieldKitMotion(dt);
+        ASSERT_TRUE(SDL_RenderClear(a.renderer_));
+        a.renderProfileInventory(stash, false);
+        ASSERT_TRUE(SDL_RenderPresent(a.renderer_));
+        ASSERT_TRUE(a.fieldKitActive());
+        EXPECT_EQ(a.fieldKitProjection_.includeStash, stash);
     }
     static void texture(App &a, SDL_Texture *texture)
     {
@@ -121,12 +172,9 @@ using A = InventoryPresentationUiTestAccess;
 class InventoryPresentationUiTest : public testing::Test
 {
   protected:
+    raidline::test::TemporaryDirectory temporary{"raidline-inventory-presentation-"};
+    const std::filesystem::path &path = temporary.path();
     std::unique_ptr<App> app;
-    std::filesystem::path path =
-        std::filesystem::temp_directory_path() /
-        ("raidline-inventory-presentation-" +
-         std::to_string(
-             std::chrono::steady_clock::now().time_since_epoch().count()));
     AssetInstanceId rifle{}, bag{}, loot{};
     SDL_Surface *surface{};
     SDL_Renderer *renderer{};
@@ -164,12 +212,9 @@ class InventoryPresentationUiTest : public testing::Test
     {
         if (app)
             A::detach(*app);
-        SDL_DestroyRenderer(renderer);
-        SDL_DestroySurface(surface);
+        raidline::test::destroySoftwareRenderTarget(surface, renderer);
         app.reset();
         SDL_Quit();
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
     }
     void pointer(InventoryPointerEventType type, MousePosition p)
     {
@@ -196,15 +241,215 @@ class InventoryPresentationUiTest : public testing::Test
     }
     void render(int width = 1280, int height = 720)
     {
-        surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32);
-        ASSERT_NE(surface, nullptr);
-        renderer = SDL_CreateSoftwareRenderer(surface);
-        ASSERT_NE(renderer, nullptr);
+        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, width, height)) << SDL_GetError();
         A::attach(*app, renderer);
         const auto v = UiViewport::fromWindow(width, height);
         SDL_SetRenderScale(renderer, v.scale, v.scale);
     }
 };
+TEST_F(InventoryPresentationUiTest, ReopeningFieldKitUsesCurrentAccessFromFirstFrameWithoutMovingCarriedCells)
+{
+    auto prepared = profile();
+    static_cast<void>(prepared.assets.create(
+        publishedContentRegistry().item(ItemDefinitionId{"item.container.chest_rig_assault"}),
+        EquippedAssetLocation{EquipmentSlotKind::ChestRig}));
+    reload(std::move(prepared));
+    render();
+    ASSERT_NO_FATAL_FAILURE(A::attachFieldKit(*app));
+    const auto layout = [&] {
+        std::vector<std::array<float, 4>> boxes;
+        const auto &page = A::projection(*app);
+        for (const auto &slot : page.slots)
+            boxes.push_back({slot.bounds.x, slot.bounds.y, slot.bounds.w, slot.bounds.h});
+        for (const auto &grid : page.grids) {
+            if (!grid.carried) continue;
+            boxes.push_back({grid.clip.x, grid.clip.y, grid.clip.w, grid.clip.h});
+            for (const auto &item : grid.items)
+                boxes.push_back({item.bounds.x, item.bounds.y, item.bounds.w, item.bounds.h});
+        }
+        return boxes;
+    };
+    A::drawFieldKit(*app, .38f);
+    const auto initial = layout();
+    ASSERT_EQ(initial.size(), 11u); // Eight slots, rig, backpack and one carried item.
+    EXPECT_EQ(initial[8], (std::array<float, 4>{351, 229, 180, 144}));
+    EXPECT_EQ(initial[9], (std::array<float, 4>{351, 440, 288, 192}));
+    ASSERT_EQ(A::projection(*app).grids.size(), 3u);
+    ASSERT_FLOAT_EQ(A::progress(*app), 1.f);
+    for (bool returning : {false, true}) {
+        ASSERT_NO_FATAL_FAILURE(A::reopenAcrossBoundary(*app, returning));
+        A::drawFieldKit(*app, 1.f / 60.f);
+        EXPECT_EQ(A::acceptsStash(*app), returning);
+        EXPECT_EQ(A::projection(*app).grids.size(), returning ? 3u : 2u);
+        EXPECT_GT(A::progress(*app), 0.f);
+        EXPECT_LT(A::progress(*app), 1.f);
+        EXPECT_EQ(layout(), initial);
+        A::drawFieldKit(*app, .36f);
+        EXPECT_FLOAT_EQ(A::progress(*app), 1.f);
+        EXPECT_EQ(A::projection(*app).grids.size(), returning ? 3u : 2u);
+        EXPECT_EQ(layout(), initial);
+    }
+}
+
+TEST_F(InventoryPresentationUiTest, FieldKitRollKeepsSixtyPercentSpeedAcrossRefreshRates)
+{
+    render();
+    ASSERT_NO_FATAL_FAILURE(A::attachFieldKit(*app));
+    // At 0.6x, 220 ms and 160 ms span exactly 22 and 16 steps at 60 Hz.
+    for (const int hz : {60, 120, 180}) {
+        SCOPED_TRACE(hz);
+        const float dt = 1.f / hz;
+        const int opening = 22 * hz / 60;
+        const int closing = 16 * hz / 60;
+        A::open(*app);
+        ASSERT_FLOAT_EQ(A::progress(*app), 0.f);
+        for (int i = 1; i < opening; ++i) {
+            A::advanceMotion(*app, dt);
+            EXPECT_NEAR(A::progress(*app), float(i) / opening, 1e-5f);
+        }
+        A::advanceMotion(*app, dt);
+        ASSERT_FLOAT_EQ(A::progress(*app), 1.f);
+        A::close(*app);
+        ASSERT_NO_FATAL_FAILURE(A::wait(*app));
+        ASSERT_FALSE(A::isOpen(*app));
+        for (int i = 1; i < closing; ++i) {
+            A::advanceMotion(*app, dt);
+            EXPECT_NEAR(A::progress(*app), 1.f - float(i) / closing, 1e-5f);
+        }
+        A::advanceMotion(*app, dt);
+        ASSERT_FLOAT_EQ(A::progress(*app), 0.f);
+    }
+}
+
+TEST_F(InventoryPresentationUiTest, FieldKitAdditionalSamplesPreserveSimulationAndRestorePixels)
+{
+    render();
+    ASSERT_NO_FATAL_FAILURE(A::attachFieldKit(*app));
+    ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer,1280,720,SDL_LOGICAL_PRESENTATION_STRETCH));
+    auto &canvas = A::canvas(*app);
+    A::advanceMotion(*app, 11.f / 60.f);
+    const float phase = A::progress(*app);
+    const auto revision = profile().revision;
+    const bool stash = A::acceptsStash(*app);
+    SDL_Texture *target = SDL_GetRenderTarget(renderer);
+    ASSERT_TRUE(canvas.beginFoldFrame());
+    ASSERT_TRUE(SDL_SetRenderDrawColor(renderer,10,20,30,255));
+    ASSERT_TRUE(SDL_RenderClear(renderer));
+    ASSERT_TRUE(canvas.drawSheet(true,stash,phase,[] {}));
+    // An opaque mark rendered after the page must survive every replay.
+    const SDL_FRect marker{20,320,10,10};
+    ASSERT_TRUE(SDL_SetRenderDrawColor(renderer,188,123,56,255));
+    ASSERT_TRUE(SDL_RenderFillRect(renderer,&marker));
+    ASSERT_TRUE(canvas.endFoldFrame(phase));
+    ASSERT_EQ(SDL_GetRenderTarget(renderer),target);
+    const auto frame = [&] {
+        EXPECT_TRUE(SDL_FlushRenderer(renderer));
+        const auto *bytes = static_cast<const Uint8 *>(surface->pixels);
+        return std::vector<Uint8>(bytes,bytes + surface->pitch*surface->h);
+    };
+    const auto original = frame();
+    ASSERT_TRUE(canvas.replayFold(fieldKitFoldProgress(phase,true,1.f/120.f)));
+    const auto middle = frame();
+    EXPECT_NE(middle,original);
+    const auto offset = 325*surface->pitch + 25*4;
+    EXPECT_EQ(middle[offset],188);
+    ASSERT_TRUE(canvas.replayFold(phase));
+    EXPECT_EQ(frame(),original);
+    EXPECT_EQ(SDL_GetRenderTarget(renderer),target);
+    EXPECT_FLOAT_EQ(A::progress(*app),phase);
+    EXPECT_EQ(profile().revision,revision);
+    EXPECT_EQ(A::acceptsStash(*app),stash);
+}
+
+TEST_F(InventoryPresentationUiTest, ReducedMotionFieldKitOpensImmediatelyAndRejectsStaleStashHits)
+{
+    render();
+    ASSERT_NO_FATAL_FAILURE(A::attachFieldKit(*app));
+    A::reduceMotion(*app);
+    A::drawFieldKit(*app, 0);
+    ASSERT_FLOAT_EQ(A::progress(*app), 1.f);
+    const auto fingerprint = profileStateFingerprint(profile());
+    const MousePosition stashItem{958, 338}, nextPage{1200, 589};
+    A::right(*app, stashItem);
+    ASSERT_TRUE(A::menu(*app));
+    ASSERT_EQ(A::menu(*app)->instanceId, rifle);
+    A::cancel(*app);
+    click(nextPage);
+    ASSERT_EQ(A::view(*app).originFor(ProfileContainerId::stash()), (GridPosition{8, 0}));
+    ASSERT_NO_FATAL_FAILURE(A::reopenAcrossBoundary(*app, false));
+    A::drawFieldKit(*app, 0);
+    ASSERT_FLOAT_EQ(A::progress(*app), 1.f);
+    EXPECT_FALSE(A::acceptsStash(*app));
+    const auto &grids = A::projection(*app).grids;
+    ASSERT_EQ(grids.size(), 1u);
+    ASSERT_TRUE(grids.front().carried);
+    ASSERT_EQ(grids.front().items.size(), 1u);
+    const auto item = grids.front().items.front();
+    ASSERT_EQ(item.id, loot);
+    click(nextPage);
+    page(1);
+    EXPECT_EQ(A::view(*app).originFor(ProfileContainerId::stash()), (GridPosition{}));
+    A::right(*app, stashItem);
+    EXPECT_FALSE(A::menu(*app));
+    pointer(InventoryPointerEventType::LeftButtonDown, {item.bounds.x + 5, item.bounds.y + 5});
+    pointer(InventoryPointerEventType::Motion, {870, 201});
+    ASSERT_TRUE(A::gesture(*app).activeDragVisual());
+    EXPECT_FALSE(A::gesture(*app).hoveredTarget());
+    pointer(InventoryPointerEventType::LeftButtonUp, {870, 201});
+    EXPECT_EQ(profileStateFingerprint(profile()), fingerprint);
+}
+
+TEST_F(InventoryPresentationUiTest, OpenFieldKitSwitchesStashImmediatelyAtBoundaryAndCancelsStaleDrag)
+{
+    render();
+    ASSERT_NO_FATAL_FAILURE(A::attachFieldKit(*app));
+    A::drawFieldKit(*app, .38f);
+    const auto startingProfile = profile();
+    const auto original = profileStateFingerprint(profile());
+    const auto bagBox = A::projection(*app).grids.back().clip;
+    pointer(InventoryPointerEventType::LeftButtonDown, {958, 338});
+    pointer(InventoryPointerEventType::Motion, {966, 356});
+    ASSERT_TRUE(A::gesture(*app).activeDragVisual());
+
+    for (bool returning : {false, true}) {
+        ASSERT_NO_FATAL_FAILURE(A::walkAcrossBoundary(*app, returning));
+        A::syncAccess(*app);
+        EXPECT_FALSE(A::gesture(*app).pointerGestureActive());
+        EXPECT_FALSE(A::gesture(*app).hoveredTarget());
+        A::drawFieldKit(*app, 0);
+        EXPECT_FLOAT_EQ(A::progress(*app), 1.f);
+        EXPECT_EQ(A::acceptsStash(*app), returning);
+        ASSERT_EQ(A::projection(*app).grids.size(), returning ? 2u : 1u);
+        const auto after = A::projection(*app).grids.back().clip;
+        EXPECT_EQ(after.x, bagBox.x);
+        EXPECT_EQ(after.y, bagBox.y);
+        A::right(*app, {958, 338});
+        EXPECT_EQ(A::menu(*app).has_value(), returning);
+    }
+    EXPECT_EQ(profileStateFingerprint(profile()), original);
+    A::close(*app);
+    EXPECT_FALSE(A::menu(*app));
+    A::wait(*app);
+    ASSERT_FALSE(A::isOpen(*app));
+    A::advanceMotion(*app, .06f);
+    const float closing = A::progress(*app);
+    EXPECT_NEAR(closing, 1.f - .06f * .6f / .16f, 1e-5f);
+    EXPECT_FALSE(A::acceptsStash(*app));
+    A::open(*app);
+    A::drawFieldKit(*app, .02f);
+    EXPECT_NEAR(A::progress(*app), closing + .02f * .6f / .22f, 1e-5f);
+    EXPECT_TRUE(A::acceptsStash(*app));
+    EXPECT_FALSE(A::menu(*app));
+    // Closing persists the walk. The only changes allowed in this profile
+    // are the current position and facing, both from the live world.
+    auto expected = startingProfile;
+    ASSERT_TRUE(expected.basePlayerEffects);
+    const auto &world = A::flow(*app).baseWorld();
+    expected.basePlayerEffects->playerPosition = world.playerPosition();
+    expected.basePlayerEffects->facingDirection = world.playerFacingDirection();
+    EXPECT_EQ(profileStateFingerprint(profile()), profileStateFingerprint(expected));
+}
+
 TEST_F(InventoryPresentationUiTest, AuthoredWorldFramesMatchBothAtlasDirectionsAtTheOriginalFootAnchor)
 {
     render();

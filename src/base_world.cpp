@@ -1,11 +1,13 @@
 #include "base_world.h"
 #include "enemy_attack_contact.h"
 #include "base_defense_positions.h"
+#include "home_town_progress.h"
 #include "raid_camera.h"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -15,6 +17,24 @@
 
 namespace
 {
+struct FacilityBinding
+{
+    BaseFacilityKind kind;
+    std::string_view id;
+    bool placeable;
+};
+
+constexpr FacilityBinding facilityBindings[]{
+    {BaseFacilityKind::Storage, "base_facility.warehouse", true},
+    {BaseFacilityKind::Supply, "base_facility.supply", false},
+    {BaseFacilityKind::Allocation, "base_facility.allocation", false},
+    {BaseFacilityKind::Medical, "base_facility.medical", true},
+    {BaseFacilityKind::Dormitory, "base_facility.dormitory", true},
+    {BaseFacilityKind::KitchenWater, "base_facility.kitchen_water", true},
+    {BaseFacilityKind::Workshop, "base_facility.workshop", true},
+    {BaseFacilityKind::RaidGate, "base_facility.raid_gate", false},
+    {BaseFacilityKind::Generator, "base_facility.generator", true}};
+
 bool pointInside(Vec2 point, const ContentRect &rect) noexcept
 {
     return point.x >= rect.position.x && point.y >= rect.position.y &&
@@ -151,34 +171,29 @@ BaseFacilityAccessGeometry baseFacilityAccessGeometry(
         facility.bounds.size);
 }
 
+std::optional<BaseFacilityDefinitionId> baseFacilityPlacementId(BaseFacilityKind kind)
+{
+    for (const auto &binding : facilityBindings)
+        if (binding.placeable && binding.kind == kind)
+            return BaseFacilityDefinitionId{std::string{binding.id}};
+    return std::nullopt;
+}
+
+std::optional<BaseFacilityKind> baseFacilityPlacementKind(
+    const BaseFacilityDefinitionId &definitionId) noexcept
+{
+    for (const auto &binding : facilityBindings)
+        if (binding.placeable && binding.id == definitionId.value())
+            return binding.kind;
+    return std::nullopt;
+}
+
 std::optional<BaseFacilityWorkSocketProjection>
 baseFacilityWorkSocket(const BaseFacility &facility) noexcept
 {
-    std::optional<BaseFacilityDefinitionId> definitionId;
-    switch (facility.kind)
-    {
-    case BaseFacilityKind::Storage:
-        definitionId = BaseFacilityDefinitionId{"base_facility.warehouse"};
-        break;
-    case BaseFacilityKind::Medical:
-        definitionId = BaseFacilityDefinitionId{"base_facility.medical"};
-        break;
-    case BaseFacilityKind::Dormitory:
-        definitionId = BaseFacilityDefinitionId{"base_facility.dormitory"};
-        break;
-    case BaseFacilityKind::KitchenWater:
-        definitionId = BaseFacilityDefinitionId{
-            "base_facility.kitchen_water"};
-        break;
-    case BaseFacilityKind::Workshop:
-        definitionId = BaseFacilityDefinitionId{"base_facility.workshop"};
-        break;
-    case BaseFacilityKind::Supply:
-    case BaseFacilityKind::Allocation:
-    case BaseFacilityKind::RaidGate:
-    case BaseFacilityKind::Generator:
-        return std::nullopt;
-    }
+    if (facility.kind == BaseFacilityKind::Generator) return std::nullopt;
+    const auto definitionId = baseFacilityPlacementId(facility.kind);
+    if (!definitionId) return std::nullopt;
     return projectBaseFacilityWorkSocket(
         *definitionId,
         {facility.bounds.position.x + facility.bounds.size.x * 0.5F,
@@ -280,12 +295,10 @@ void BaseWorld::rebuildSite(std::string_view siteDefinitionId)
                      {{origin.x + 650.0F, origin.y + 40.0F},
                       {300.0F, 130.0F}}}};
     if (layout_.layoutVersion == kFixedHomeTownLayout && !surveying()) {
-        constexpr std::array<std::string_view,9> definitions{
-            "base_facility.warehouse","base_facility.supply","base_facility.allocation",
-            "base_facility.medical","base_facility.dormitory","base_facility.kitchen_water",
-            "base_facility.workshop","base_facility.raid_gate","base_facility.generator"};
         for (auto &facility : facilities_) {
-            const auto center=homeTownFacilityCenter(plotId_,definitions[static_cast<unsigned>(facility.kind)]);
+            const auto binding = std::ranges::find(facilityBindings, facility.kind, &FacilityBinding::kind);
+            if (binding == std::end(facilityBindings)) continue;
+            const auto center = homeTownFacilityCenter(plotId_, binding->id);
             if (center) facility.bounds.position={
                 origin.x+center->x*layout_.baseParcel.size.x-facility.bounds.size.x/2,
                 origin.y+center->y*layout_.baseParcel.size.y-facility.bounds.size.y/2};
@@ -729,16 +742,10 @@ bool BaseWorld::setTownRoom(std::string_view id, Vec2 center,
                             std::span<const HomeTownEnemyState> saved, bool initialized)
 {
     if (layout_.layoutVersion != kFixedHomeTownLayout || baseDefense_) return false;
+    if (!validHomeTownArrival(id, center, playerSize_, layout_.worldSize)) return false;
     const auto *room = id.empty() ? nullptr : findHomeTownRoom(id);
-    if (!id.empty() && !room) return false;
     const Vec2 extent = room ? room->size : layout_.worldSize;
     const Rect body{{center.x - playerSize_.x / 2, center.y - playerSize_.y / 2}, playerSize_};
-    if (!std::isfinite(center.x) || !std::isfinite(center.y) ||
-        body.position.x < 0 || body.position.y < 0 ||
-        center.x + playerSize_.x / 2 > extent.x || center.y + playerSize_.y / 2 > extent.y)
-        return false;
-    if (room && std::ranges::any_of(room->walls,[&](const Rect &wall){return isCollision(wall,body);}))
-        return false;
     if (!room && townRoom_) {
         const bool staticOverlap=std::ranges::any_of(layout_.movementBlockers,[&](const ContentRect &wall) {
             return isCollision(body,{wall.position,wall.size});

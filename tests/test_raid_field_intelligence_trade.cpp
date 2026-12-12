@@ -1,3 +1,4 @@
+#include "test_fill_container.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -610,8 +611,7 @@ TEST(RaidFieldIntelligenceTradeTest, ClosedCacheRejectsOrdinaryPickupDirectMoveA
     EXPECT_EQ(profileStateFingerprint(profile), beforeBypass);
 
     std::vector<AssetInstanceId> padding;
-    while (const auto available = findFirstProfileFit(profile, current, bag, filler, ItemOrientation::Degrees0))
-        padding.push_back(profile.assets.create(filler, StoredAssetLocation{bag, *available}));
+    padding = raidline::test::fillContainer(profile, current, bag, filler);
     ASSERT_FALSE(padding.empty());
     const auto full = profileStateFingerprint(profile);
     EXPECT_EQ(collectRaidFieldCache(profile, current, {profile.revision, "full"}, view, key).error, DomainErrorCode::Capacity);

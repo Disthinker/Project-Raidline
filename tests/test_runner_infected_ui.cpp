@@ -1,3 +1,4 @@
+#include "test_software_render_target.h"
 #include "app.h"
 #include "enemy_variant.h"
 #include "ui_localization.h"
@@ -61,17 +62,14 @@ protected:
     {
         ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
         app = std::make_unique<App>();
-        surface = SDL_CreateSurface(1280, 720, SDL_PIXELFORMAT_RGBA32);
-        ASSERT_NE(surface, nullptr);
-        renderer = SDL_CreateSoftwareRenderer(surface);
-        ASSERT_NE(renderer, nullptr);
+        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, 1280, 720)) << SDL_GetError();
         ASSERT_TRUE(Access::attach(*app, renderer));
         Access::language(*app, UiLanguage::SimplifiedChinese);
     }
     void TearDown() override
     {
         if (app) Access::detach(*app);
-        SDL_DestroyRenderer(renderer); SDL_DestroySurface(surface);
+        raidline::test::destroySoftwareRenderTarget(surface, renderer);
         app.reset(); SDL_Quit();
     }
     void stage(RaidWorldConfig config, Vec2 target = {800, 190})

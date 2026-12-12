@@ -1207,6 +1207,8 @@ public:
         const RaidSpaceDefinitionId &id) const;
 
 private:
+    struct Reader;
+
     std::map<FortificationDefinitionId, FortificationDefinition> fortifications_;
     std::string contentVersion_;
     std::vector<std::string> publishedResources_;

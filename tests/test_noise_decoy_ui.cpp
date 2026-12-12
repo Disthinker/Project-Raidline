@@ -1,3 +1,4 @@
+#include "test_software_render_target.h"
 #include "app.h"
 #include "raid_camera.h"
 #include "alpha_content_ids.h"
@@ -55,7 +56,8 @@ protected:
         ASSERT_NE(id,0U);ASSERT_TRUE(SaveRepository(path).save(p,c.contentVersion()).succeeded);
         app=std::make_unique<App>();A::flow(*app).configurePersistence(path);ASSERT_TRUE(A::flow(*app).continueGame());
         ASSERT_TRUE(A::flow(*app).deploy());A::frame(*app);A::aim(*app);
-        surface=SDL_CreateSurface(1280,720,SDL_PIXELFORMAT_RGBA32);ASSERT_NE(surface,nullptr);renderer=SDL_CreateSoftwareRenderer(surface);ASSERT_NE(renderer,nullptr);A::attach(*app,renderer);
+        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, 1280, 720)) << SDL_GetError();
+        A::attach(*app,renderer);
     }
     void TearDown()override{if(app)A::detach(*app);SDL_DestroyRenderer(renderer);SDL_DestroySurface(surface);app.reset();SDL_Quit();std::error_code ec;std::filesystem::remove_all(path,ec);}
     void clear(){SDL_SetRenderDrawColor(renderer,24,29,30,255);SDL_RenderClear(renderer);}

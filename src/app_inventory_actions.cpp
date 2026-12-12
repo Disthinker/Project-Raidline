@@ -1,0 +1,1004 @@
+#include "app.h"
+#include "app_view_support.h"
+#include "app_inventory_layout.h"
+#include "ui_field_canvas.h"
+#include "ui_pixel_font.h"
+#include "content_registry.h"
+#include "developer_range_panel.h"
+#include "profile_container_presentation.h"
+#include "raid_tactical_map_presentation.h"
+#include <fmt/core.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <optional>
+#include <utility>
+#include <type_traits>
+#include <variant>
+#include <string>
+
+using namespace raidline::view;
+
+void App::openRaidSceneContainer(AssetInstanceId id)
+{
+    profileInventoryInteraction_.reset();
+    clearProfileItemContext();
+    openedRaidSceneContainerId_ = id;
+    inventoryOverlayState_.openContainerInventory();
+    input_.suppressPrimaryPointerUntilRelease();
+    const auto *root = gameSession_.profile().assets.find(id);
+    const auto *pursuit = lostWeaponPursuit(gameSession_.profile());
+    const auto *corpse = root ? std::get_if<RaidCorpseContainerAssetLocation>(&root->location) : nullptr;
+    if (gameSession_.isRaidFreightCrate(id))
+        uiMessage_ = "FREIGHT CRATE OPENED | WORLD CONTINUES";
+    else if (corpse && corpse->sourceKind == RaidCorpseSourceKind::ArmedScavenger)
+        uiMessage_ = "SCAVENGER CORPSE OPENED | WORLD CONTINUES";
+    else if (corpse && corpse->sourceKind == RaidCorpseSourceKind::FireSupport)
+        uiMessage_ = "TEAMMATE CORPSE OPENED | WORLD CONTINUES";
+    else
+        uiMessage_ = corpse || (pursuit && pursuit->corpseAssetId == id)
+            ? "CORPSE OPENED | WORLD CONTINUES" : "SCENE CONTAINER OPENED | WORLD CONTINUES";
+}
+
+void App::closeInventory()
+{
+    // A close request immediately discards old pointer targets and selections.
+    // The visible page still waits for its durable confirmation below.
+    inventoryWeaponComponentsOpen_ = false;
+    resetWeaponComponentsUi();
+    profileDetailsAsset_.reset(); itemDetailsInteraction_ = {}; deviceBatteryDrag_.reset();
+    inventoryInteraction_.reset();
+    profileInventoryInteraction_.reset();
+    const int carriedScroll = fieldKitActive() ? profilePresentation_.chestScroll : 0;
+    profilePresentation_ = {};
+    clearProfileItemContext();
+    profileAssetSelection_.reset();
+    input_.suppressPrimaryPointerUntilRelease();
+
+    const auto status=gameSession_.baseDefenseActive()?gameSession_.baseDefenseCheckpointStatus():gameSession_.baseDailyCheckpointStatus();
+    const bool failedBrowsingExit=gameFlow_.state()==GameFlowState::Base && !gameSession_.inventoryPersistencePending() &&
+        (status.failed || gameSession_.baseDailySaveBlocked() || gameSession_.baseDefenseSaveBlocked());
+    if(!failedBrowsingExit && inventoryOverlayState_.isOpen() && deferInventoryBarrier([this]{closeInventory();})) {
+        profilePresentation_.chestScroll = carriedScroll;
+        return;
+    }
+    if (fieldKitActive()) fieldKitCarriedScroll_ = carriedScroll;
+    // These IDs retain the external page's rendering identity while waiting;
+    // clearing them early would switch a ground-container view to the Stash.
+    openedBaseGroundContainerId_.reset();
+    openedRaidSceneContainerId_.reset();
+
+    inventoryOverlayState_.close();
+}
+
+void App::handleInventoryCancel()
+{
+    if (inventoryWeaponComponentsOpen_ || profileDetailsAsset_)
+    {
+        resetWeaponComponentsUi();
+        inventoryWeaponComponentsOpen_ = false;
+        profileDetailsAsset_.reset(); itemDetailsInteraction_ = {}; deviceBatteryDrag_.reset();
+        input_.suppressPrimaryPointerUntilRelease();
+        return;
+    }
+    if (profileContextMenu_.has_value())
+    {
+        clearProfileItemContext();
+        return;
+    }
+    if (profileInventoryInteraction_.pointerGestureActive())
+    {
+        profileInventoryInteraction_.cancelPointerGesture();
+        uiMessage_.clear();
+        return;
+    }
+    if (inventoryInteraction_.pointerGestureActive())
+    {
+        inventoryInteraction_.cancelPointerGesture();
+        return;
+    }
+
+    closeInventory();
+}
+
+const UiFieldCanvas *App::activeProfileCanvas() const
+{
+    return fieldKitActive() ? fieldKit_.get() : nullptr;
+}
+
+void App::handleProfileInventoryUiEvent(
+    const InventoryUiEvent &event,
+    bool inRaid)
+{
+    if (const auto *pointer = std::get_if<InventoryPointerEvent>(&event)) {
+        profilePresentationPointer_ = pointer->position;
+        if (profileMenuReleaseGuard_) {
+            if (pointer->type == InventoryPointerEventType::LeftButtonUp)
+                profileMenuReleaseGuard_ = false;
+            return;
+        }
+    } else if (profileMenuReleaseGuard_ &&
+               !std::holds_alternative<InventoryNavigationEvent>(event)) return;
+    if (profileContextMenu_) {
+        if (const auto *pointer = std::get_if<InventoryPointerEvent>(&event)) {
+            handleProfileContextMenuPointer(*pointer, inRaid);
+            return;
+        }
+        if (const auto *partial = std::get_if<InventoryPartialTransferEvent>(&event)) {
+            handleProfileContextMenuPointer(
+                {InventoryPointerEventType::LeftButtonDown, partial->pointerPosition}, inRaid);
+            return;
+        }
+        if (std::holds_alternative<InventoryNavigationEvent>(event))
+            clearProfileItemContext();
+        else return; // F / rotate cannot operate through a menu.
+    }
+    if (inventoryWeaponComponentsOpen_)
+    {
+        if (const auto *pointer = std::get_if<InventoryPointerEvent>(&event)) {
+            const auto kind = pointer->type == InventoryPointerEventType::LeftButtonDown ? UiComponentEventKind::Down :
+                pointer->type == InventoryPointerEventType::LeftButtonUp ? UiComponentEventKind::Up : UiComponentEventKind::Move;
+            handleWeaponComponentsEvent(kind, {pointer->position.x, pointer->position.y});
+            if (kind != UiComponentEventKind::Move) input_.suppressPrimaryPointerUntilRelease();
+        } else if (const auto *nav = std::get_if<InventoryNavigationEvent>(&event))
+            handleWeaponComponentsEvent(UiComponentEventKind::Wheel, {nav->position.x, nav->position.y}, nav->pageDelta);
+        return;
+    }
+    if (profileDetailsAsset_)
+    {
+        if (const auto *pointer = std::get_if<InventoryPointerEvent>(&event)) {
+            handleProfileDetailsPointer(*pointer, inRaid);
+            if (pointer->type != InventoryPointerEventType::Motion) input_.suppressPrimaryPointerUntilRelease();
+        } else if (const auto *navigation = std::get_if<InventoryNavigationEvent>(&event)) {
+            handleProfileDetailsNavigation(*navigation);
+        }
+        return;
+    }
+
+    const std::optional<AssetInstanceId> externalContainerId = inRaid
+        ? openedRaidSceneContainerId_
+        : openedBaseGroundContainerId_;
+    const bool includeStash = !inRaid && profileStashInteractive();
+    const ProfileState &profile = gameSession_.profileForInventoryPresentation();
+    if (handleProfilePresentationEvent(event, includeStash,
+                                       externalContainerId))
+        return;
+
+    if (std::holds_alternative<InventoryRotateEvent>(event))
+    {
+        if (profileInventoryInteraction_.rotatePointerItemClockwise())
+        {
+            uiMessage_ = "ROTATED";
+        }
+        return;
+    }
+    if (std::holds_alternative<InventoryQuickTransferEvent>(event))
+    {
+        if (inRaid && !externalContainerId)
+        {
+            return;
+        }
+        const auto &quick = std::get<InventoryQuickTransferEvent>(event);
+        if (!quick.pointerPosition.has_value())
+        {
+            return;
+        }
+        const auto hit =
+            profileAssetHitAt(profile, *quick.pointerPosition, includeStash,
+                              externalContainerId, &profilePresentation_, activeProfileCanvas());
+        if (!hit.has_value() || hit->asset == nullptr)
+        {
+            return;
+        }
+        const AssetRecord &asset = *hit->asset;
+        const ItemDefinition &definition =
+            publishedContentRegistry().item(asset.definitionId);
+        if (const auto equipmentTarget = queryProfileQuickEquipTarget(
+                profile,
+                publishedContentRegistry(),
+                asset.instanceId); equipmentTarget && !(inRaid && externalContainerId))
+        {
+            executeProfileDrop(
+                ProfileDropRequest{
+                    ProfileDragSource{
+                        asset.instanceId,
+                        profile.revision,
+                        asset.location,
+                        0,
+                        asset.orientation},
+                    *equipmentTarget},
+                inRaid);
+            return;
+        }
+        if (!includeStash && !externalContainerId.has_value())
+        {
+            uiMessage_ = "NO QUICK-TRANSFER DESTINATION";
+            gameAudio_.play(SoundEventId::UiDeny);
+            return;
+        }
+        std::vector<ProfileContainerId> destinations;
+        if (externalContainerId.has_value())
+        {
+            const auto *stored = std::get_if<StoredAssetLocation>(
+                &asset.location);
+            const bool sourceIsExternal = (stored &&
+                stored->container.kind == ProfileContainerKind::AssetCompartment &&
+                stored->container.ownerAssetId == *externalContainerId) ||
+                raidPursuitCorpseWeapon(profile, *externalContainerId) == &asset;
+            for (const ProfileGridView &view : profileGridViews(
+                     profile,
+                     false,
+                     sourceIsExternal
+                         ? std::nullopt
+                         : externalContainerId))
+            {
+                const bool viewIsExternal =
+                    view.container.kind ==
+                        ProfileContainerKind::AssetCompartment &&
+                    view.container.ownerAssetId == *externalContainerId;
+                if (viewIsExternal == !sourceIsExternal)
+                    destinations.push_back(view.container);
+            }
+        }
+        else if (const auto *stored = std::get_if<StoredAssetLocation>(&asset.location);
+                 stored != nullptr &&
+                 stored->container.kind == ProfileContainerKind::Stash)
+        {
+            for (const auto &grid : layoutProfileCarriedGrids(profile,publishedContentRegistry(),0))
+            {
+                destinations.push_back(grid.container);
+            }
+        }
+        else
+        {
+            destinations.push_back(ProfileContainerId::stash());
+        }
+        for (ProfileContainerId container : destinations)
+        {
+            if (inRaid && externalContainerId && definition.maxStackSize > 1U)
+                for (const auto *stack : assetsInContainer(profile, container))
+                {
+                    if (stack->instanceId == asset.instanceId || stack->definitionId != asset.definitionId) continue;
+                    const auto location = std::get<StoredAssetLocation>(stack->location);
+                    const InventoryCommand merge = InventoryMoveCommand{asset.instanceId, 0, location, asset.orientation};
+                    if (gameSession_.queryRaidSceneContainerInventory(*externalContainerId, merge).canCommit)
+                    {
+                        const auto id = asset.instanceId;
+                        const auto revision = profile.revision;
+                        executeProfileDrop({{id, revision, asset.location, 0,
+                                             asset.orientation},
+                                            StoredCellTarget{location}},
+                                           true);
+                        if (gameSession_.profileForInventoryPresentation().revision != revision)
+                            describeProfileInventoryDestination(id, location);
+                        return;
+                    }
+                }
+            const auto fit = findFirstProfileFit(
+                profile,
+                publishedContentRegistry(),
+                container,
+                definition,
+                asset.orientation,
+                asset.instanceId);
+            if (!fit.has_value())
+            {
+                continue;
+            }
+            ProfileDropRequest request{
+                ProfileDragSource{
+                    asset.instanceId,
+                    profile.revision,
+                    asset.location,
+                    0,
+                    asset.orientation},
+                StoredCellTarget{StoredAssetLocation{container, *fit}}};
+            bool allowed{};
+            if (std::holds_alternative<InstalledMagazineLocation>(asset.location))
+            {
+                if (!externalContainerId.has_value())
+                {
+                    const auto installed =
+                        std::get<InstalledMagazineLocation>(asset.location);
+                    allowed = queryWeaponAmmo(
+                        profile,
+                        publishedContentRegistry(),
+                        UninstallMagazineCommand{
+                            installed.weaponAssetId,
+                            std::get<StoredCellTarget>(request.target).location,
+                            asset.orientation}).canCommit;
+                }
+            }
+            else
+            {
+                const InventoryCommand command = InventoryMoveCommand{
+                    asset.instanceId,
+                    0,
+                    std::get<StoredCellTarget>(request.target).location,
+                    asset.orientation};
+                allowed = inRaid && externalContainerId
+                    ? gameSession_.queryRaidSceneContainerInventory(*externalContainerId, command).canCommit
+                    : externalContainerId.has_value()
+                    ? gameFlow_.queryBaseGroundContainerInventory(
+                          *externalContainerId,
+                          command).canCommit
+                    : queryInventory(
+                          profile,
+                          publishedContentRegistry(),
+                          command).canCommit;
+            }
+            if (allowed)
+            {
+                const auto revisionBefore = gameSession_.profileForInventoryPresentation().revision;
+                const auto targetLocation =
+                    std::get<StoredCellTarget>(request.target).location;
+                const auto movedId = request.source.instanceId;
+                executeProfileDrop(request, inRaid);
+                if (gameSession_.profileForInventoryPresentation().revision != revisionBefore)
+                    describeProfileInventoryDestination(movedId,
+                                                        targetLocation);
+                return;
+            }
+        }
+        uiMessage_ = "NO QUICK-TRANSFER SPACE";
+        gameAudio_.play(SoundEventId::UiDeny);
+        return;
+    }
+
+    auto beginPress = [&](MousePosition position, bool control, bool shift)
+    {
+        if (control && shift)
+        {
+            return;
+        }
+        if (fieldKitActive()) clearProfileItemHover();
+        else clearProfileItemContext();
+        const auto hit =
+            profileAssetHitAt(profile, position, includeStash,
+                              externalContainerId, &profilePresentation_, activeProfileCanvas());
+        if (!hit.has_value() || hit->asset == nullptr)
+        {
+            if (fieldKitActive()) fieldKitSelection_.reset();
+            return;
+        }
+        const ItemDefinition &definition =
+            publishedContentRegistry().item(hit->asset->definitionId);
+        const InventoryFootprint footprint = inventoryFootprint(
+            definition, hit->asset->orientation);
+        std::uint32_t quantity{};
+        if (control != shift)
+        {
+            quantity = control
+                ? 1U
+                : (hit->asset->quantity + 1U) / 2U;
+        }
+        const MousePosition grabOffset{
+            std::clamp(
+                (position.x - hit->bounds.x) / hit->cellSize,
+                0.0F,
+                static_cast<float>(footprint.width) - 0.001F),
+            std::clamp(
+                (position.y - hit->bounds.y) / hit->cellSize,
+                0.0F,
+                static_cast<float>(footprint.height) - 0.001F)};
+        static_cast<void>(profileInventoryInteraction_.beginPointerPress(
+            ProfileDragSource{
+                hit->asset->instanceId,
+                profile.revision,
+                hit->asset->location,
+                quantity,
+                hit->asset->orientation},
+            hit->itemOrigin,
+            hit->clickedCell,
+            position,
+            InventoryPointerItemGeometry{
+                hit->asset->orientation,
+                footprint,
+                definition.canRotate,
+                grabOffset}));
+        if (quantity > 0)
+        {
+            uiMessage_ = fmt::format("LOCKED QUANTITY {}", quantity);
+        }
+    };
+
+    if (const auto *partial = std::get_if<InventoryPartialTransferEvent>(&event))
+    {
+        beginPress(
+            partial->pointerPosition,
+            partial->controlPressed,
+            partial->shiftPressed);
+        return;
+    }
+
+    const auto &pointer = std::get<InventoryPointerEvent>(event);
+    if (!inRaid && externalContainerId.has_value() &&
+        pointer.type == InventoryPointerEventType::LeftButtonDown &&
+        contains(profileGroundContainerPickupRect(), pointer.position))
+    {
+        trackProfileUiResult<BaseGroundReceipt>(gameFlow_.requestBaseWorldUiCommand(BaseUiPickupAsset{*externalContainerId,false},
+            nextProfileTransactionId("base-ground-container-pickup")),[this](const auto &receipt){
+                uiMessage_=receipt.succeeded?"BASE GROUND CONTAINER PICKED UP":receipt.message;
+                gameAudio_.play(receipt.succeeded?SoundEventId::InventoryPickup:SoundEventId::UiDeny);
+                if(receipt.succeeded)closeInventory();
+            });
+        return;
+    }
+    const GridPosition grabOffset =
+        profileInventoryInteraction_.activeDragVisual().has_value()
+            ? GridPosition{
+                  static_cast<int>(std::floor(
+                      profileInventoryInteraction_.activeDragVisual()
+                          ->grabOffsetInCells.x)),
+                  static_cast<int>(std::floor(
+                      profileInventoryInteraction_.activeDragVisual()
+                          ->grabOffsetInCells.y))}
+            : GridPosition{};
+    const auto target = profileDropTargetAt(
+        profile, pointer.position, includeStash,
+        !inRaid && !externalContainerId.has_value(), grabOffset,
+        profileInventoryInteraction_.source().has_value()
+            ? std::optional<AssetInstanceId>{profileInventoryInteraction_
+                                                 .source()
+                                                 ->instanceId}
+            : std::nullopt,
+        externalContainerId, &profilePresentation_, activeProfileCanvas());
+
+    switch (pointer.type)
+    {
+    case InventoryPointerEventType::Motion:
+        profileInventoryInteraction_.updatePointerPosition(
+            pointer.position, target);
+        if (fieldKitActive() && profileInventoryInteraction_.pointerPhase() == InventoryPointerPhase::Dragging)
+            fieldKitSelection_.reset();
+        break;
+    case InventoryPointerEventType::LeftButtonDown:
+        beginPress(pointer.position, false, false);
+        break;
+    case InventoryPointerEventType::LeftButtonUp:
+        profileInventoryInteraction_.updatePointerPosition(pointer.position,
+                                                           target);
+        if (profileInventoryInteraction_.pointerPhase() ==
+            InventoryPointerPhase::Pressed)
+        {
+            const auto source = profileInventoryInteraction_.source();
+            const auto *canvas = activeProfileCanvas();
+            std::optional<AssetInstanceId> selected;
+            if (canvas) {
+                const auto hit=profileAssetHitAt(profile,pointer.position,includeStash,
+                                                  externalContainerId,&profilePresentation_,canvas);
+                if (source && source->quantity == 0 && hit && hit->asset && hit->asset->instanceId == source->instanceId &&
+                    profileDragSourceMatches(profile,*source))
+                    selected=source->instanceId;
+            }
+            if (source)
+                locateProfileInventoryAsset(source->instanceId, includeStash, externalContainerId);
+            if (canvas) fieldKitSelection_=selected;
+        }
+        else if (fieldKitActive() && profileInventoryInteraction_.pointerPhase() == InventoryPointerPhase::Dragging)
+            fieldKitSelection_.reset();
+        if (const auto request = profileInventoryInteraction_.releasePointer(
+                pointer.position, target))
+        {
+            executeProfileDrop(*request, inRaid);
+        }
+        break;
+    }
+}
+
+std::vector<UiItemActionEntry> App::availableProfileItemActions(AssetInstanceId id, bool inRaid) const
+{
+    const auto &profile = gameSession_.profileForInventoryPresentation();
+    auto actions = projectUiItemActions(profile, publishedContentRegistry(), id, inRaid,
+        gameSession_.playerGameplayContext().available ? MedicalAccess::CarriedOnly : MedicalAccess::AnyOwned);
+    const auto *asset = profile.assets.find(id);
+    if (inRaid && asset && asset->definitionId == kFieldIntelligenceDocumentId &&
+        gameSession_.queryFieldCacheClue(id).canCommit)
+        actions.push_back({UiItemAction::ReadCacheClue, "DECODE CACHE CLUE"});
+    return actions;
+}
+
+void App::handleProfileRightClick(MousePosition position, bool inRaid)
+{
+    if (inventoryWeaponComponentsOpen_ || profileDetailsAsset_ || profileMenuReleaseGuard_) return;
+    if (profileInventoryInteraction_.pointerGestureActive())
+    {
+        return;
+    }
+    const std::optional<AssetInstanceId> externalContainerId = inRaid
+        ? openedRaidSceneContainerId_
+        : openedBaseGroundContainerId_;
+    const bool includeStash = !inRaid && profileStashInteractive();
+    const auto hit =
+        profileAssetHitAt(gameSession_.profileForInventoryPresentation(), position, includeStash,
+                          externalContainerId, &profilePresentation_, activeProfileCanvas());
+    if (!hit.has_value() || hit->asset == nullptr)
+    {
+        clearProfileItemContext();
+        return;
+    }
+    if (externalContainerId.has_value())
+    {
+        const auto *stored = std::get_if<StoredAssetLocation>(
+            &hit->asset->location);
+        if ((stored != nullptr &&
+            stored->container.kind ==
+                ProfileContainerKind::AssetCompartment &&
+            stored->container.ownerAssetId == *externalContainerId) ||
+            raidPursuitCorpseWeapon(gameSession_.profileForInventoryPresentation(),
+                *externalContainerId) == hit->asset)
+        {
+            clearProfileItemContext();
+            uiMessage_ = "MOVE ITEM TO CARRIED INVENTORY FIRST";
+            return;
+        }
+    }
+    const auto actions = availableProfileItemActions(hit->asset->instanceId, inRaid);
+    if (actions.empty())
+    {
+        if(gameSession_.playerGameplayContext().available &&
+           publishedContentRegistry().item(hit->asset->definitionId).category==ItemCategory::Medical &&
+           !assetIsCarried(gameSession_.profileForInventoryPresentation(),hit->asset->instanceId))
+            uiMessage_="MOVE MEDICAL TO CARRIED INVENTORY FIRST";
+        clearProfileItemContext();
+        return;
+    }
+    clearProfileItemContext();
+    profilePresentationPointer_ = position;
+    ProfileContextMenu menu;
+    menu.instanceId = hit->asset->instanceId;
+    menu.position = position;
+    menu.source = {hit->asset->instanceId, gameSession_.profileForInventoryPresentation().revision,
+                   hit->asset->location, 0, hit->asset->orientation};
+    menu.profileId = gameSession_.profileForInventoryPresentation().profileId;
+    menu.inRaid = inRaid;
+    menu.language = uiTextRenderer_.language();
+    menu.actions = actions;
+    menu.layout = layoutUiItemContext({position.x, position.y},
+        publishedContentRegistry().item(hit->asset->definitionId).displayName,
+        actions, menu.language,
+        [&](auto value, int size) { return uiTextRenderer_.measure(value, size); });
+    profileContextMenu_ = std::move(menu);
+}
+
+bool App::submitInventoryUi(const InventoryCommand &command, std::string transactionId,
+    bool inRaid, std::string successMessage, SoundEventId sound)
+{
+    InventoryUiSubmission submission;
+    if(inRaid) {
+        submission.receipt=openedRaidSceneContainerId_
+            ? gameSession_.executeRaidSceneContainerInventory(*openedRaidSceneContainerId_,command,std::move(transactionId))
+            : gameSession_.executeProfileInventory(command,std::move(transactionId));
+        submission.accepted=submission.receipt.succeeded;
+    } else submission=openedBaseGroundContainerId_
+        ? gameFlow_.requestBaseGroundContainerInventory(*openedBaseGroundContainerId_,command,std::move(transactionId))
+        : gameSession_.requestProfileInventory(command,std::move(transactionId));
+    const AssetInstanceId item = std::visit([](const auto &op){ return op.instanceId; }, command);
+    if(!submission.accepted) {
+        if (fieldKitActive()) { fieldKitReceiptId_ = item; fieldKitReceiptSucceeded_ = false; fieldKitReceiptTick_ = SDL_GetTicks(); }
+        uiMessage_=submission.receipt.message;gameAudio_.play(SoundEventId::UiDeny);return false;
+    }
+    if(submission.pending) {
+        pendingInventoryUiFeedback_.insert_or_assign(submission.requestId,
+            PendingInventoryUiFeedback{std::move(successMessage),sound,item});
+        uiMessage_="SAVING INVENTORY";
+    } else {
+        if (fieldKitActive()) { fieldKitReceiptId_ = item; fieldKitReceiptSucceeded_ = true; fieldKitReceiptTick_ = SDL_GetTicks(); }
+        uiMessage_=std::move(successMessage);gameAudio_.play(sound);
+    }
+    return true;
+}
+
+bool App::deferInventoryBarrier(std::function<void()> action)
+{
+    if(gameFlow_.state()!=GameFlowState::Base)return false;
+    if(gameSession_.inventoryPersistenceBarrierReady())return false;
+    const auto status=gameSession_.baseDefenseActive()?gameSession_.baseDefenseCheckpointStatus():gameSession_.baseDailyCheckpointStatus();
+    if(status.failed || gameSession_.baseDailySaveBlocked() || gameSession_.baseDefenseSaveBlocked()) {
+        uiMessage_=gameSession_.persistenceMessage().empty()?"Save protection is waiting for retry":gameSession_.persistenceMessage();
+        return true;
+    }
+    if(!pendingInventoryBarrierAction_) {
+        gameSession_.requestInventoryPersistenceBarrier();
+        if(gameSession_.inventoryPersistenceBarrierReady())return false;
+        pendingInventoryBarrierAction_=std::move(action);
+    }
+    gameSession_.cancelPlayerControlIntent();
+    uiMessage_="SAVING INVENTORY";
+    return true;
+}
+
+void App::updateInventoryUiPersistence(float deltaTime)
+{
+    gameSession_.updateInventoryPersistence(deltaTime);
+    consumeProfileUiCompletions();
+    for(const auto &completion:gameSession_.takeInventoryUiCompletions()) {
+        const auto found=pendingInventoryUiFeedback_.find(completion.requestId);
+        if (found != pendingInventoryUiFeedback_.end() && fieldKitActive()) {
+            fieldKitReceiptId_ = found->second.item;
+            fieldKitReceiptSucceeded_ = completion.succeeded;
+            fieldKitReceiptTick_ = SDL_GetTicks();
+        }
+        if(!completion.succeeded) {
+            uiMessage_=completion.message;gameAudio_.play(SoundEventId::UiDeny);
+            pendingInventoryBarrierAction_={};
+            deploymentUi_.confirmAfterInventorySave = false;
+            profileInventoryInteraction_.reset();clearProfileItemContext();
+            profileAssetSelection_.reset();profilePresentation_.locateAsset.reset();
+        } else if(found!=pendingInventoryUiFeedback_.end()) {
+            uiMessage_=found->second.message;gameAudio_.play(found->second.sound);
+        }
+        if(found!=pendingInventoryUiFeedback_.end())pendingInventoryUiFeedback_.erase(found);
+    }
+    if(pendingInventoryBarrierAction_) {
+        const auto status=gameSession_.baseDefenseActive()?gameSession_.baseDefenseCheckpointStatus():gameSession_.baseDailyCheckpointStatus();
+        if(status.failed || gameSession_.baseDailySaveBlocked() || gameSession_.baseDefenseSaveBlocked()) {
+            pendingInventoryBarrierAction_={};
+            deploymentUi_.confirmAfterInventorySave = false;
+            uiMessage_=gameSession_.persistenceMessage().empty()?"Save protection is waiting for retry":gameSession_.persistenceMessage();
+        }
+    }
+    if(pendingInventoryBarrierAction_ && gameSession_.inventoryPersistenceBarrierReady()) {
+        auto action=std::move(pendingInventoryBarrierAction_);pendingInventoryBarrierAction_={};action();
+    }
+}
+
+bool App::trackProfileUiSubmission(const ProfileUiSubmission &submission,ProfileUiContinuation continuation)
+{
+    failedHomeHintsProfileId_.clear();
+    if(!submission.accepted) {
+        ProfileUiCompletion rejected;rejected.message=submission.message;
+        continuation(rejected);return false;
+    }
+    profileUiContinuations_.insert_or_assign(submission.requestId,std::move(continuation));
+    uiMessage_="SAVING CHANGES";
+    gameSession_.cancelPlayerControlIntent();
+    return true;
+}
+
+void App::consumeProfileUiCompletions()
+{
+    for(const auto &completion:gameSession_.takeProfileUiCompletions()) {
+        const auto found=profileUiContinuations_.find(completion.requestId);
+        if(found==profileUiContinuations_.end()) {
+            // Runtime-owned settlement/rescue operations have no UI callback.
+            // Their failures still need the same visible recovery route.
+            if(!completion.succeeded)uiMessage_=completion.message;
+            continue;
+        }
+        auto continuation=std::move(found->second);profileUiContinuations_.erase(found);
+        if(completion.succeeded && completion.kind==ProfileUiCompletionKind::Command &&
+           !gameFlow_.completeProfileUiCommand(completion)) {
+            uiMessage_="CHANGES SAVED | REOPEN THE PAGE";continue;
+        }
+        if(!completion.succeeded)failedProfileUiContinuation_=continuation;
+        else failedProfileUiContinuation_={};
+        continuation(completion);
+        if(!completion.succeeded)quitAfterProfileUi_=false;
+    }
+    if(quitAfterProfileUi_ && !profileUiBusy()){quitAfterProfileUi_=false;requestQuitAfterInventory();}
+}
+
+bool App::retryPendingProfileUi()
+{
+    if(gameSession_.baseDefenseNeedsCheckpointReload()) {
+        // Invalid simulation is recovered from the last durable checkpoint;
+        // it must never become the candidate of an ordinary writer retry.
+        const bool restored=gameSession_.retryBaseDefenseSave();
+        uiMessage_=gameSession_.persistenceMessage();
+        if(restored)failedProfileUiContinuation_={};
+        return true;
+    }
+    const auto submission=gameSession_.retryProfileUiCommit();
+    if(submission.accepted) {
+        auto continuation=std::move(failedProfileUiContinuation_);failedProfileUiContinuation_={};
+        if(!continuation)continuation=[this](const ProfileUiCompletion &completion) {
+            uiMessage_=completion.succeeded?"PROFILE SAVE CONFIRMED":completion.message;
+        };
+        return trackProfileUiSubmission(submission,std::move(continuation));
+    }
+    uiMessage_=submission.message;return true;
+}
+
+void App::requestQuitAfterInventory()
+{
+    if(profileUiBusy()){quitAfterProfileUi_=true;return;}
+    if(pendingInventoryBarrierAction_) {
+        pendingInventoryBarrierAction_=[this]{requestQuitAfterInventory();};return;
+    }
+    if (gameSession_.developerLightingPreset()) {
+        if (gameFlow_.leaveDeveloperRange()) running_ = false;
+        return;
+    }
+    if(gameFlow_.state()==GameFlowState::MainMenu){running_=false;return;}
+    if(gameSession_.developerRangeActive())static_cast<void>(gameFlow_.leaveDeveloperRange());
+    trackProfileUiSubmission(gameFlow_.requestWorldDurabilityBarrier(),[this](const ProfileUiCompletion &completion) {
+        if(completion.succeeded)running_=false;else uiMessage_=completion.message;
+    });
+}
+
+
+void App::executeProfileDrop(const ProfileDropRequest &request, bool inRaid)
+{
+    const bool inventoryMove=std::holds_alternative<EquipmentSlotTarget>(request.target) ||
+        (std::holds_alternative<StoredCellTarget>(request.target) &&
+         !std::holds_alternative<InstalledMagazineLocation>(request.source.location));
+    if(!inventoryMove && deferInventoryBarrier([this,request,inRaid] {
+        auto current=request;
+        if (!std::holds_alternative<WeaponComponentDropTarget>(current.target))
+            current.source.expectedRevision = gameSession_.profileForInventoryPresentation().revision;
+        executeProfileDrop(current,inRaid);
+    }))return;
+    const ProfileState &profile = gameSession_.profileForInventoryPresentation();
+    if (inRaid && raidSceneContainerRoot(profile, request.source.instanceId) &&
+        !std::holds_alternative<StoredCellTarget>(request.target) && !std::holds_alternative<EquipmentSlotTarget>(request.target))
+    {
+        uiMessage_ = "MOVE ITEM TO CARRIED INVENTORY FIRST";
+        gameAudio_.play(SoundEventId::UiDeny);
+        return;
+    }
+    if (!profileDragSourceMatches(profile, request.source))
+    {
+        uiMessage_ = "INVENTORY CHANGED - TRY AGAIN";
+        gameAudio_.play(SoundEventId::UiDeny);
+        return;
+    }
+
+    if (const auto *mount = std::get_if<WeaponComponentDropTarget>(&request.target))
+    {
+        const auto command = dragMountCommand(profile, mount->weaponAssetId, request.source.instanceId);
+        if (!command) {
+            uiMessage_ = "配件与枪械不兼容";
+            gameAudio_.play(SoundEventId::UiDeny);
+            return;
+        }
+        const auto plan = queryWeaponComponentChange(profile, publishedContentRegistry(), *command);
+        if (!plan.canCommit) {
+            uiMessage_ = plan.message;
+            gameAudio_.play(SoundEventId::UiDeny);
+            return;
+        }
+        submitProfileUi<InventoryReceipt>(*command, nextProfileTransactionId("drag-mount"),
+            [this](const auto &receipt) {
+                dragComponentPlan_.reset();
+                uiMessage_ = receipt.succeeded ? "配件已安装" : receipt.message;
+                gameAudio_.play(receipt.succeeded ? SoundEventId::UiConfirm : SoundEventId::UiDeny);
+            });
+        return;
+    }
+
+    std::visit(
+        [&](const auto &target)
+        {
+            using Target = std::decay_t<decltype(target)>;
+            if constexpr (std::is_same_v<Target, StoredCellTarget>)
+            {
+                if (inRaid &&
+                    target.location.container.kind == ProfileContainerKind::Stash)
+                {
+                    uiMessage_ = "BLOCKED";
+                    gameAudio_.play(SoundEventId::UiDeny);
+                    return;
+                }
+                if (std::holds_alternative<InstalledMagazineLocation>(
+                        request.source.location))
+                {
+                    if (!inRaid && openedBaseGroundContainerId_.has_value())
+                    {
+                        uiMessage_ =
+                            "UNINSTALL MAGAZINE TO CARRIED INVENTORY FIRST";
+                        gameAudio_.play(SoundEventId::UiDeny);
+                        return;
+                    }
+                    const auto installed = std::get<InstalledMagazineLocation>(
+                        request.source.location);
+                    submitWeaponAmmoUi(UninstallMagazineCommand{installed.weaponAssetId,target.location,request.source.orientation},
+                        nextProfileTransactionId(inRaid?"raid-uninstall":"base-uninstall"),[this](const auto &receipt) {
+                            uiMessage_=receipt.succeeded?"MAGAZINE UNINSTALLED":receipt.message;
+                        });
+                    return;
+                }
+                const InventoryCommand command = InventoryMoveCommand{
+                    request.source.instanceId,
+                    request.source.quantity,
+                    target.location,
+                    request.source.orientation};
+                const std::string transactionId = nextProfileTransactionId(
+                    inRaid ? "raid-move" : "base-move");
+                submitInventoryUi(command, transactionId, inRaid,
+                    "INVENTORY UPDATED", SoundEventId::InventoryMoveOrPlace);
+            }
+            else if constexpr (std::is_same_v<Target, EquipmentSlotTarget>)
+            {
+                const InventoryCommand command = InventoryEquipCommand{
+                    request.source.instanceId,
+                    target.slot};
+                const std::string transactionId = nextProfileTransactionId(
+                    inRaid ? "raid-equip" : "base-equip");
+                submitInventoryUi(command, transactionId, inRaid,
+                    "EQUIPMENT UPDATED", SoundEventId::InventoryEquip);
+            }
+            else if constexpr (std::is_same_v<Target, MagazineLoadTarget>)
+            {
+                if (gameSession_.playerGameplayContext().available)
+                {
+                    if (gameSession_.startAlphaLoadMagazine(
+                            request.source.instanceId,
+                            target.magazineAssetId,
+                            request.source.quantity))
+                    {
+                        uiMessage_ = "MAGAZINE PACKING STARTED";
+                        closeInventory();
+                    }
+                    else
+                    {
+                        uiMessage_ = "AMMUNITION CANNOT BE LOADED";
+                        gameAudio_.play(SoundEventId::UiDeny);
+                    }
+                    return;
+                }
+                submitWeaponAmmoUi(LoadMagazineCommand{target.magazineAssetId,request.source.instanceId,request.source.quantity},
+                    nextProfileTransactionId("base-load"),[this](const auto &receipt){uiMessage_=receipt.succeeded?"MAGAZINE LOADED":receipt.message;});
+            }
+            else if constexpr (std::is_same_v<Target, WeaponInstallTarget>)
+            {
+                if (gameSession_.playerGameplayContext().available)
+                {
+                    if (gameSession_.startAlphaReload(
+                            target.weaponAssetId,
+                            request.source.instanceId))
+                    {
+                        uiMessage_ = "RELOAD STARTED (2 SEC)";
+                        closeInventory();
+                    }
+                    else
+                    {
+                        uiMessage_ = "MAGAZINE CANNOT BE INSTALLED";
+                        gameAudio_.play(SoundEventId::UiDeny);
+                    }
+                    return;
+                }
+                submitWeaponAmmoUi(InstallMagazineCommand{target.weaponAssetId,request.source.instanceId},
+                    nextProfileTransactionId("base-install"),[this](const auto &receipt){uiMessage_=receipt.succeeded?"MAGAZINE INSTALLED":receipt.message;});
+            }
+            else if constexpr (
+                std::is_same_v<Target, WeaponMaintenanceTarget>)
+            {
+                if (gameSession_.playerGameplayContext().available)
+                {
+                    if (gameSession_.startAlphaWeaponMaintenance(
+                            request.source.instanceId,
+                            target.weaponAssetId))
+                    {
+                        uiMessage_ = "WEAPON MAINTENANCE STARTED (8 SEC)";
+                        closeInventory();
+                    }
+                    else
+                    {
+                        uiMessage_ = "WEAPON CANNOT BE MAINTAINED";
+                    }
+                    return;
+                }
+                submitProfileUi<WeaponMaintenanceReceipt>(WeaponMaintenanceCommand{request.source.instanceId,target.weaponAssetId},
+                    nextProfileTransactionId("base-weapon-maintenance"),[this](const auto &receipt) {
+                        uiMessage_=receipt.succeeded?fmt::format("WEAPON RESTORED {:.2f}",receipt.restoredDurabilityCenti/100.0F):receipt.message;
+                    });
+            }
+            else if constexpr (
+                std::is_same_v<Target, ArmorMaintenanceTarget>)
+            {
+                if (gameSession_.playerGameplayContext().available)
+                {
+                    if (gameSession_.startAlphaArmorMaintenance(
+                            request.source.instanceId,
+                            target.armorAssetId))
+                    {
+                        uiMessage_ = "ARMOR REPAIR STARTED (6 SEC)";
+                        closeInventory();
+                    }
+                    else
+                    {
+                        uiMessage_ = "ARMOR CANNOT BE REPAIRED";
+                    }
+                    return;
+                }
+                submitProfileUi<ArmorMaintenanceReceipt>(ArmorMaintenanceCommand{request.source.instanceId,target.armorAssetId},
+                    nextProfileTransactionId("base-armor-maintenance"),[this](const auto &receipt) {
+                        uiMessage_=receipt.succeeded?fmt::format("ARMOR RESTORED {} | MAX {}",receipt.restoredDurability,receipt.currentMaximumAfter):receipt.message;
+                    });
+            }
+            else
+            {
+                if (inRaid)
+                {
+                    uiMessage_ = "BASE GROUND IS NOT AVAILABLE IN RAID";
+                    gameAudio_.play(SoundEventId::UiDeny);
+                    return;
+                }
+                const AssetRecord *sourceAsset = profile.assets.find(
+                    request.source.instanceId);
+                if (sourceAsset == nullptr)
+                {
+                    uiMessage_ = "ASSET NO LONGER EXISTS";
+                    return;
+                }
+                const ItemDefinition &definition =
+                    publishedContentRegistry().item(
+                        sourceAsset->definitionId);
+                if (definition.basePlacement.has_value())
+                {
+                    startBasePlacement(
+                        request.source.instanceId,
+                        BasePlacementState::Mode::PlaceOwned,
+                        false);
+                    return;
+                }
+                trackProfileUiResult<BaseGroundReceipt>(gameFlow_.requestBaseWorldUiCommand(
+                    BaseUiDropAsset{request.source.instanceId,request.source.quantity,request.source.orientation,std::nullopt},
+                    nextProfileTransactionId("base-ground-drop")),[this](const auto &receipt){
+                        uiMessage_=receipt.succeeded?"ITEM PLACED ON BASE GROUND":receipt.message;
+                        gameAudio_.play(receipt.succeeded?SoundEventId::InventoryMoveOrPlace:SoundEventId::UiDeny);
+                    });
+            }
+        },
+        request.target);
+}
+
+void App::executeProfileContextAction(AssetInstanceId id, bool inRaid)
+{
+    if(deferInventoryBarrier([this,id,inRaid]{executeProfileContextAction(id,inRaid);}))return;
+    const AssetRecord *asset = gameSession_.profile().assets.find(id);
+    if (asset == nullptr)
+    {
+        uiMessage_ = "ASSET NO LONGER EXISTS";
+        return;
+    }
+    const ItemCategory category = publishedContentRegistry()
+        .item(asset->definitionId).category;
+    if (gameSession_.playerGameplayContext().available)
+    {
+        if (category == ItemCategory::Magazine)
+        {
+            if (gameSession_.startAlphaUnloadMagazine(id))
+            {
+                uiMessage_ = "MAGAZINE UNLOAD STARTED (3 SEC)";
+                closeInventory();
+            }
+            else
+            {
+                uiMessage_ = "MAGAZINE EMPTY OR NO CARRIED SPACE";
+            }
+        }
+        else if (category == ItemCategory::Weapon)
+        {
+            if (gameSession_.startAlphaChamber(id))
+            {
+                uiMessage_ = "CHAMBERING";
+                closeInventory();
+            }
+            else
+            {
+                uiMessage_ = "WEAPON CANNOT BE CHAMBERED";
+            }
+        }
+        else if (category == ItemCategory::Medical && gameSession_.startAlphaMedical(id))
+        {
+            uiMessage_ = "MEDICAL ACTION STARTED";
+            closeInventory();
+        }
+        else
+        {
+            uiMessage_ = "MEDICAL ITEM CANNOT BE USED";
+        }
+        return;
+    }
+    if(category==ItemCategory::Magazine)
+        submitWeaponAmmoUi(UnloadMagazineCommand{id,ProfileContainerId::stash()},nextProfileTransactionId("base-unload"),
+            [this](const auto &receipt){uiMessage_=receipt.succeeded?"MAGAZINE UNLOADED":receipt.message;});
+    else if(category==ItemCategory::Medical)
+        submitProfileUi<MedicalUseReceipt>(ProfileUiBaseMedicalCommand{id},nextProfileTransactionId("base-medical"),
+            [this](const auto &receipt){uiMessage_=receipt.succeeded?(receipt.healedAmount>0?fmt::format("HEALED {} HP",receipt.healedAmount):"MEDICAL EFFECT APPLIED"):receipt.message;});
+    else if(category==ItemCategory::Weapon)
+        submitWeaponAmmoUi(ChamberWeaponCommand{id},nextProfileTransactionId("base-chamber"),
+            [this](const auto &receipt){uiMessage_=receipt.succeeded?"WEAPON CHAMBERED":receipt.message;});
+}

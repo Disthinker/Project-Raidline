@@ -301,6 +301,18 @@ void RaidSpaceBlockerIndex::queryCandidateIndices(
     const std::size_t lastColumn = clampedColumn(maximumX);
     const std::size_t firstRow = clampedRow(minimumY);
     const std::size_t lastRow = clampedRow(maximumY);
+    // Large sight queries often visit dozens of non-empty cells. Each blocker
+    // belongs to exactly one cell, so a bounded membership table produces the
+    // same original-index order without repeatedly growing and sorting output.
+    // Keep tiny queries on the range merge and cap the scratch space for maps
+    // with many blockers.
+    std::array<bool, 1024> membership;
+    const bool useMembership = blockerBounds_.size() <= membership.size() &&
+        (lastRow - firstRow + 1) * (lastColumn - firstColumn + 1) > ranges.size();
+    auto *const included = membership.data();
+    if (useMembership)
+        std::fill_n(included, blockerBounds_.size(), false);
+    const auto *const cells = cells_.data();
     for (std::size_t row = firstRow; row <= lastRow; ++row)
     {
         for (std::size_t column = firstColumn;
@@ -308,9 +320,17 @@ void RaidSpaceBlockerIndex::queryCandidateIndices(
              ++column)
         {
             const std::vector<std::size_t> &cell =
-                cells_[row * columns_ + column];
+                cells[row * columns_ + column];
             if (!cell.empty()) {
                 ++nonemptyCells;
+                if (useMembership)
+                {
+                    const auto *const end = cell.data() + cell.size();
+                    for (auto entry = cell.data(); entry != end; ++entry)
+                        included[*entry] = true;
+                    candidateCount += cell.size();
+                    continue;
+                }
                 if (directMerge && rangeCount < ranges.size() &&
                     cell.size() <= 256U - candidateCount) {
                     // The immutable index owns these already sorted ranges;
@@ -339,6 +359,19 @@ void RaidSpaceBlockerIndex::queryCandidateIndices(
         auto *const indices = output.data();
         for (std::size_t i = 0; i < collected; ++i)
             indices[i] = i;
+        return;
+    }
+    if (useMembership)
+    {
+        output.resize(candidateCount);
+        auto *write = output.data();
+        const auto total = blockerBounds_.size();
+        for (std::size_t i = 0; i < total && candidateCount; ++i)
+            if (included[i])
+            {
+                *write++ = i;
+                --candidateCount;
+            }
         return;
     }
     // build() visits original indices in ascending order. Preserve the direct

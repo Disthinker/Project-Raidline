@@ -94,20 +94,18 @@ void GameFlow::resetTownInteraction()
     townHoldTarget_.clear(); townNotice_.clear();
 }
 
-void GameFlow::restoreTownSpace()
+bool GameFlow::restoreTownSpace()
 {
-    if (!activeTown(baseWorld_)) return;
+    if (!activeTown(baseWorld_) || baseWorld_.baseDefenseActive()) return true;
     const auto &town=gameSession_.profile().homeFounding.town;
-    baseWorld_.setTownClearanceStage(static_cast<unsigned>(town.clearanceSeconds/kHomeTownClearStageSeconds));
-    if (!town.hasPlayerPosition) return;
+    if (!town.hasPlayerPosition) return town.roomId.empty();
     const auto found=town.roomEnemies.find(town.roomId.empty() ? "street" : town.roomId);
     if (found!=town.roomEnemies.end())
-        static_cast<void>(baseWorld_.setTownRoom(town.roomId,town.playerPosition,found->second,true));
-    else
-        static_cast<void>(baseWorld_.setTownRoom(town.roomId,town.playerPosition));
+        return baseWorld_.setTownRoom(town.roomId,town.playerPosition,found->second,true);
+    return baseWorld_.setTownRoom(town.roomId,town.playerPosition);
 }
 
-bool GameFlow::storeTownScene()
+bool GameFlow::storeTownScene(GameSession::TownSave mode)
 {
     if (!activeTown(baseWorld_) || baseWorld_.baseDefenseActive()) return true;
     auto town=gameSession_.profile().homeFounding.town;
@@ -116,7 +114,7 @@ bool GameFlow::storeTownScene()
     town.playerPosition=centerOf(baseWorld_); town.hasPlayerPosition=true;
     town.roomEnemies[room ? town.roomId : "street"]=baseWorld_.townRoomEnemySnapshots();
     if (townTowing_) town.devicePosition=townTowCenter_;
-    const auto result=gameSession_.saveHomeTownProgress(town);
+    const auto result=gameSession_.saveHomeTownProgress(town,mode);
     if (!result.succeeded) townNotice_=result.message;
     return result.succeeded;
 }
@@ -220,7 +218,8 @@ std::string GameFlow::takeTownNotice()
 
 void GameFlow::updateTownAction(BaseInput &input,float seconds)
 {
-    if (!activeTown(baseWorld_) || baseWorld_.baseDefenseActive() || gameSession_.profileUiCommitPending()) return;
+    if (!activeTown(baseWorld_) || baseWorld_.baseDefenseActive() ||
+        gameSession_.profileUiCommitPending() || gameSession_.baseDailySaveBlocked()) return;
     if (!std::isfinite(seconds) || seconds<=0) return;
     seconds=std::min(seconds,.1F);
     if (townTowing_) {
@@ -247,13 +246,17 @@ void GameFlow::updateTownAction(BaseInput &input,float seconds)
             if (townTowing_) next.devicePosition=townTowCenter_;
             next.clearanceSeconds=std::min(kHomeTownClearTotalSeconds,town.clearanceSeconds+.5F);
             next.hasPlayerPosition=true;next.playerPosition=centerOf(baseWorld_);
-            const auto saved=gameSession_.saveHomeTownProgress(next);
+            // Dropping the tow and opening each route segment remain atomic.
+            const bool stageFinished = std::fmod(next.clearanceSeconds,kHomeTownClearStageSeconds)==0;
+            const auto mode = townTowing_ || stageFinished ? GameSession::TownSave::Confirm
+                                                         : GameSession::TownSave::Checkpoint;
+            const auto saved=gameSession_.saveHomeTownProgress(next,mode);
             if (saved.succeeded) {
                 townTowing_=false;townClearRemainder_-=.5F;
                 baseWorld_.emitTownWorkNoise(kHomeTownCulvertWork,1200.F);
                 baseWorld_.setTownClearanceStage(static_cast<unsigned>(next.clearanceSeconds/kHomeTownClearStageSeconds));
                 if (next.clearanceSeconds>=kHomeTownClearTotalSeconds) townNotice_="涵桥已清通，可以从基地出击";
-                else if (std::fmod(next.clearanceSeconds,kHomeTownClearStageSeconds)==0) townNotice_="继续"+std::string(workLabel(next.clearanceSeconds));
+                else if (stageFinished) townNotice_="继续"+std::string(workLabel(next.clearanceSeconds));
             } else { townClearRemainder_=0; townNotice_=saved.message; }
         }
     } else if (townTowing_) {
@@ -330,7 +333,7 @@ void GameFlow::updateTownTow(Vec2 oldCenter)
     }
     townTowCenter_={townTowCenter_.x+dx,townTowCenter_.y+dy};
     townTowTravel_+=travel;
-    if(townTowTravel_>=192.F && storeTownScene()) townTowTravel_=0;
+    if (townTowTravel_>=192.F && storeTownScene(GameSession::TownSave::Checkpoint)) townTowTravel_=0;
 }
 
 void GameFlow::syncTownEnemies()
@@ -338,5 +341,6 @@ void GameFlow::syncTownEnemies()
     if (!activeTown(baseWorld_)) return;
     const bool hit=std::any_of(baseWorld_.hitResultsLastUpdate().begin(),baseWorld_.hitResultsLastUpdate().end(),
         [](const auto &h){return h.targetKind==HitTargetKind::Enemy;});
-    if (hit || !baseWorld_.perimeterRemovalsLastUpdate().empty()) static_cast<void>(storeTownScene());
+    if (hit || !baseWorld_.perimeterRemovalsLastUpdate().empty())
+        static_cast<void>(storeTownScene(GameSession::TownSave::Checkpoint));
 }

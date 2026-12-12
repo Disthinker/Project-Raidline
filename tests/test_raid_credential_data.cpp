@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -9,6 +8,7 @@
 #include <stdexcept>
 #include <nlohmann/json.hpp>
 
+#include "test_temp_directory.h"
 #include "profile_state.h"
 #include "raid_lifecycle.h"
 #include "raid_map_generation.h"
@@ -38,19 +38,6 @@ std::string withChecksum(Json envelope)
     return envelope.dump();
 }
 
-class TemporaryCredentialSaveDirectory
-{
-public:
-    TemporaryCredentialSaveDirectory()
-        : path{std::filesystem::temp_directory_path() /
-              ("raidline-credential-data-" + std::to_string(
-                  std::chrono::steady_clock::now().time_since_epoch().count()))}
-    { std::filesystem::create_directories(path); }
-    ~TemporaryCredentialSaveDirectory()
-    { std::error_code error; std::filesystem::remove_all(path, error); }
-    std::filesystem::path path;
-};
-
 void writeBytes(const std::filesystem::path &path, std::string_view bytes)
 {
     std::ofstream output{path, std::ios::binary};
@@ -65,9 +52,9 @@ std::string readBytes(const std::filesystem::path &path)
 }
 
 std::filesystem::path preservedSourcePath(
-    const TemporaryCredentialSaveDirectory &directory, bool backup, std::string_view bytes)
+    const raidline::test::TemporaryDirectory &directory, bool backup, std::string_view bytes)
 {
-    return directory.path / (std::string{backup ? "profile.backup.pre-" : "profile.pre-"} +
+    return directory.path() / (std::string{backup ? "profile.backup.pre-" : "profile.pre-"} +
         "credential-extraction-v1." + bytesChecksum(bytes) + ".json");
 }
 
@@ -285,8 +272,8 @@ TEST(RaidCredentialData, FingerprintIncludesEachNewFactAndRejectsFailureUnlockSu
 TEST(RaidCredentialData, UpgradePreservesBothLegacySourcesAcrossTwoRollingSaves)
 {
     const auto &content = publishedContentRegistry();
-    TemporaryCredentialSaveDirectory directory;
-    SaveRepository repository{directory.path};
+    raidline::test::TemporaryDirectory directory{"raidline-credential-data-"};
+    SaveRepository repository{directory.path()};
     auto profile = makeNewAlphaProfile("credential-backup-rolling", content);
     const auto primary = serializeProfileEnvelope(profile, "ui-unified-chest-rig-content-68", 56);
     ++profile.revision;
@@ -309,8 +296,8 @@ TEST(RaidCredentialData, UpgradePreservesBothLegacySourcesAcrossTwoRollingSaves)
 TEST(RaidCredentialData, UpgradePreservesLegacySourcesBeforePendingRaidMirrorsBothFiles)
 {
     const auto &content = publishedContentRegistry();
-    TemporaryCredentialSaveDirectory directory;
-    SaveRepository repository{directory.path};
+    raidline::test::TemporaryDirectory directory{"raidline-credential-data-"};
+    SaveRepository repository{directory.path()};
     const auto old = serializeProfileEnvelope(makeNewAlphaProfile("credential-backup-pending", content),
         "ui-unified-chest-rig-content-68", 56);
     writeBytes(repository.primaryPath(), old);
@@ -329,8 +316,8 @@ TEST(RaidCredentialData, UpgradePreservesLegacySourcesBeforePendingRaidMirrorsBo
 TEST(RaidCredentialData, InvalidPrimaryFallsBackToLegacyBackupAndPreservesOriginalBytes)
 {
     const auto &content = publishedContentRegistry();
-    TemporaryCredentialSaveDirectory directory;
-    SaveRepository repository{directory.path};
+    raidline::test::TemporaryDirectory directory{"raidline-credential-data-"};
+    SaveRepository repository{directory.path()};
     const auto oldProfile = makeNewAlphaProfile("credential-backup-recovery", content);
     const auto backup = serializeProfileEnvelope(oldProfile, "ui-unified-chest-rig-content-68", 56);
     auto malformed = Json::parse(serializeProfileEnvelope(oldProfile, content.contentVersion()));
@@ -351,8 +338,8 @@ TEST(RaidCredentialData, InvalidPrimaryFallsBackToLegacyBackupAndPreservesOrigin
 TEST(RaidCredentialData, UpgradeBackupConflictRejectsWriteAndLeavesOriginalSourcesUntouched)
 {
     const auto &content = publishedContentRegistry();
-    TemporaryCredentialSaveDirectory directory;
-    SaveRepository repository{directory.path};
+    raidline::test::TemporaryDirectory directory{"raidline-credential-data-"};
+    SaveRepository repository{directory.path()};
     const auto profile = makeNewAlphaProfile("credential-backup-conflict", content);
     const auto old = serializeProfileEnvelope(profile, "ui-unified-chest-rig-content-68", 56);
     writeBytes(repository.primaryPath(), old);

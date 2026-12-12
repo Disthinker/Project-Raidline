@@ -4,6 +4,8 @@
 inline constexpr float kHomeTownClearStageSeconds = 4.F;
 inline constexpr float kHomeTownClearTotalSeconds = 3.F * kHomeTownClearStageSeconds;
 [[nodiscard]] bool homeTownRoomKnown(std::string_view roomId);
+[[nodiscard]] bool validHomeTownArrival(std::string_view roomId, Vec2 center,
+                                        Vec2 playerSize, Vec2 outdoorSize);
 [[nodiscard]] bool homeTownExpeditionReady(const ProfileState &profile);
 [[nodiscard]] bool validHomeTownProgress(const HomeFoundingState &founding);
 [[nodiscard]] HomeTownActionResult homeTownSearch(

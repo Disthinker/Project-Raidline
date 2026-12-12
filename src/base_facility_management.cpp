@@ -10,31 +10,6 @@
 
 namespace
 {
-std::optional<BaseFacilityDefinitionId> definitionId(
-    BaseFacilityKind kind)
-{
-    switch (kind)
-    {
-    case BaseFacilityKind::Storage:
-        return BaseFacilityDefinitionId{"base_facility.warehouse"};
-    case BaseFacilityKind::Medical:
-        return BaseFacilityDefinitionId{"base_facility.medical"};
-    case BaseFacilityKind::Dormitory:
-        return BaseFacilityDefinitionId{"base_facility.dormitory"};
-    case BaseFacilityKind::KitchenWater:
-        return BaseFacilityDefinitionId{"base_facility.kitchen_water"};
-    case BaseFacilityKind::Workshop:
-        return BaseFacilityDefinitionId{"base_facility.workshop"};
-    case BaseFacilityKind::Generator:
-        return kBaseGeneratorFacilityId;
-    case BaseFacilityKind::Supply:
-    case BaseFacilityKind::Allocation:
-    case BaseFacilityKind::RaidGate:
-        return std::nullopt;
-    }
-    return std::nullopt;
-}
-
 std::optional<BaseFacilityWorkSocketKind> workSocketKind(
     BaseFacilityKind kind) noexcept
 {
@@ -259,7 +234,7 @@ bool facilityOperational(
     const ProfileState &profile,
     BaseFacilityKind kind) noexcept
 {
-    const auto id = definitionId(kind);
+    const auto id = baseFacilityPlacementId(kind);
     return !id.has_value() || baseFacilityInstalled(profile, *id);
 }
 
@@ -267,7 +242,7 @@ bool facilityWorkPaused(
     const ProfileState &profile,
     BaseFacilityKind kind) noexcept
 {
-    const auto id = definitionId(kind);
+    const auto id = baseFacilityPlacementId(kind);
     return id.has_value() && baseFacilityOwned(profile, *id) &&
         !baseFacilityInstalled(profile, *id);
 }
@@ -280,7 +255,7 @@ BaseFacilityManagementProjection projectManagementFacts(
     BaseFacilityManagementProjection projection;
     projection.kind = kind;
 
-    if (const auto id = definitionId(kind); id.has_value())
+    if (const auto id = baseFacilityPlacementId(kind); id.has_value())
     {
         if (baseFacilityInstalled(profile, *id))
             projection.status = BaseFacilityOperationalStatus::Operational;

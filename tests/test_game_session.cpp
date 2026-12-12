@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -11,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "test_temp_directory.h"
 #include "game_session.h"
 #include "raid_credential_legacy_fixture.h"
 #include "raid_runner_legacy_fixture.h"
@@ -563,18 +563,6 @@ TEST(GameSessionTest, StateNamesAreStableForDebugOutput)
 
 namespace
 {
-class StashMigrationSaveDirectory
-{
-public:
-    StashMigrationSaveDirectory()
-        : path{std::filesystem::temp_directory_path() /
-               ("raidline-stash-migration-session-" + std::to_string(
-                   std::chrono::steady_clock::now().time_since_epoch().count()))}
-    { std::filesystem::create_directories(path); }
-    ~StashMigrationSaveDirectory()
-    { std::error_code error; std::filesystem::remove_all(path, error); }
-    std::filesystem::path path;
-};
 std::string migrationFileBytes(const std::filesystem::path &path)
 {
     std::ifstream input{path, std::ios::binary};
@@ -622,15 +610,15 @@ ProfileState crossedLegacySessionProfile()
 
 TEST(GameSessionTest, LegacyStashPagesMigrateOncePreservingAssetsStateAndImmutableSource)
 {
-    StashMigrationSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-stash-migration-session-"};
     const auto &content = publishedContentRegistry();
     auto legacy = crossedLegacySessionProfile();
     ASSERT_TRUE(validateProfileState(legacy, content).valid);
     const auto original = serializeProfileEnvelope(legacy, content.contentVersion(), 54) + "\r\n";
-    writeMigrationFixture(temporary.path / "profile.json", original);
+    writeMigrationFixture(temporary.path() / "profile.json", original);
     const auto count = legacy.assets.records().size();
     GameSession session;
-    session.configurePersistence(temporary.path);
+    session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.continueProfile()) << session.persistenceMessage();
     EXPECT_EQ(session.profile().stashLayoutVersion, 1U);
     EXPECT_EQ(session.profile().revision, legacy.revision + 1U);
@@ -663,62 +651,62 @@ TEST(GameSessionTest, LegacyStashPagesMigrateOncePreservingAssetsStateAndImmutab
         }
         else EXPECT_EQ(restored->location, oldAsset.location);
     }
-    auto backups = stashMigrationBackups(temporary.path);
+    auto backups = stashMigrationBackups(temporary.path());
     ASSERT_EQ(backups.size(), 1U);
     EXPECT_EQ(migrationFileBytes(backups.front()), original);
-    const auto committed = migrationFileBytes(temporary.path / "profile.json");
+    const auto committed = migrationFileBytes(temporary.path() / "profile.json");
     const auto fingerprint = profileStateFingerprint(session.profile());
     ASSERT_TRUE(session.continueProfile()) << session.persistenceMessage();
     EXPECT_EQ(profileStateFingerprint(session.profile()), fingerprint);
-    EXPECT_EQ(migrationFileBytes(temporary.path / "profile.json"), committed);
-    EXPECT_EQ(stashMigrationBackups(temporary.path).size(), backups.size());
+    EXPECT_EQ(migrationFileBytes(temporary.path() / "profile.json"), committed);
+    EXPECT_EQ(stashMigrationBackups(temporary.path()).size(), backups.size());
     EXPECT_EQ(migrationFileBytes(backups.front()), original);
 }
 
 TEST(GameSessionTest, LegacyPageMigrationSaveFailurePreservesDiskAndRunningSession)
 {
-    StashMigrationSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-stash-migration-session-"};
     const auto &content = publishedContentRegistry();
     const auto legacy = crossedLegacySessionProfile();
     const auto original = serializeProfileEnvelope(legacy, content.contentVersion(), 54);
-    writeMigrationFixture(temporary.path / "profile.json", original);
-    writeMigrationFixture(temporary.path / "profile.backup.json", original + "\n");
-    std::filesystem::create_directories(temporary.path / "profile.tmp.json");
+    writeMigrationFixture(temporary.path() / "profile.json", original);
+    writeMigrationFixture(temporary.path() / "profile.backup.json", original + "\n");
+    std::filesystem::create_directories(temporary.path() / "profile.tmp.json");
     GameSession running;
     ASSERT_TRUE(running.startNewProfile("unrelated-running-state"));
     const auto before = serializeProfileEnvelope(running.profile(), content.contentVersion());
     const auto state = running.state();
     const auto world = &running.world();
     const auto recovered = running.recoveredAbandonedRaid();
-    running.configurePersistence(temporary.path);
+    running.configurePersistence(temporary.path());
     EXPECT_FALSE(running.continueProfile());
     EXPECT_EQ(serializeProfileEnvelope(running.profile(), content.contentVersion()), before);
     EXPECT_EQ(running.state(), state);
     EXPECT_EQ(&running.world(), world);
     EXPECT_EQ(running.recoveredAbandonedRaid(), recovered);
-    EXPECT_EQ(migrationFileBytes(temporary.path / "profile.json"), original);
-    EXPECT_EQ(migrationFileBytes(temporary.path / "profile.backup.json"), original + "\n");
-    EXPECT_EQ(stashMigrationBackups(temporary.path).size(), 2U);
-    std::filesystem::remove(temporary.path / "profile.tmp.json");
+    EXPECT_EQ(migrationFileBytes(temporary.path() / "profile.json"), original);
+    EXPECT_EQ(migrationFileBytes(temporary.path() / "profile.backup.json"), original + "\n");
+    EXPECT_EQ(stashMigrationBackups(temporary.path()).size(), 2U);
+    std::filesystem::remove(temporary.path() / "profile.tmp.json");
     ASSERT_TRUE(running.continueProfile()) << running.persistenceMessage();
     EXPECT_EQ(running.profile().stashLayoutVersion, 1U);
-    EXPECT_EQ(stashMigrationBackups(temporary.path).size(), 2U);
+    EXPECT_EQ(stashMigrationBackups(temporary.path()).size(), 2U);
 }
 
 TEST(GameSessionTest, LegacyMigrationRecoversBackupAndPreservesBothOriginalSources)
 {
-    StashMigrationSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-stash-migration-session-"};
     const auto &content = publishedContentRegistry();
     const auto legacy = crossedLegacySessionProfile();
     const auto original = serializeProfileEnvelope(legacy, content.contentVersion(), 54);
-    writeMigrationFixture(temporary.path / "profile.json", "{original truncated save");
-    writeMigrationFixture(temporary.path / "profile.backup.json", original);
+    writeMigrationFixture(temporary.path() / "profile.json", "{original truncated save");
+    writeMigrationFixture(temporary.path() / "profile.backup.json", original);
     GameSession session;
-    session.configurePersistence(temporary.path);
+    session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.continueProfile()) << session.persistenceMessage();
     EXPECT_EQ(session.lastSaveLoadStatus(), SaveLoadStatus::RecoveredBackup);
     EXPECT_EQ(session.profile().stashLayoutVersion, 1U);
-    const auto backups = stashMigrationBackups(temporary.path);
+    const auto backups = stashMigrationBackups(temporary.path());
     ASSERT_EQ(backups.size(), 2U);
     bool foundPrimary{}, foundBackup{};
     for (const auto &path : backups)
@@ -733,27 +721,27 @@ TEST(GameSessionTest, LegacyMigrationRecoversBackupAndPreservesBothOriginalSourc
 
 TEST(GameSessionTest, LegacyMigrationDoesNotReplaceExistingImmutableBackup)
 {
-    StashMigrationSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-stash-migration-session-"};
     const auto &content = publishedContentRegistry();
     const auto original = serializeProfileEnvelope(crossedLegacySessionProfile(), content.contentVersion(), 54);
-    writeMigrationFixture(temporary.path / "profile.json", original);
-    SaveRepository repository{temporary.path};
+    writeMigrationFixture(temporary.path() / "profile.json", original);
+    SaveRepository repository{temporary.path()};
     ASSERT_TRUE(repository.preserveStashMigrationSources(SaveLoadStatus::LoadedPrimary).succeeded);
-    const auto backups = stashMigrationBackups(temporary.path);
+    const auto backups = stashMigrationBackups(temporary.path());
     ASSERT_EQ(backups.size(), 1U);
     writeMigrationFixture(backups.front(), "existing immutable data");
     GameSession session;
     const auto before = profileStateFingerprint(session.profile());
-    session.configurePersistence(temporary.path);
+    session.configurePersistence(temporary.path());
     EXPECT_FALSE(session.continueProfile());
     EXPECT_EQ(profileStateFingerprint(session.profile()), before);
-    EXPECT_EQ(migrationFileBytes(temporary.path / "profile.json"), original);
+    EXPECT_EQ(migrationFileBytes(temporary.path() / "profile.json"), original);
     EXPECT_EQ(migrationFileBytes(backups.front()), "existing immutable data");
 }
 
 TEST(GameSessionTest, LegacyPendingRaidRollsBackBeforeIndependentPageMigration)
 {
-    StashMigrationSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-stash-migration-session-"};
     const auto content = contentBeforeRunner("quick-melee-self-defense-content-66");
     auto legacy = crossedLegacySessionProfile();
     const auto originalAssets = legacy.assets;
@@ -767,9 +755,9 @@ TEST(GameSessionTest, LegacyPendingRaidRollsBackBeforeIndependentPageMigration)
     legacy.assets.findMutable(rifle)->currentDurability = 1234;
     ASSERT_TRUE(validateProfileState(legacy, content).valid);
     const auto original = serializeProfileEnvelope(legacy, content.contentVersion(), 54);
-    writeMigrationFixture(temporary.path / "profile.json", original);
+    writeMigrationFixture(temporary.path() / "profile.json", original);
     GameSession session;
-    session.configurePersistence(temporary.path);
+    session.configurePersistence(temporary.path());
     ASSERT_TRUE(session.continueProfile()) << session.persistenceMessage();
     EXPECT_TRUE(session.recoveredAbandonedRaid());
     EXPECT_FALSE(session.profile().pendingRaid);
@@ -779,7 +767,7 @@ TEST(GameSessionTest, LegacyPendingRaidRollsBackBeforeIndependentPageMigration)
     EXPECT_EQ(session.profile().assets.find(rifle)->currentDurability,
               originalAssets.find(rifle)->currentDurability);
     EXPECT_EQ(session.profile().revision, legacy.revision + 2U);
-    EXPECT_EQ(migrationFileBytes(stashMigrationBackups(temporary.path).front()), original);
+    EXPECT_EQ(migrationFileBytes(stashMigrationBackups(temporary.path()).front()), original);
     const auto revision = session.profile().revision;
     ASSERT_TRUE(session.continueProfile()) << session.persistenceMessage();
     EXPECT_EQ(session.profile().revision, revision);

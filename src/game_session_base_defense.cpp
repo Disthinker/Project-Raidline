@@ -1,3 +1,4 @@
+#include "profile_combat_domain.h"
 #include "base_morale_domain.h"
 #include "base_defense_ownership.h"
 #include "base_defense_preparation.h"

@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -9,6 +8,7 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 
+#include "test_temp_directory.h"
 #include "combat_runtime_checkpoint_json.h"
 #include "enemy.h"
 #include "game_flow.h"
@@ -24,20 +24,6 @@ namespace
 using Json = nlohmann::json;
 constexpr std::string_view oldContent{"raid-fragmentation-grenade-content-72"};
 const MapDefinitionId frontier{"map.raid.frontier_exchange"};
-
-class RunnerSaveDirectory
-{
-public:
-    RunnerSaveDirectory() : path_{std::filesystem::temp_directory_path() /
-        ("raidline-runner-save-" + std::to_string(
-            std::chrono::steady_clock::now().time_since_epoch().count()))}
-    { std::filesystem::create_directories(path_); }
-    ~RunnerSaveDirectory()
-    { std::error_code error; std::filesystem::remove_all(path_, error); }
-    const auto &path() const { return path_; }
-private:
-    std::filesystem::path path_;
-};
 
 std::string checksum(std::string_view bytes)
 {
@@ -353,7 +339,7 @@ TEST(RunnerInfectedSaveTest, Schema57UpgradePreservesBothByteSourcesBeforePendin
     for (bool pending : {false, true})
     {
         SCOPED_TRACE(pending);
-        RunnerSaveDirectory directory; SaveRepository repository{directory.path()};
+        raidline::test::TemporaryDirectory directory{"raidline-runner-save-"}; SaveRepository repository{directory.path()};
         auto profile = pending ? oldPending() : makeNewAlphaProfile("runner-upgrade", content);
         const auto primary = serializeProfileEnvelope(profile, oldContent, 57);
         ++profile.revision;
@@ -381,7 +367,7 @@ TEST(RunnerInfectedSaveTest, ArchiveConflictAndCreationFailureLeaveBothOriginalS
     for (int mode{}; mode < 3; ++mode)
     {
         SCOPED_TRACE(mode);
-        RunnerSaveDirectory directory; SaveRepository repository{directory.path()};
+        raidline::test::TemporaryDirectory directory{"raidline-runner-save-"}; SaveRepository repository{directory.path()};
         auto profile = oldPending();
         const auto primary = serializeProfileEnvelope(profile, oldContent, 57);
         ++profile.revision; const auto backup = serializeProfileEnvelope(profile, oldContent, 57);
@@ -400,7 +386,7 @@ TEST(RunnerInfectedSaveTest, ArchiveConflictAndCreationFailureLeaveBothOriginalS
 TEST(RunnerInfectedSaveTest, CorruptPrimaryRecoveryPreservesActualCorruptAndOldBackupBytes)
 {
     const auto &content = publishedContentRegistry();
-    RunnerSaveDirectory directory; SaveRepository repository{directory.path()};
+    raidline::test::TemporaryDirectory directory{"raidline-runner-save-"}; SaveRepository repository{directory.path()};
     const auto profile = oldPending();
     const std::string primary{"{corrupt runner upgrade source\r\n"};
     const auto backup = serializeProfileEnvelope(profile, oldContent, 57);
@@ -417,7 +403,7 @@ TEST(RunnerInfectedSaveTest, CorruptPrimaryRecoveryPreservesActualCorruptAndOldB
 TEST(RunnerInfectedSaveTest, InvalidNewSnapshotSaveCannotReplaceExistingSources)
 {
     const auto &content = publishedContentRegistry();
-    RunnerSaveDirectory directory; SaveRepository repository{directory.path()};
+    raidline::test::TemporaryDirectory directory{"raidline-runner-save-"}; SaveRepository repository{directory.path()};
     const auto profile = deployed(); ASSERT_TRUE(repository.save(profile, content.contentVersion()).succeeded);
     const auto primary = readBytes(repository.primaryPath()), backup = readBytes(repository.backupPath());
     auto invalid = profile; ASSERT_TRUE(invalid.pendingRaid->enemies.front().variant);
@@ -461,7 +447,7 @@ TEST(RunnerInfectedSaveTest, RestoredPendingRollbackAndSettlementRemainIdempoten
 TEST(RunnerInfectedSaveTest, SessionDeployPersistsCleanProfileAndAbnormalExitAddsNoRunnerAssets)
 {
     const auto &content = publishedContentRegistry();
-    RunnerSaveDirectory directory; SaveRepository repository{directory.path()};
+    raidline::test::TemporaryDirectory directory{"raidline-runner-save-"}; SaveRepository repository{directory.path()};
     const auto initial = makeNewAlphaProfile("runner-abnormal-exit", content);
     ASSERT_TRUE(repository.save(initial, content.contentVersion()).succeeded);
     std::uint64_t cleanFingerprint{};

@@ -1,8 +1,8 @@
+#include "test_temp_directory.h"
 #include "historical_gunsmith_fixture.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -24,25 +24,6 @@ namespace
 {
 const ItemDefinitionId suppressor{"item.component.suppressor_5_45"};
 const ItemDefinitionId rifle{"item.weapon.rifle_5_45_service"};
-
-class TemporaryDirectory
-{
-public:
-    TemporaryDirectory() : path_{std::filesystem::temp_directory_path() /
-        ("raidline-suppressor-save-" + std::to_string(
-            std::chrono::steady_clock::now().time_since_epoch().count()))}
-    {
-        std::filesystem::create_directories(path_);
-    }
-    ~TemporaryDirectory()
-    {
-        std::error_code error;
-        std::filesystem::remove_all(path_, error);
-    }
-    const std::filesystem::path &path() const { return path_; }
-private:
-    std::filesystem::path path_;
-};
 
 AssetInstanceId find(const ProfileState &profile, const ItemDefinitionId &definition)
 {
@@ -153,7 +134,7 @@ TEST(WeaponSuppressorSaveTest, Content70FrozenRaidAndInventoryUpgradeWithoutGran
 TEST(WeaponSuppressorSaveTest, Content70UpgradeKeepsBothSourcesImmutableAcrossRollingSaves)
 {
     const auto &content = publishedContentRegistry();
-    TemporaryDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-suppressor-save-"};
     SaveRepository repository{temporary.path()};
     auto profile = makeNewAlphaProfile("suppressor-upgrade", legacyContent70());
     const auto primary = serializeProfileEnvelope(profile, "base-field-medical-supplies-content-70");
@@ -187,7 +168,7 @@ TEST(WeaponSuppressorSaveTest, Content70PendingMirrorPreservesOldSourcesAndExact
 {
     const auto oldContent = legacyContent70();
     const auto &content = publishedContentRegistry();
-    TemporaryDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-suppressor-save-"};
     SaveRepository repository{temporary.path()};
     auto profile = makeNewAlphaProfile("suppressor-old-pending", oldContent);
     ASSERT_TRUE(executeDeploy(profile, oldContent,
@@ -214,7 +195,7 @@ TEST(WeaponSuppressorSaveTest, Content70PendingMirrorPreservesOldSourcesAndExact
 TEST(WeaponSuppressorSaveTest, Content70BackupRecoveryPreservesCorruptPrimaryBytes)
 {
     const auto &content = publishedContentRegistry();
-    TemporaryDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-suppressor-save-"};
     SaveRepository repository{temporary.path()};
     const auto profile = makeNewAlphaProfile("suppressor-recovery", legacyContent70());
     const auto backup = serializeProfileEnvelope(profile, "base-field-medical-supplies-content-70");
@@ -236,7 +217,7 @@ TEST(WeaponSuppressorSaveTest, ConflictingUpgradeArchiveRejectsWithoutReplacingE
     for (bool blockBackup : {false, true})
     {
         SCOPED_TRACE(blockBackup);
-        TemporaryDirectory temporary;
+        raidline::test::TemporaryDirectory temporary{"raidline-suppressor-save-"};
         SaveRepository repository{temporary.path()};
         auto profile = makeNewAlphaProfile("suppressor-conflict", legacyContent70());
         const auto primary = serializeProfileEnvelope(profile, "base-field-medical-supplies-content-70");
@@ -258,7 +239,7 @@ TEST(WeaponSuppressorSaveTest, ConflictingUpgradeArchiveRejectsWithoutReplacingE
 TEST(WeaponSuppressorSaveTest, ArchiveCreationFailureLeavesSourcesUntouched)
 {
     const auto &content = publishedContentRegistry();
-    TemporaryDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-suppressor-save-"};
     SaveRepository repository{temporary.path()};
     const auto profile = makeNewAlphaProfile("suppressor-unwriteable", legacyContent70());
     const auto old = serializeProfileEnvelope(profile, "base-field-medical-supplies-content-70");
@@ -275,7 +256,7 @@ TEST(WeaponSuppressorSaveTest, ArchiveCreationFailureLeavesSourcesUntouched)
 TEST(WeaponSuppressorSaveTest, CurrentSavesAndInvalidLegacySourceDoNotCreateUpgradeArchives)
 {
     const auto &content = publishedContentRegistry();
-    TemporaryDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-suppressor-save-"};
     SaveRepository repository{temporary.path()};
     auto profile = installedProfile();
     auto invalid = nlohmann::json::parse(serializeProfileEnvelope(profile,
@@ -300,7 +281,7 @@ TEST(WeaponSuppressorSaveTest, CurrentSavesAndInvalidLegacySourceDoNotCreateUpgr
 TEST(WeaponSuppressorSaveTest, SessionReopensInstalledPartAndFailedDetachSavePreservesProfile)
 {
     const auto &content = publishedContentRegistry();
-    TemporaryDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-suppressor-save-"};
     const auto initial = installedProfile();
     SaveRepository repository{temporary.path()};
     ASSERT_TRUE(repository.save(initial, content.contentVersion()).succeeded);

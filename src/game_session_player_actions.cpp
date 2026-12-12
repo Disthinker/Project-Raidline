@@ -1,3 +1,4 @@
+#include "home_perimeter_domain.h"
 #include "game_session.h"
 #include "base_world.h"
 #include <algorithm>
@@ -742,7 +743,8 @@ void GameSession::advancePlayerLights(bool toggle, const GameplayInput &input, f
     synchronizeNightVision(frozen ? 0.0F : deltaTime);
 }
 
-void GameSession::finishBasePlayerFrame(const GameplayInput &input,float deltaTime,float weaponActionDelta)
+void GameSession::finishBasePlayerFrame(const GameplayInput &input,float deltaTime,float weaponActionDelta,
+                                        std::optional<ProfileRevision> townFrameRevision)
 {
     if(pendingBaseDefenseEnd_)return;
     if(!baseDefenseActive())advanceAlphaMedicalStatus(deltaTime);
@@ -752,6 +754,15 @@ void GameSession::finishBasePlayerFrame(const GameplayInput &input,float deltaTi
         if(!cancelActiveRaidAction()) { persistenceMessage_="BASE ACTION RECOVERY BLOCKED"; return; }
     } else advancePlayerAction(input,deltaTime,weaponActionDelta);
     synchronizeWeaponLight();
-    if(captureBasePlayerEffects(profile_))worldClockDirty_=true;
-    else persistenceMessage_="BASE PLAYER EFFECT CHECKPOINT REJECTED";
+    // A stationary work tick already belongs to the town checkpoint. Do not
+    // promote an identical effects capture to an extra daily disk write.
+    const bool compare = townFrameRevision == profile_.revision && !worldClockDirty_ &&
+                         profile_.basePlayerEffects.has_value();
+    const auto previous = compare ? basePlayerEffectsFingerprint(*profile_.basePlayerEffects) : 0;
+    if (!captureBasePlayerEffects(profile_)) {
+        persistenceMessage_="BASE PLAYER EFFECT CHECKPOINT REJECTED";
+    } else if (!compare || !profile_.basePlayerEffects ||
+               previous != basePlayerEffectsFingerprint(*profile_.basePlayerEffects)) {
+        worldClockDirty_=true;
+    }
 }

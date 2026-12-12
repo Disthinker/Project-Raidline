@@ -1,3 +1,4 @@
+#include "test_fill_container.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -238,18 +239,7 @@ TEST(RecoveryTaskDomainTest,
     profile.recoveryTask->recoveredAssetIds.insert(root->first);
     const ItemDefinition &filler = publishedContentRegistry().item(
         alpha_content::ammunition);
-    while (const auto origin = findFirstProfileFit(
-               profile,
-               publishedContentRegistry(),
-               ProfileContainerId::stash(),
-               filler,
-               ItemOrientation::Degrees0))
-    {
-        static_cast<void>(profile.assets.create(
-            filler,
-            StoredAssetLocation{ProfileContainerId::stash(), *origin},
-            1U));
-    }
+    raidline::test::fillContainer(profile, publishedContentRegistry(), ProfileContainerId::stash(), filler);
     profile.worldClock.elapsedWorldMinutes =
         profile.recoveryTask->completionWorldMinute;
     ASSERT_TRUE(applyRecoveryTaskThrough(profile).becameReady);

@@ -9,6 +9,7 @@
 #include <set>
 #include <nlohmann/json.hpp>
 #include <SDL3/SDL.h>
+#include "test_software_render_target.h"
 #include "ui_quick_wheel_backdrop.h"
 #include "ui_quick_wheel_presentation.h"
 
@@ -18,8 +19,7 @@ protected:
     SDL_Surface *surface{};SDL_Renderer *renderer{};UiQuickWheelBackdrop backdrop;
     void SetUp() override {
         ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
-        surface=SDL_CreateSurface(1280,720,SDL_PIXELFORMAT_RGBA32);ASSERT_NE(surface,nullptr);
-        renderer=SDL_CreateSoftwareRenderer(surface);ASSERT_NE(renderer,nullptr);
+        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, 1280, 720)) << SDL_GetError();
     }
     void TearDown() override {backdrop.reset();SDL_DestroyRenderer(renderer);SDL_DestroySurface(surface);SDL_Quit();}
     void frame(float edge) {

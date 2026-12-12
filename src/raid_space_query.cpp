@@ -427,25 +427,25 @@ buildRaidSpaceConeVisibility(const RaidSpaceBlockerIndex &index,
     index.queryCandidateIndices(
         {{o.x - radius, o.y - radius}, {radius * 2, radius * 2}}, candidates);
     const auto *const blockerData = index.allBlockerBounds().data();
-    const auto candidateCount = candidates.size();
+    const auto nearbyCount = candidates.size();
     auto *const candidateData = candidates.data();
     std::size_t localCount{};
-    for (std::size_t i = 0; i < candidateCount; ++i)
+    bool insideBlocker = false;
+    for (std::size_t i = 0; i < nearbyCount; ++i)
     {
-        const auto index = candidateData[i];
-        const auto r = blockerData[index];
+        const auto candidate = candidateData[i];
+        const auto r = blockerData[candidate];
         const float x = std::clamp(o.x, r.position.x, r.position.x + r.size.x);
         const float y = std::clamp(o.y, r.position.y, r.position.y + r.size.y);
         if (std::hypot(o.x - x, o.y - y) > radius)
             continue;
-        candidateData[localCount++] = index;
+        candidateData[localCount++] = candidate;
+        insideBlocker = insideBlocker || pointInsideOpenRect(o, r);
     }
-    candidates.resize(localCount);
     if (work)
-        work->localBlockers = candidates.size();
-    for (auto i : candidates)
-        if (pointInsideOpenRect(o, blockerData[i]))
-            return result;
+        work->localBlockers = localCount;
+    if (insideBlocker)
+        return result;
     constexpr float pi = 3.14159265358979323846F;
     const float axisAngle = std::atan2(key.direction.y, key.direction.x);
     const float ambientHalf = key.angleDegrees * pi / 360;
@@ -462,7 +462,7 @@ buildRaidSpaceConeVisibility(const RaidSpaceBlockerIndex &index,
     // One arc, four optional light seams, and three rays per world/blocker
     // corner. Establish valid size before borrowing writable storage.
     std::vector<float> angles(static_cast<std::size_t>(arcSegments) + 1 +
-        (key.lightAssetId ? 4 : 0) + 12 * (candidates.size() + 1));
+        (key.lightAssetId ? 4 : 0) + 12 * (localCount + 1));
     auto *angleWrite = angles.data();
     for (int n = 0; n <= arcSegments; ++n)
         *angleWrite++ = -half + half * 2 * n / arcSegments;
@@ -480,19 +480,24 @@ buildRaidSpaceConeVisibility(const RaidSpaceBlockerIndex &index,
     corner({result.worldSize.x, 0});
     corner(result.worldSize);
     corner({0, result.worldSize.y});
-    for (auto i : candidates)
+    for (std::size_t i = 0; i < localCount; ++i)
     {
-        const auto r = blockerData[i];
+        const auto r = blockerData[candidateData[i]];
         corner(r.position);
         corner({r.position.x + r.size.x, r.position.y});
         corner({r.position.x + r.size.x, r.position.y + r.size.y});
         corner({r.position.x, r.position.y + r.size.y});
     }
-    angles.resize(static_cast<std::size_t>(angleWrite - angles.data()));
     if (key.lightAssetId)
-        for (auto &angle : angles)
-            for (float seam : {ambientHalf,lightHalf})
-                if (std::abs(std::abs(angle)-seam)<=0.000002F) angle=std::copysign(seam,angle);
+        for (auto cursor = angles.data(); cursor != angleWrite; ++cursor)
+        {
+            // Preserve the original seam order, including near-equal angles.
+            if (std::abs(std::abs(*cursor) - ambientHalf) <= 0.000002F)
+                *cursor = std::copysign(ambientHalf, *cursor);
+            if (std::abs(std::abs(*cursor) - lightHalf) <= 0.000002F)
+                *cursor = std::copysign(lightHalf, *cursor);
+        }
+    angles.resize(static_cast<std::size_t>(angleWrite - angles.data()));
     sortConeAngles(angles);
     auto *const angleData = angles.data();
     const auto *const uniqueEnd = std::unique(angleData, angleData + angles.size(),
@@ -514,11 +519,11 @@ buildRaidSpaceConeVisibility(const RaidSpaceBlockerIndex &index,
         ConeSlabs slabs;
     };
     std::vector<ConeBlocker> localBounds;
-    localBounds.reserve(candidates.size());
+    localBounds.reserve(localCount);
     const bool prepareSlabs = preparedConeEnvironment();
-    for (auto i : candidates)
+    for (std::size_t i = 0; i < localCount; ++i)
     {
-        const auto r = blockerData[i];
+        const auto r = blockerData[candidateData[i]];
         const Vec2 halfExtent{r.size.x * 0.5F, r.size.y * 0.5F};
         const Vec2 relativeCenter{r.position.x + halfExtent.x - o.x,
                                   r.position.y + halfExtent.y - o.y};

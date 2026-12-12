@@ -40,6 +40,11 @@ enum class BaseFacilityKind
     Generator
 };
 
+// Supply, Allocation and RaidGate have fixed town positions, not player placements.
+[[nodiscard]] std::optional<BaseFacilityDefinitionId> baseFacilityPlacementId(BaseFacilityKind kind);
+[[nodiscard]] std::optional<BaseFacilityKind> baseFacilityPlacementKind(
+    const BaseFacilityDefinitionId &definitionId) noexcept;
+
 struct BaseFacility
 {
     BaseFacilityKind kind{BaseFacilityKind::Storage};
@@ -296,7 +301,7 @@ private:
     std::uint32_t foundingLayoutVersion_{kLegacyHomeSurveyLayout};
     HomeRegionLayout layout_;
     Vec2 playerPosition_{};
-    Vec2 playerSize_{40.0F, 52.0F};
+    Vec2 playerSize_{kHomePlayerSize};
     Vec2 playerFacingDirection_{-1.0F, 0.0F};
     float playerHorizontalFacing_{-1.0F};
     bool playerIsMoving_{};

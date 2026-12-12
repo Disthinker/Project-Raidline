@@ -4,25 +4,22 @@
   <link type="text/rcss" href="field.rcss"/>
 </head>
 <body>
-  <img id="cloth" src="field-cloth.png"/>
+  <div id="base-cloth"><img id="cloth" src="field-cloth.png"/></div>
+  <div id="cloth-edge"></div><div id="cloth-lip"></div>
+  <div id="cloth-cast"></div>
+  <div id="warehouse"><div id="tray"></div></div>
   <div id="shade"></div>
   <div id="topbar"></div>
   <div id="header-paint"></div>
   <div id="title" data-en="FIELD KIT" data-zh="野战整备台">野战整备台</div>
-  <div id="location" data-en="BASE  /  STORAGE" data-zh="基地  /  仓储">基地  /  仓储</div>
+  <div id="location"></div>
   <div id="gear-board"></div>
-  <div id="gear-tab"></div>
   <div id="gear-heading" data-en="EQUIPMENT" data-zh="身上装备">身上装备</div>
   <div id="sheet-shadow"></div>
   <div id="sheet"></div>
   <img id="transfer-mark" src="transfer-mark.png"/>
-  <div id="binding"></div>
-  <div id="paper-tab"></div>
   <div id="carry-heading" data-en="CARRIED CONTAINERS" data-zh="随身容器">随身容器</div>
   <div id="paper-rule"></div>
-  <div id="tray"></div>
-  <div id="tray-flange"></div>
-  <img id="tray-tape" src="tray-tape.png"/>
   <div id="footbar"></div>
 
   <!-- Read by both the SDL content painters and the game input adapter. -->

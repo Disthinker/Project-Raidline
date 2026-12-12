@@ -1,10 +1,10 @@
+#include "test_temp_directory.h"
 #include "base_world.h"
 #include "game_session.h"
 #include "game_flow.h"
 #include "gameplay_world.h"
 #include "profile_ui_test_wait.h"
 #include <array>
-#include <chrono>
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
@@ -698,19 +698,9 @@ TEST(EnemyLifecycleOwnership, NewActivityCannotInheritPreviousTargetIntent) {
 }
 
 static void checkDailyPersistence(bool rejectFirstSave) {
-  struct TemporarySave {
-    std::filesystem::path path =
-        std::filesystem::temp_directory_path() /
-        ("raidline-lifecycle-" +
-         std::to_string(
-             std::chrono::steady_clock::now().time_since_epoch().count()));
-    ~TemporarySave() {
-      std::error_code ec;
-      std::filesystem::remove_all(path, ec);
-    }
-  } save;
+  raidline::test::TemporaryDirectory save{"raidline-lifecycle-"};
   GameSession session;
-  session.configurePersistence(save.path);
+  session.configurePersistence(save.path());
   ASSERT_TRUE(session.startNewProfile("lifecycle-roundtrip"));
   EnemyLifecycleTestAccess fixture{Activity::Daily};
   fixture.daily = std::make_unique<BaseWorld>();
@@ -721,7 +711,7 @@ static void checkDailyPersistence(bool rejectFirstSave) {
   const auto survivor = fixture.actors()[1].combatTargetId();
   const Vec2 before = fixture.actors()[1].position();
   const auto count = fixture.actors().size();
-  const auto obstruction = save.path / "profile.tmp.json";
+  const auto obstruction = save.path() / "profile.tmp.json";
   if (rejectFirstSave)
     ASSERT_TRUE(std::filesystem::create_directory(obstruction));
   fixture.queueHit(victim, 100);
@@ -755,7 +745,7 @@ static void checkDailyPersistence(bool rejectFirstSave) {
 
   ASSERT_TRUE(session.checkpointWorldClock());
   GameSession resumed;
-  resumed.configurePersistence(save.path);
+  resumed.configurePersistence(save.path());
   ASSERT_TRUE(resumed.continueProfile()) << resumed.persistenceMessage();
   BaseWorld restored;
   static_cast<void>(resumed.updateBaseWorld(restored, {}, 0.000001F));
@@ -782,16 +772,6 @@ TEST(EnemyLifecycleSession,
 }
 
 namespace {
-struct BoundarySave {
-  std::filesystem::path path = std::filesystem::temp_directory_path() /
-      ("raidline-boundary-" + std::to_string(
-          std::chrono::steady_clock::now().time_since_epoch().count()));
-  ~BoundarySave() {
-    std::error_code ignored;
-    std::filesystem::remove_all(path, ignored);
-  }
-};
-
 void queueBaseFlight(BaseWorld &world) {
   ASSERT_FALSE(world.perimeterEnemies().empty());
   const auto &enemy = world.perimeterEnemies().front();
@@ -830,9 +810,9 @@ void expectSameRoster(const BaseWorld &actual, const BaseWorld &expected) {
 TEST(CombatRuntimeBoundary, SameProcessProfileLoadMatchesFreshProcess) {
   for (const bool newProfile : {false, true}) {
     SCOPED_TRACE(newProfile);
-    BoundarySave save;
+    raidline::test::TemporaryDirectory save{"raidline-boundary-"};
     GameFlow reused;
-    reused.configurePersistence(save.path);
+    reused.configurePersistence(save.path());
     ASSERT_TRUE(reused.startNewGame("boundary-first"));
     const ItemDefinitionId rifleDefinition{"item.weapon.mp5"};
     const auto &records = reused.gameSession().profile().assets.records();
@@ -859,7 +839,7 @@ TEST(CombatRuntimeBoundary, SameProcessProfileLoadMatchesFreshProcess) {
     reused.updateBase({}, 0.000001F);
     ASSERT_TRUE(waitForProfileUiDurability(reused.gameSession()));
     GameFlow fresh;
-    fresh.configurePersistence(save.path);
+    fresh.configurePersistence(save.path());
     ASSERT_TRUE(fresh.continueGame());
     fresh.updateBase({}, 0.000001F);
     ASSERT_TRUE(waitForProfileUiDurability(fresh.gameSession()));
@@ -938,7 +918,7 @@ TEST(CombatRuntimeBoundary, SpatialClearDropsFactsButPreservesWeaponAndShotSeque
 }
 
 TEST(CombatRuntimeBoundary, FailedProfileLoadOrCreationDoesNotInvalidateLiveWorld) {
-  BoundarySave save;
+  raidline::test::TemporaryDirectory save{"raidline-boundary-"};
   GameFlow flow;
   ASSERT_TRUE(flow.startNewGame("boundary-reject"));
   flow.updateBase({}, 0.000001F);
@@ -947,9 +927,9 @@ TEST(CombatRuntimeBoundary, FailedProfileLoadOrCreationDoesNotInvalidateLiveWorl
   const auto count = flow.baseWorld().perimeterEnemies().size();
   const auto fingerprint = profileStateFingerprint(flow.gameSession().profile());
   ASSERT_TRUE(flow.returnToMainMenu());
-  flow.configurePersistence(save.path);
+  flow.configurePersistence(save.path());
   EXPECT_FALSE(flow.continueGame()); // no save exists
-  ASSERT_TRUE(std::filesystem::create_directories(save.path / "profile.tmp.json"));
+  ASSERT_TRUE(std::filesystem::create_directories(save.path() / "profile.tmp.json"));
   EXPECT_FALSE(flow.startNewGame("boundary-rejected-new"));
   EXPECT_EQ(flow.state(), GameFlowState::MainMenu);
   EXPECT_EQ(profileStateFingerprint(flow.gameSession().profile()), fingerprint);

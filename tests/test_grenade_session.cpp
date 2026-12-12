@@ -1,3 +1,5 @@
+#include "profile_combat_domain.h"
+#include "lost_raid_domain.h"
 #include "alpha_content_ids.h"
 #include "game_session.h"
 #include "grenade_domain.h"
@@ -10,7 +12,6 @@
 #include "test_temp_directory.h"
 #include <gtest/gtest.h>
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -107,15 +108,6 @@ const Enemy *findEnemy(const GameplayWorld &world, CombatTargetId id)
         [id](const Enemy &enemy) { return enemy.combatTargetId() == id; });
     return found == enemies.end() ? nullptr : &*found;
 }
-
-struct IsolatedSaveDirectory
-{
-    std::filesystem::path path = std::filesystem::temp_directory_path() /
-        ("raidline-grenade-session-" + std::to_string(
-            std::chrono::steady_clock::now().time_since_epoch().count()));
-    IsolatedSaveDirectory() { std::filesystem::create_directories(path); }
-    ~IsolatedSaveDirectory() { std::error_code error; std::filesystem::remove_all(path, error); }
-};
 
 std::string fileBytes(const std::filesystem::path &path)
 {
@@ -1235,23 +1227,23 @@ TEST(GrenadeSessionTest, ExistingTerminalStateAndActiveQuitClearPendingGrenadeWi
 
 TEST(GrenadeSessionTest, SettlementSaveFailurePreservesCheckpointAndRetryDoesNotRefundOrExplode)
 {
-    IsolatedSaveDirectory temporary;
+    raidline::test::TemporaryDirectory temporary{"raidline-grenade-session-"};
     GameSession session;
-    session.configurePersistence(temporary.path);
+    session.configurePersistence(temporary.path());
     const auto id = stage(session);
-    const auto checkpoint = fileBytes(temporary.path / "profile.json");
+    const auto checkpoint = fileBytes(temporary.path() / "profile.json");
     ASSERT_FALSE(checkpoint.empty());
     ASSERT_TRUE(session.throwThrowable(id, {500, 116},
         {session.profile().revision, "grenade-save-failure"}).succeeded);
     const auto afterThrow = profileStateFingerprint(session.profile());
-    std::filesystem::create_directory(temporary.path / "profile.tmp.json");
+    std::filesystem::create_directory(temporary.path() / "profile.tmp.json");
     EXPECT_FALSE(session.activeQuitAlphaRaid());
     EXPECT_EQ(session.state(), GameSessionState::SettlementBlocked);
     EXPECT_EQ(profileStateFingerprint(session.profile()), afterThrow);
-    EXPECT_EQ(fileBytes(temporary.path / "profile.json"), checkpoint);
+    EXPECT_EQ(fileBytes(temporary.path() / "profile.json"), checkpoint);
     EXPECT_EQ(session.profile().assets.find(id)->quantity, 1U);
     EXPECT_FALSE(session.world().lastGrenadeExplosion());
-    std::filesystem::remove(temporary.path / "profile.tmp.json");
+    std::filesystem::remove(temporary.path() / "profile.tmp.json");
     ASSERT_TRUE(session.activeQuitAlphaRaid()) << session.persistenceMessage();
     EXPECT_FALSE(session.profile().pendingRaid);
     EXPECT_FALSE(session.world().grenade().active());
