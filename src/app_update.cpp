@@ -426,6 +426,7 @@ void App::updateGame(float deltaTime)
     {
     case InventoryFrameControlAction::OpenInventory:
         inventoryOverlayState_.openPlayerInventory();
+        if (fieldKitActive()) uiMessage_.clear();
         break;
 
     case InventoryFrameControlAction::CloseInventory:

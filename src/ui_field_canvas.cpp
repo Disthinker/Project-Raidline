@@ -146,6 +146,9 @@ struct UiFieldCanvas::State {
     bool showingWeapon{};
     Rml::Element* warehouse{};
     bool showingWarehouse{true};
+    bool showingRaid{};
+    FieldLootKind material{};
+    Texture loot;
     Texture sheet, scene, overlay, ledger, folio;
     SDL_Texture *output{};
     bool capturing{}, replayable{};
@@ -220,6 +223,22 @@ SDL_FRect UiFieldCanvas::bounds(std::string_view id) const
     return it != state_->rectangles.end() ? it->second : SDL_FRect{};
 }
 
+void UiFieldCanvas::drawLoot(FieldLootKind kind)
+{
+    auto &s=*state_;
+    const auto tray=bounds("tray");
+    if (!s.loot.valid() || s.material!=kind) {
+        const SDL_Rect rect{int(tray.x),int(tray.y),int(tray.w),int(tray.h)};
+        s.loot=field_ledger::Artwork(rect).render(s.renderer,false,kind);
+        s.material=kind;
+    }
+    if (s.loot.valid()) SDL_RenderTexture(s.renderer,s.loot.get(),nullptr,&tray);
+    else {
+        SDL_SetRenderDrawColor(s.renderer,44,43,39,255);
+        SDL_RenderFillRect(s.renderer,&tray);
+    }
+}
+
 void UiFieldCanvas::drawSlotGuide(EquipmentSlotKind slot, SDL_FRect area, SDL_Color tint) const
 {
     int column{};
@@ -244,7 +263,7 @@ void UiFieldCanvas::drawSlotGuide(EquipmentSlotKind slot, SDL_FRect area, SDL_Co
 
 bool UiFieldCanvas::hasWeaponPage() const { return state_->weapon != nullptr; }
 
-bool UiFieldCanvas::draw(bool chinese, bool weapon, bool warehouse)
+bool UiFieldCanvas::draw(bool chinese, bool weapon, bool warehouse, bool raid)
 {
     auto& s = *state_;
     if (s.backend.textureError || (chinese && !s.runtime->chineseFont)) return false;
@@ -258,9 +277,11 @@ bool UiFieldCanvas::draw(bool chinese, bool weapon, bool warehouse)
         s.warehouse->SetProperty("display", warehouse ? "block" : "none");
         s.showingWarehouse = warehouse;
     }
-    if (s.language != chinese) {
+    if (s.language != chinese || s.showingRaid != raid) {
         for (auto* label : s.labels)
             label->SetInnerRML(label->GetAttribute<Rml::String>(chinese ? "data-zh" : "data-en", ""));
+        if (raid) s.labels.front()->SetInnerRML(chinese ? "随身背包" : "FIELD PACK");
+        s.showingRaid = raid;
         s.language = chinese;
     }
     if (!s.context->Update()) return false;
@@ -425,12 +446,12 @@ bool UiFieldCanvas::replayFold(float progress)
 }
 
 bool UiFieldCanvas::drawSheet(bool chinese, bool warehouse, float progress,
-                              const std::function<void()> &paintContents)
+                              const std::function<void()> &paintContents, bool raid)
 {
     auto &s=*state_;
     auto *r=s.renderer;
     const auto paint=[&] {
-        if (!draw(chinese,false,warehouse)) return false;
+        if (!draw(chinese,false,warehouse,raid)) return false;
         paintContents();
         return true;
     };

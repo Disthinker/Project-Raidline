@@ -1,10 +1,12 @@
 #include "app.h"
 #include "authored_player_sprite.h"
 #include "ui_app_persistence_wait.h"
+#include "ui_pixel_font.h"
 #include "test_temp_directory.h"
 #include "alpha_content_ids.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <gtest/gtest.h>
@@ -17,7 +19,7 @@ struct UiFinalContainersTestAccess {
             [&] { return a.profileUiBusy() || static_cast<bool>(a.pendingInventoryBarrierAction_); },
             [&] { a.windowHasInputFocus_ = true; a.processEvents(); a.update(0); a.input_.endFrame(); })) << a.gameSession_.persistenceMessage();
     }
-    static void frame(App &a) { a.windowHasInputFocus_ = true; a.processEvents(); a.update(0); a.input_.endFrame(); settle(a); }
+    static void frame(App &a, float dt = 0) { a.windowHasInputFocus_ = true; a.processEvents(); a.update(dt); a.input_.endFrame(); settle(a); }
     static void attach(App &a, SDL_Renderer *renderer, float scale) {
         a.renderer_ = renderer; ASSERT_TRUE(a.uiTextRenderer_.initialize(renderer));
         a.uiTextRenderer_.setRasterScale(scale);
@@ -31,6 +33,7 @@ struct UiFinalContainersTestAccess {
         ASSERT_TRUE(a.playerAtlas_.valid());
     }
     static void detach(App &a) {
+        a.fieldKit_.reset();
         for (auto &texture : a.inventoryItemTextures_) texture.reset();
         a.playerAtlas_.reset(); a.uiTextRenderer_.shutdown(); a.renderer_ = nullptr;
     }
@@ -54,6 +57,40 @@ struct UiFinalContainersTestAccess {
     static void openBase(App &a, AssetInstanceId id) { a.openBasePlacedFacility(id); }
     static auto externalBase(App &a) { return a.openedBaseGroundContainerId_; }
     static auto externalRaid(App &a) { return a.openedRaidSceneContainerId_; }
+    static void enableFieldKit(App &a) {
+        const auto assets = std::filesystem::path{__FILE__}.parent_path().parent_path() / "assets";
+        a.fieldKit_ = UiFieldCanvas::create(a.renderer_, assets);
+        ASSERT_NE(a.fieldKit_, nullptr);
+        ASSERT_TRUE(a.uiTextRenderer_.loadPixelFont(assets / UiPixelFont::asset));
+        a.fieldKitReducedMotion_ = true;
+    }
+    static bool open(const App &a) { return a.inventoryOverlayState_.isOpen(); }
+    static auto phase(const App &a) { return a.profileInventoryInteraction_.pointerPhase(); }
+    static const auto &projection(const App &a) { return a.fieldKitProjection_; }
+    static auto bounds(App &a, std::string_view id) { return a.fieldKit_->bounds(id); }
+    static void drawRaidKit(App &a) {
+        ASSERT_TRUE(a.fieldKitActive());
+        ASSERT_FALSE(a.profileStashInteractive());
+        a.updateFieldKitMotion(0);
+        a.renderInventoryOverlay();
+        ASSERT_TRUE(SDL_RenderPresent(a.renderer_));
+        ASSERT_TRUE(a.fieldKitActive());
+        ASSERT_TRUE(a.fieldKitProjection_.inRaid);
+        ASSERT_FALSE(a.fieldKitProjection_.includeStash);
+        ASSERT_EQ(a.fieldKitProjection_.external, a.openedRaidSceneContainerId_);
+        ASSERT_FALSE(a.fieldKitProjection_.slots.empty());
+        ASSERT_FALSE(a.fieldKitProjection_.grids.empty());
+    }
+    static void eventFrame(App &a, InventoryUiEvent event) {
+        // Inject after SDL translation. F normally obtains the pointer from the
+        // system mouse, which has no position on the software test surface.
+        a.windowHasInputFocus_ = true;
+        a.processEvents();
+        a.pendingInventoryUiEvents_.push_back(event);
+        a.update(0);
+        a.input_.endFrame();
+        settle(a);
+    }
     static void probe(App &a, const AssetRecord &asset) {
         SDL_Surface *sample = SDL_CreateSurface(96, 32, SDL_PIXELFORMAT_RGBA32); ASSERT_NE(sample, nullptr);
         ASSERT_TRUE(SDL_FillSurfaceRect(sample, nullptr, SDL_MapSurfaceRGBA(sample, 255, 0, 0, 255)));
@@ -122,11 +159,49 @@ protected:
         position(std::get<RaidSceneContainerAssetLocation>(profile().assets.find(container)->location).position);
         A::frame(*app);
     }
+    void tap(SDL_Scancode key) {
+        SDL_Event event{}; event.type = SDL_EVENT_KEY_DOWN; event.key.scancode = key; event.key.down = true;
+        ASSERT_TRUE(SDL_PushEvent(&event)); event.type = SDL_EVENT_KEY_UP; event.key.down = false; ASSERT_TRUE(SDL_PushEvent(&event));
+        A::frame(*app);
+    }
     void openRaidContainer() {
         ASSERT_TRUE(session().canOpenRaidSceneContainer(container));
-        SDL_Event event{}; event.type = SDL_EVENT_KEY_DOWN; event.key.scancode = SDL_SCANCODE_F; event.key.down = true;
-        ASSERT_TRUE(SDL_PushEvent(&event)); event.type = SDL_EVENT_KEY_UP; event.key.down = false; ASSERT_TRUE(SDL_PushEvent(&event));
-        A::frame(*app); ASSERT_EQ(A::externalRaid(*app), container);
+        tap(SDL_SCANCODE_F); ASSERT_EQ(A::externalRaid(*app), container);
+    }
+    auto personalLayout() {
+        std::vector<std::array<float, 4>> boxes;
+        for (const auto &slot : A::projection(*app).slots)
+            boxes.push_back({slot.bounds.x, slot.bounds.y, slot.bounds.w, slot.bounds.h});
+        for (const auto &grid : A::projection(*app).grids) {
+            if (grid.carried) boxes.push_back({grid.clip.x, grid.clip.y, grid.clip.w, grid.clip.h});
+        }
+        return boxes;
+    }
+    void drawRaidKit(bool external) {
+        clear();
+        const auto before = profileStateFingerprint(profile());
+        ASSERT_NO_FATAL_FAILURE(A::drawRaidKit(*app));
+        EXPECT_EQ(profileStateFingerprint(profile()), before);
+        const auto &page = A::projection(*app);
+        EXPECT_EQ(page.equipped.at(EquipmentSlotKind::Backpack), equippedAsset(profile(), EquipmentSlotKind::Backpack));
+        EXPECT_EQ(page.equipped.at(EquipmentSlotKind::PrimaryWeapon), rifle);
+        const auto bounds = A::bounds(*app, "stash-grid");
+        int rightGrids{};
+        for (const auto &grid : page.grids) {
+            ASSERT_EQ(grid.container.kind, ProfileContainerKind::AssetCompartment);
+            if (grid.carried) continue;
+            ++rightGrids;
+            EXPECT_EQ(grid.container, ProfileContainerId::compartment(container, 0));
+            EXPECT_FALSE(grid.viewport.isolatedPages);
+            EXPECT_FLOAT_EQ(grid.viewport.x, bounds.x);
+            EXPECT_FLOAT_EQ(grid.viewport.y, bounds.y);
+            EXPECT_FLOAT_EQ(grid.viewport.cellSize * grid.viewport.window.width, bounds.w);
+        }
+        ASSERT_EQ(rightGrids, external ? 1 : 0);
+    }
+    auto rightGrid() {
+        const auto &grids = A::projection(*app).grids;
+        return std::find_if(grids.begin(), grids.end(), [](const auto &grid) { return !grid.carried; });
     }
     void makeCorpse() {
         const auto interior = profile().pendingRaid->interiors.front();
@@ -211,6 +286,132 @@ protected:
     }
 };
 } // namespace
+
+TEST_F(UiFinalContainersTest, RaidFieldKitKeepsPersonalLayoutAndLivePlayerWhileSceneLootTransfersToBag) {
+    ASSERT_NO_FATAL_FAILURE(deployAndEnterScene());
+    ASSERT_NO_FATAL_FAILURE(attach(kUiWindowSizes.front()));
+    ASSERT_NO_FATAL_FAILURE(A::enableFieldKit(*app));
+    tap(SDL_SCANCODE_TAB);
+    ASSERT_TRUE(A::open(*app));
+    ASSERT_FALSE(A::externalRaid(*app));
+    ASSERT_NO_FATAL_FAILURE(drawRaidKit(false));
+    const auto stats = A::bounds(*app, "stats");
+    const auto healthy = pixels(stats, 1);
+    auto &player = const_cast<Player &>(session().world().player());
+    ASSERT_FALSE(player.takeDamage(5));
+    const auto wounded = player.health();
+    const auto slow = player.impactSlowRemaining();
+    ASSERT_GT(slow, 0.f);
+    A::frame(*app, .05f);
+    EXPECT_LT(session().world().player().impactSlowRemaining(), slow);
+    ASSERT_NO_FATAL_FAILURE(drawRaidKit(false));
+    EXPECT_NE(pixels(stats, 1), healthy);
+    EXPECT_EQ(session().world().player().health(), wounded);
+    const auto layout = personalLayout();
+    const auto right = A::bounds(*app, "stash-grid");
+    const auto unobstructed = pixels(right, 1);
+    tap(SDL_SCANCODE_TAB);
+    ASSERT_FALSE(A::open(*app));
+    ASSERT_NO_FATAL_FAILURE(openRaidContainer());
+    ASSERT_NO_FATAL_FAILURE(drawRaidKit(true));
+    EXPECT_EQ(A::projection(*app).lootKind, FieldLootKind::Storage);
+    EXPECT_EQ(personalLayout(), layout);
+    EXPECT_NE(pixels(right, 1), unobstructed);
+
+    // This area is shared with the base returns tab. A single-compartment
+    // raid box cannot switch the right pane to a base inventory.
+    const auto tab = A::bounds(*app, "tab-returns");
+    const MousePosition tabCenter{tab.x + tab.w / 2, tab.y + tab.h / 2};
+    A::eventFrame(*app, InventoryPointerEvent{InventoryPointerEventType::LeftButtonDown, tabCenter});
+    A::eventFrame(*app, InventoryPointerEvent{InventoryPointerEventType::LeftButtonUp, tabCenter});
+    ASSERT_NO_FATAL_FAILURE(drawRaidKit(true));
+    EXPECT_FALSE(A::projection(*app).view.returns);
+    EXPECT_EQ(A::projection(*app).view.externalCompartment, 0U);
+
+    // Page Down / Up must target the 10 x 8 crate even over the carried pane.
+    const auto carried = A::bounds(*app, "carried-clip");
+    const MousePosition overBag{carried.x + carried.w / 2, carried.y + carried.h / 2};
+    ASSERT_EQ(rightGrid()->viewport.pageCount(), 2);
+    ASSERT_EQ(rightGrid()->viewport.page(), 0);
+    ASSERT_FALSE(rightGrid()->items.empty());
+    const auto firstItem = rightGrid()->items.front().id;
+    const auto carriedScroll = A::projection(*app).view.chestScroll;
+    for (const int delta : {1, -1}) {
+        A::eventFrame(*app, InventoryNavigationEvent{overBag, delta, 0, 0});
+        ASSERT_NO_FATAL_FAILURE(drawRaidKit(true));
+        EXPECT_EQ(rightGrid()->viewport.pageCount(), 2);
+        EXPECT_EQ(rightGrid()->viewport.page(), delta > 0 ? 1 : 0);
+        EXPECT_FLOAT_EQ(rightGrid()->clip.w,(delta > 0 ? 2.f : 8.f)*rightGrid()->viewport.cellSize);
+        EXPECT_EQ(personalLayout(), layout);
+        EXPECT_EQ(A::projection(*app).view.chestScroll, carriedScroll);
+    }
+    ASSERT_FALSE(rightGrid()->items.empty());
+    EXPECT_EQ(rightGrid()->items.front().id, firstItem);
+
+    const auto compartment = ProfileContainerId::compartment(container, 0);
+    auto remaining = assetsInContainer(profile(), compartment).size();
+    ASSERT_GT(remaining, 0U);
+    while (remaining) {
+        const auto grid = rightGrid();
+        ASSERT_FALSE(grid->items.empty());
+        const auto cell = grid->items.front();
+        const MousePosition point{cell.bounds.x + cell.bounds.w / 2, cell.bounds.y + cell.bounds.h / 2};
+        A::eventFrame(*app, InventoryQuickTransferEvent{point});
+        ASSERT_EQ(assetsInContainer(profile(), compartment).size(), remaining - 1);
+        if (profile().assets.find(cell.id)) EXPECT_TRUE(assetIsCarried(profile(), cell.id));
+        --remaining;
+        ASSERT_NO_FATAL_FAILURE(drawRaidKit(true));
+    }
+    EXPECT_TRUE(rightGrid()->items.empty());
+    EXPECT_EQ(rightGrid()->occupied, 0);
+    EXPECT_EQ(personalLayout(), layout);
+    EXPECT_EQ(session().world().player().health(), wounded);
+    tap(SDL_SCANCODE_ESCAPE);
+    EXPECT_FALSE(A::open(*app));
+    EXPECT_FALSE(A::externalRaid(*app));
+    tap(SDL_SCANCODE_TAB);
+    ASSERT_NO_FATAL_FAILURE(drawRaidKit(false));
+    EXPECT_EQ(personalLayout(), layout);
+    EXPECT_EQ(pixels(right, 1), unobstructed);
+    EXPECT_TRUE(validateProfileState(profile(), content).valid);
+}
+
+TEST_F(UiFinalContainersTest, RaidFieldKitRevokesCorpseDragBeforeQueuedDropWhenOutOfRange) {
+    ASSERT_NO_FATAL_FAILURE(deployAndEnterScene());
+    ASSERT_NO_FATAL_FAILURE(makeCorpse());
+    ASSERT_NO_FATAL_FAILURE(attach(kUiWindowSizes.back()));
+    ASSERT_NO_FATAL_FAILURE(A::enableFieldKit(*app));
+    ASSERT_NO_FATAL_FAILURE(openRaidContainer());
+    ASSERT_NO_FATAL_FAILURE(drawRaidKit(true));
+    EXPECT_EQ(A::projection(*app).lootKind, FieldLootKind::PersonalEffects);
+    const auto source = rightGrid();
+    ASSERT_FALSE(source->items.empty());
+    const auto item = source->items.front();
+    const MousePosition from{item.bounds.x + source->viewport.cellSize / 2, item.bounds.y + source->viewport.cellSize / 2};
+    const auto &grids = A::projection(*app).grids;
+    const auto bag = equippedAsset(profile(), EquipmentSlotKind::Backpack);
+    ASSERT_TRUE(bag);
+    const auto target = std::find_if(grids.begin(), grids.end(), [&](const auto &grid) {
+        return grid.container == ProfileContainerId::compartment(*bag, 0);
+    });
+    ASSERT_NE(target, grids.end());
+    const MousePosition to{target->clip.x + target->viewport.cellSize / 2, target->clip.y + target->viewport.cellSize / 2};
+    A::eventFrame(*app, InventoryPointerEvent{InventoryPointerEventType::LeftButtonDown, from});
+    A::eventFrame(*app, InventoryPointerEvent{InventoryPointerEventType::Motion, to});
+    ASSERT_EQ(A::phase(*app), InventoryPointerPhase::Dragging);
+    const auto death = std::get<RaidCorpseContainerAssetLocation>(profile().assets.find(container)->location).deathPosition;
+    ASSERT_TRUE(death);
+    position({death->x + (death->x > 400 ? -300.f : 300.f), death->y});
+    ASSERT_FALSE(session().raidSceneContainerAvailable(container));
+    A::eventFrame(*app, InventoryPointerEvent{InventoryPointerEventType::LeftButtonUp, to});
+    EXPECT_EQ(A::phase(*app), InventoryPointerPhase::Idle);
+    EXPECT_FALSE(A::open(*app));
+    EXPECT_FALSE(A::externalRaid(*app));
+    const auto *retained = profile().assets.find(item.id);
+    ASSERT_NE(retained, nullptr);
+    EXPECT_EQ(std::get<StoredAssetLocation>(retained->location).container, ProfileContainerId::compartment(container, 0));
+    EXPECT_FALSE(assetIsCarried(profile(), item.id));
+}
 
 TEST_F(UiFinalContainersTest, RealSceneStorageFilledAndEmptyRenderWithoutCoveringLoadoutAtEverySizeAndLanguage) {
     deployAndEnterScene(); openRaidContainer(); matrix("scene", "SCENE STORAGE", "场景储物箱", true);

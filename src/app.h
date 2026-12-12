@@ -485,7 +485,10 @@ private:
         std::map<AssetInstanceId, AssetInstanceId> magazines;
         int maxScroll{};
         std::uint64_t weightGrams{};
-        bool hasReturns{}, hasLegacy{}, includeStash{};
+        bool hasReturns{}, hasLegacy{}, includeStash{}, inRaid{};
+        std::optional<AssetInstanceId> external;
+        FieldLootKind lootKind{};
+        std::size_t compartmentCount{};
         struct DropHint {
             ProfileDropRequest request;
             bool allowed{};
@@ -507,6 +510,7 @@ private:
     bool fieldKitWasOpen_{}, fieldKitLegacy_{}, fieldKitReducedMotion_{};
     int fieldKitCarriedScroll_{};
     bool fieldKitPageOpen() const;
+    bool raidFieldKitOpen() const;
     bool profileStashInteractive() const;
     void syncFieldKitAccess();
     void updateFieldKitMotion(float dt);

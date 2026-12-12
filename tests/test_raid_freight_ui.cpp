@@ -3,6 +3,7 @@
 #include "test_temp_directory.h"
 #include "ui_item_context_presentation.h"
 #include "ui_item_details_presentation.h"
+#include "ui_pixel_font.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -29,6 +30,22 @@ struct RaidFreightUiTestAccess {
     static void quickTransfer(App &app, MousePosition position) {
         app.handleProfileInventoryUiEvent(InventoryQuickTransferEvent{position}, true);
     }
+    static void enableFieldKit(App &app) {
+        const auto assets = std::filesystem::path{__FILE__}.parent_path().parent_path() / "assets";
+        app.fieldKit_ = UiFieldCanvas::create(app.renderer_, assets);
+        ASSERT_NE(app.fieldKit_, nullptr);
+        ASSERT_TRUE(app.uiTextRenderer_.loadPixelFont(assets / UiPixelFont::asset));
+        app.fieldKitReducedMotion_ = true;
+        app.updateFieldKitMotion(0);
+    }
+    static const auto &projection(const App &app) { return app.fieldKitProjection_; }
+    static bool kitActive(const App &app) { return app.fieldKitActive(); }
+    static void drag(App &app, MousePosition from, MousePosition to) {
+        app.handleProfileInventoryUiEvent(InventoryPointerEvent{InventoryPointerEventType::LeftButtonDown, from}, true);
+        app.handleProfileInventoryUiEvent(InventoryPointerEvent{InventoryPointerEventType::Motion, to}, true);
+        ASSERT_EQ(app.profileInventoryInteraction_.pointerPhase(), InventoryPointerPhase::Dragging);
+        app.handleProfileInventoryUiEvent(InventoryPointerEvent{InventoryPointerEventType::LeftButtonUp, to}, true);
+    }
     static void attach(App &app, SDL_Renderer *renderer, int width) {
         app.renderer_ = renderer;
         ASSERT_TRUE(app.uiTextRenderer_.initialize(renderer));
@@ -37,6 +54,7 @@ struct RaidFreightUiTestAccess {
     }
     static void render(App &app) { app.renderRaidScreen(); }
     static void detach(App &app) {
+        app.fieldKit_.reset();
         app.quickWheelBackdrop_.reset();
         app.indoorInformationLayer_.reset();
         app.indoorShadowMask_.reset();
@@ -147,7 +165,7 @@ protected:
         key(scancode, false);
         Access::frame(*app);
     }
-    void capture(int width, int height, const char *filename) {
+    void capture(int width, int height, const char *filename, bool useRaidKit = false) {
         if (renderer) {
             Access::detach(*app);
             raidline::test::destroySoftwareRenderTarget(surface, renderer);
@@ -157,6 +175,9 @@ protected:
         ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, width, height)) << SDL_GetError();
         ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer, 1280, 720, SDL_LOGICAL_PRESENTATION_LETTERBOX));
         Access::attach(*app, renderer, width);
+        if (useRaidKit) {
+            ASSERT_NO_FATAL_FAILURE(Access::enableFieldKit(*app));
+        }
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         ASSERT_TRUE(SDL_RenderClear(renderer));
         Access::render(*app);
@@ -246,6 +267,57 @@ TEST_F(RaidFreightUiTest, ReleaseAndMapResetProgressThenHoldOpensExactCrateAndTr
     EXPECT_TRUE(Access::capture(*app));
     tap(SDL_SCANCODE_F);
     EXPECT_EQ(Access::external(*app), crate);
+    EXPECT_TRUE(assetsInContainer(session().profile(), compartment).empty());
+}
+
+TEST_F(RaidFreightUiTest, RaidFieldKitShowsOnlyUnlockedFreightAndDragsSupplyIntoVisibleBagCell) {
+    ASSERT_NO_FATAL_FAILURE(deploy(true));
+    ASSERT_NO_FATAL_FAILURE(moveTo(crate, 32.0F));
+    ASSERT_NO_FATAL_FAILURE(capture(1600, 900, "raid-kit-freight-locked.bmp", true));
+    key(SDL_SCANCODE_F, true);
+    tick(19);
+    EXPECT_FALSE(Access::kitActive(*app));
+    EXPECT_FALSE(Access::external(*app));
+    tick(2);
+    key(SDL_SCANCODE_F, false);
+    Access::frame(*app);
+    ASSERT_TRUE(Access::kitActive(*app));
+    ASSERT_EQ(Access::external(*app), crate);
+    Access::render(*app);
+    ASSERT_TRUE(SDL_RenderPresent(renderer));
+    const auto &page = Access::projection(*app);
+    ASSERT_EQ(page.external, crate);
+    EXPECT_TRUE(page.inRaid);
+    EXPECT_EQ(page.lootKind, FieldLootKind::Freight);
+    EXPECT_FALSE(page.includeStash);
+    const auto compartment = ProfileContainerId::compartment(crate, 0);
+    const auto source = std::find_if(page.grids.begin(), page.grids.end(),
+        [&](const auto &grid) { return !grid.carried && grid.container == compartment; });
+    ASSERT_NE(source, page.grids.end());
+    ASSERT_EQ(source->items.size(), 1U);
+    const auto supply = source->items.front();
+    const auto &profile = session().profile();
+    const auto *asset = profile.assets.find(supply.id);
+    ASSERT_NE(asset, nullptr);
+    ASSERT_EQ(asset->definitionId, kFreightCrateSupplyId);
+    const auto bag = equippedAsset(profile, EquipmentSlotKind::Backpack);
+    ASSERT_TRUE(bag);
+    const auto target = std::find_if(page.grids.begin(), page.grids.end(),
+        [&](const auto &grid) { return grid.carried && grid.container == ProfileContainerId::compartment(*bag, 0); });
+    ASSERT_NE(target, page.grids.end());
+    const auto destination = target->container;
+    const auto fit = findFirstProfileFit(profile, content, destination, content.item(asset->definitionId), asset->orientation);
+    ASSERT_TRUE(fit);
+    const auto cell = target->viewport.bounds(*fit, {1, 1});
+    ASSERT_NO_FATAL_FAILURE(Access::drag(*app,
+        {supply.bounds.x + source->viewport.cellSize / 2, supply.bounds.y + source->viewport.cellSize / 2},
+        {cell.x + cell.width / 2, cell.y + cell.height / 2}));
+    const auto *moved = session().profile().assets.find(supply.id);
+    ASSERT_NE(moved, nullptr);
+    const auto &stored = std::get<StoredAssetLocation>(moved->location);
+    EXPECT_EQ(stored.container, destination);
+    EXPECT_EQ(stored.origin, *fit);
+    EXPECT_TRUE(assetIsCarried(session().profile(), keyId));
     EXPECT_TRUE(assetsInContainer(session().profile(), compartment).empty());
 }
 

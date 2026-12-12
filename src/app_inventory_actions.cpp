@@ -62,7 +62,7 @@ void App::closeInventory()
         profilePresentation_.chestScroll = carriedScroll;
         return;
     }
-    if (fieldKitActive()) fieldKitCarriedScroll_ = carriedScroll;
+    if (fieldKitActive() && fieldKitPageOpen()) fieldKitCarriedScroll_ = carriedScroll;
     // These IDs retain the external page's rendering identity while waiting;
     // clearing them early would switch a ground-container view to the Stash.
     openedBaseGroundContainerId_.reset();
@@ -225,19 +225,18 @@ void App::handleProfileInventoryUiEvent(
                 stored->container.kind == ProfileContainerKind::AssetCompartment &&
                 stored->container.ownerAssetId == *externalContainerId) ||
                 raidPursuitCorpseWeapon(profile, *externalContainerId) == &asset;
-            for (const ProfileGridView &view : profileGridViews(
-                     profile,
-                     false,
-                     sourceIsExternal
-                         ? std::nullopt
-                         : externalContainerId))
-            {
-                const bool viewIsExternal =
-                    view.container.kind ==
-                        ProfileContainerKind::AssetCompartment &&
-                    view.container.ownerAssetId == *externalContainerId;
-                if (viewIsExternal == !sourceIsExternal)
-                    destinations.push_back(view.container);
+            const auto *canvas = activeProfileCanvas();
+            if (canvas && inRaid && sourceIsExternal) {
+                // Quick transfer can fill a pocket even when it is scrolled out of view.
+                for (const auto &grid : layoutProfileCarriedGrids(profile,publishedContentRegistry(),0))
+                    destinations.push_back(grid.container);
+            } else {
+                // The field page returns items to its displayed compartment.
+                // Ground containers and legacy pages retain their existing destinations.
+                const auto target = sourceIsExternal ? std::nullopt : externalContainerId;
+                for (const auto &view : profileGridViews(profile,false,target,
+                                                         canvas && inRaid ? &profilePresentation_ : nullptr,canvas))
+                    if (view.rightPanel != sourceIsExternal) destinations.push_back(view.container);
             }
         }
         else if (const auto *stored = std::get_if<StoredAssetLocation>(&asset.location);

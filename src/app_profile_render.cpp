@@ -365,6 +365,7 @@ void App::renderProfileDragFeedback(
     const auto target = profileInventoryInteraction_.hoveredTarget();
     const auto *canvas = activeProfileCanvas();
     const bool currentProjection = canvas && fieldKitProjection_.includeStash == includeStash &&
+        fieldKitProjection_.inRaid == inRaid && fieldKitProjection_.external == externalContainerId &&
         fieldKitProjection_.source == &profile &&
         fieldKitProjection_.profileId == profile.profileId && fieldKitProjection_.revision == profile.revision;
     const bool cacheable = currentProjection && target &&
@@ -742,6 +743,8 @@ void App::rebuildFieldKitProjection(const ProfileState &profile, bool includeSta
     const auto &content = publishedContentRegistry();
     page = {};
     page.includeStash = includeStash;
+    page.inRaid = raidFieldKitOpen();
+    if (page.inRaid) page.external = openedRaidSceneContainerId_;
     page.source = &profile;
     page.profileId = profile.profileId;
     page.revision = profile.revision;
@@ -749,7 +752,7 @@ void App::rebuildFieldKitProjection(const ProfileState &profile, bool includeSta
     profilePresentation_.chestScroll = std::clamp(profilePresentation_.chestScroll, 0, page.maxScroll);
     page.view = profilePresentation_;
     page.weightGrams = gameSession_.currentRaidCarriedWeightGrams();
-    const auto views = profileGridViews(profile, includeStash, std::nullopt, &page.view, fieldKit_.get());
+    const auto views = profileGridViews(profile, includeStash, page.external, &page.view, fieldKit_.get());
     for (const auto &view : views) {
         if (!view.viewport || !view.clip) continue;
         FieldKitGrid grid{view.container, *view.viewport, *view.clip, view.label, 0, {}, !view.rightPanel};
@@ -761,6 +764,32 @@ void App::rebuildFieldKitProjection(const ProfileState &profile, bool includeSta
                     grid.heading += fmt::format("  {}/{}", view.container.compartmentIndex + 1,
                                                definition.containerCompartments.size());
             }
+        } else if (page.external) {
+            const auto *owner = profile.assets.find(*page.external);
+            page.compartmentCount = content.item(owner->definitionId).containerCompartments.size();
+            const auto *corpse = std::get_if<RaidCorpseContainerAssetLocation>(&owner->location);
+            const auto *pursuit = lostWeaponPursuit(profile);
+            if (gameSession_.isRaidFreightCrate(*page.external)) {
+                page.lootKind = FieldLootKind::Freight;
+                grid.heading = "SEALED FREIGHT CRATE";
+            } else if (corpse || (pursuit && pursuit->corpseAssetId == *page.external)) {
+                page.lootKind = FieldLootKind::PersonalEffects;
+                if (corpse && corpse->sourceKind == RaidCorpseSourceKind::ArmedScavenger)
+                    grid.heading = "SCAVENGER CORPSE";
+                else if (corpse && corpse->sourceKind == RaidCorpseSourceKind::FireSupport)
+                    grid.heading = "TEAMMATE CORPSE";
+                else grid.heading = "CORPSE";
+                // Recovery items have their own location but still occupy the first cell.
+                if (view.container.compartmentIndex == 0)
+                    if (const auto *item = raidPursuitCorpseWeapon(profile,*page.external)) {
+                        const auto shape = inventoryFootprint(content.item(item->definitionId),item->orientation);
+                        const auto b = view.viewport->bounds({0,0},shape);
+                        grid.occupied += shape.width * shape.height;
+                        const SDL_FRect cell{b.x,b.y,b.width,b.height};
+                        if (SDL_HasRectIntersectionFloat(&cell, &*view.clip))
+                            grid.items.push_back({item->instanceId,cell});
+                    }
+            } else grid.heading = "SCENE STORAGE";
         } else {
             grid.heading = view.container == ProfileContainerId::legacyOverflow() ? "LEGACY ITEMS"
                 : view.container == ProfileContainerId::baseIntake() ? "UNASSIGNED RETURNS" : "WAREHOUSE";
@@ -787,6 +816,7 @@ void App::rebuildFieldKitProjection(const ProfileState &profile, bool includeSta
         else if (const auto *mag = std::get_if<InstalledMagazineLocation>(&asset.location))
             page.magazines.emplace(mag->weaponAssetId, id);
         else if (const auto *stored = std::get_if<StoredAssetLocation>(&asset.location)) {
+            if (page.inRaid) continue;
             page.hasLegacy |= stored->container.kind == ProfileContainerKind::LegacyOverflow;
             page.hasReturns |= stored->container == ProfileContainerId::baseIntake();
         }
@@ -811,21 +841,24 @@ bool App::renderFieldKitSheet(bool includeStash)
     return fieldKit_->drawSheet(chinese, includeStash, fieldKitOpenProgress_, [&] {
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
         uiTextRenderer_.setPixelStyle(true);
+        if (page.external) fieldKit_->drawLoot(page.lootKind);
         renderFieldKitContents(profile, includeStash);
-        if (includeStash) {
+        if (includeStash || page.external) {
             for (const auto &grid : page.grids)
                 if (!grid.carried) renderFieldKitToolbar(grid.viewport, page.hasReturns, page.hasLegacy);
         }
         if (gameSession_.baseDefenseActive()) renderFieldKitDefenseStatus();
         uiTextRenderer_.setPixelStyle(false);
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
-    });
+    }, page.inRaid);
 }
 
 bool App::renderFieldKit(bool includeStash)
 {
     const auto &profile = gameSession_.profileForInventoryPresentation();
     if (!fieldKitWasOpen_ || fieldKitProjection_.includeStash != includeStash ||
+        fieldKitProjection_.inRaid != raidFieldKitOpen() ||
+        fieldKitProjection_.external != openedRaidSceneContainerId_ ||
         fieldKitProjection_.source != &profile ||
         fieldKitProjection_.profileId != profile.profileId || fieldKitProjection_.revision != profile.revision ||
         !sameItemContextView(fieldKitProjection_.view, profilePresentation_))
@@ -847,11 +880,11 @@ bool App::renderFieldKit(bool includeStash)
     uiTextRenderer_.setPixelStyle(true);
     if (!inventoryWeaponComponentsOpen_ && !profileContextMenu_) {
         renderFieldKitDetail(profile, dt);
-        if (SDL_GetModState() & SDL_KMOD_SHIFT) renderProfileItemCard(includeStash, false);
+        if (SDL_GetModState() & SDL_KMOD_SHIFT) renderProfileItemCard(includeStash, fieldKitProjection_.inRaid);
     }
-    renderProfileDragFeedback(includeStash, false, std::nullopt);
+    renderProfileDragFeedback(includeStash, fieldKitProjection_.inRaid, fieldKitProjection_.external);
     if (inventoryWeaponComponentsOpen_) renderWeaponComponents();
-    else renderProfileContextMenu(false);
+    else renderProfileContextMenu(fieldKitProjection_.inRaid);
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
     uiTextRenderer_.setPixelStyle(false);
     return true;
@@ -867,7 +900,8 @@ void App::renderProfileInventory(
     if (freightCrate && !gameSession_.raidSceneContainerAvailable(*externalContainerId))
         return;
     if(profileDetailsAsset_) {renderProfileWeaponDetails();return;}
-    if (!inRaid && !externalContainerId && fieldKitActive() && renderFieldKit(includeStash && profileStashInteractive())) return;
+    if ((inRaid || !externalContainerId) && fieldKitActive() &&
+        renderFieldKit(includeStash && profileStashInteractive())) return;
     const auto &profile=gameSession_.profileForInventoryPresentation();
     const bool right=includeStash || externalContainerId.has_value();
     SDL_SetRenderDrawBlendMode(renderer_,SDL_BLENDMODE_BLEND);

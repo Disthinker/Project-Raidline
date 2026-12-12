@@ -232,7 +232,7 @@ void App::processEvents()
             deploymentUi_.confirmationKey.reset();
         }
         if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && windowHasInputFocus_ &&
-            fieldKit_ && fieldKitPageOpen() && !pauseMenu_.isOpen() && !profileDetailsAsset_ &&
+            fieldKit_ && (fieldKitPageOpen() || raidFieldKitOpen()) && !pauseMenu_.isOpen() && !profileDetailsAsset_ &&
             !profileContextMenu_ && !inventoryWeaponComponentsOpen_ && !uiPointerPressed_ &&
             !profileInventoryInteraction_.pointerGestureActive() && pendingInventoryUiEvents_.empty() &&
             (event.key.scancode == SDL_SCANCODE_F2 || event.key.scancode == SDL_SCANCODE_F3)) {
