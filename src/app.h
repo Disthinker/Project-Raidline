@@ -41,6 +41,8 @@
 #include "player_decorative_smoke.h"
 #include "explosion_smoke_c.h"
 #include "hybrid_ground_fire.h"
+#include "vfx_ignition.h"
+#include "vfx_fire_bottle.h"
 #include "smoke_screen_vfx.h"
 #include "raid_blood_vfx.h"
 #include "field_pixel_effects.h"
@@ -60,6 +62,7 @@
 #include "ui_base_dormitory_presentation.h"
 #include "ui_base_allocation_presentation.h"
 #include "ui_base_deployment_presentation.h"
+#include "ui_deployment_board.h"
 #include "ui_lost_recovery_presentation.h"
 #include "ui_regional_operations_presentation.h"
 #include "ui_raid_result_presentation.h"
@@ -359,6 +362,24 @@ private:
     void updateRaidResultUi(float deltaTime);
     bool handleRaidResultConfirm();
     void renderRaidResult();
+    UiDeploymentBoard deploymentBoard_;
+    UiDeploymentKit deploymentKit_;
+    bool deploymentBoardReady_{};
+    bool deploymentReceiptPending_{};
+    float deploymentBoardClock_{};
+    float deploymentFeedbackUntil_{};
+    struct DeploymentKeyPress {
+        UiDeploymentBoard::Key key;
+        std::size_t index{};
+    };
+    std::optional<DeploymentKeyPress> pendingDeploymentKey_;
+    bool queueDeploymentKey(const SDL_Event &);
+    bool deploymentInputAllowed() const;
+    void handleDeploymentBoardKey(UiDeploymentBoard::Key key, bool repeat = false, std::size_t index = 0);
+    void dispatchDeploymentBoardResult(UiDeploymentBoard::Result result);
+    void setDeploymentFeedback(std::string message);
+    void applyDeploymentHit(const UiDeploymentHit &action);
+    bool moveDeploymentKit(const InventoryMoveCommand &command);
     UiDeploymentState deploymentUi_;
     UiDeploymentProjection deploymentProjection_;
     std::optional<ProfileRevision> deploymentProjectionRevision_;
@@ -604,7 +625,7 @@ private:
     std::size_t selectedBasePriorityIndex_{};
     std::set<AssetInstanceId> selectedBasePriorityAssetIds_;
     std::string uiMessage_;
-    struct PendingInventoryUiFeedback { std::string message; SoundEventId sound; AssetInstanceId item{}; };
+    struct PendingInventoryUiFeedback { std::string message; SoundEventId sound; AssetInstanceId item{}; bool deployment{}; };
     std::map<std::uint64_t, PendingInventoryUiFeedback> pendingInventoryUiFeedback_;
     std::function<void()> pendingInventoryBarrierAction_;
     bool submitInventoryUi(const InventoryCommand &, std::string transactionId,
@@ -667,7 +688,7 @@ private:
     void clearRaidSmokePresentation();
     void renderRaidAreaThrows();
     void renderRaidAlarmDevices();
-    void renderRaidFireZones();
+    void renderRaidFireZones(const RaidVisibilityProjection *clip = nullptr);
     void renderRaidVolatileBarrels(bool useVisibilityField = false);
     void renderAreaThrowableIcon(const ItemDefinition &, SDL_FRect, Uint8 alpha);
     void renderEmptyPlayerCorpses(bool useVisibilityField = false);
@@ -715,6 +736,7 @@ private:
     std::size_t medicalWheelSelectedIndex_{};
     std::optional<std::array<bool, 3>> savedRangeDeveloperSettings_;
     bool lightingConsoleEnabled_{};
+    bool lightingIgnitionMenu_{};
     bool lightingConsoleObservation_{};
     bool lightingConsoleBlockers_{};
     float lightingConsoleAmbient_{0.25F};
@@ -754,6 +776,8 @@ private:
     PlayerMuzzleVfx muzzleVfx_;
     PlayerDecorativeSmoke decorativeSmoke_;
     ExplosionSmokeC explosionSmoke_;
+    VfxIgnition ignition_;
+    VfxFireBottle fireBottle_;
     HybridGroundFire hybridGroundFire_;
     unsigned developerFireCount_{};
     SmokeScreenVfx smokeScreenVfx_;
@@ -1201,7 +1225,7 @@ private:
     [[nodiscard]] const WeaponOpticViewProjection *visibleWeaponOpticView() const noexcept;
     [[nodiscard]] bool renderWeaponOpticWorld(const WeaponOpticViewProjection &,
         bool inBase, Vec2 aim);
-    void renderRaidOpticActivity();
+    void renderRaidOpticActivity(const RaidVisibilityProjection *clip);
     void clearUnavailableOpticView();
     void renderCombatFeedback();
     void renderParticles();

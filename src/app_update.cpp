@@ -39,6 +39,8 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         muzzleVfx_.clear();
         decorativeSmoke_.clear();
         explosionSmoke_.clear();
+        ignition_.clear();
+        fireBottle_.clear();
         hybridGroundFire_.clear();
         fieldPixelEffects_.clear();
         clearRaidSmokePresentation();
@@ -94,7 +96,11 @@ void App::updateGame(float deltaTime)
         gameSession_.cancelRaidFuelExtraction();
         if (gameSession_.tacticalDeviceWheelOpen()) gameSession_.cancelWeaponLightInput();
         pendingBaseClicks_.clear();pendingBaseRightClicks_.clear();pendingInventoryUiEvents_.clear();
-        if (deploymentUi_.confirmAfterInventorySave) pendingDeploymentEvents_.clear();
+        if (deploymentBoardReady_) {
+            pendingDeploymentKey_.reset();
+            deploymentBoard_.cancelPointer();
+        }
+        if (deploymentUi_.confirmAfterInventorySave || deploymentBoardReady_) pendingDeploymentEvents_.clear();
         return;
     }
     if((gameFlow_.state()!=GameFlowState::Raid && gameFlow_.state()!=GameFlowState::Base) || pauseMenu_.isOpen() ||
@@ -172,6 +178,8 @@ void App::updateGame(float deltaTime)
         inventoryOverlayState_.isOpen() || !windowHasInputFocus_ || baseSiegeWarningVisible() ||
         gameSession_.baseDefenseSaveBlocked() || gameSession_.baseDailySaveBlocked() || baseDefenseResultVisible_) {
         deploymentUi_.press.reset(); pendingDeploymentEvents_.clear();
+        pendingDeploymentKey_.reset();
+        deploymentBoard_.cancelPointer();
         if (deploymentUi_.confirmationKey) deploymentWarningArmed_ = false;
         deploymentUi_.confirmationKey.reset();
     }
@@ -634,6 +642,8 @@ void App::updateGame(float deltaTime)
         fieldIntelligenceTradeUi_.open;
     const bool deviceWheelWasOpen = gameSession_.tacticalDeviceWheelOpen();
     const auto actionMessageBefore=gameSession_.persistenceMessage();
+    if (lightingConsoleEnabled_ && isDeveloperIgnitionPreset(gameSession_.developerLightingPreset()))
+        gameSession_.advanceDeveloperIgnition(deltaTime);
     gameFlow_.update(
         gameplayInput,
         deltaTime);

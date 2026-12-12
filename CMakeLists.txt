@@ -566,6 +566,8 @@ add_library(raidline_sdl_client STATIC
     src/player_decorative_smoke.cpp
     src/explosion_smoke_c.cpp
     src/hybrid_ground_fire.cpp
+    src/vfx_ignition.cpp
+    src/vfx_fire_bottle.cpp
     src/smoke_screen_vfx.cpp
     src/field_pixel_effects.cpp
     src/app_throwable.cpp
@@ -675,6 +677,14 @@ add_library(raidline_sdl_client STATIC
     src/app_ui_specialist_squad.cpp
     src/ui_base_deployment_presentation.cpp
     src/ui_base_deployment_presentation.h
+    src/ui_deployment_board.cpp
+    src/ui_deployment_board.h
+    src/ui_deployment_kit.cpp
+    src/ui_deployment_kit.h
+    src/ui_deployment_paint.cpp
+    src/ui_deployment_paint.h
+    src/ui_deployment_scene.cpp
+    src/ui_deployment_scene.h
     src/app_ui_base_allocation.cpp
     src/ui_base_allocation_presentation.cpp
     src/ui_base_allocation_presentation.h

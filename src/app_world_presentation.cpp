@@ -224,6 +224,8 @@ void App::samplePlayerMuzzle(float dt)
         muzzleVfx_.clear();
         decorativeSmoke_.clear();
         explosionSmoke_.clear();
+        ignition_.clear();
+        fireBottle_.clear();
         hybridGroundFire_.clear();
         fieldPixelEffects_.clear();
         muzzleSpace_=space;
@@ -236,15 +238,19 @@ void App::samplePlayerMuzzle(float dt)
     fieldPixelEffects_.advance(dt,smokeGeometry);
     muzzleVfx_.advance(dt,smokeWind,&smokeGeometry);
     explosionSmoke_.advance(dt,smokeGeometry);
+    ignition_.advance(dt);
     if (!base) hybridGroundFire_.advance(dt,world.raidObservation().observer);
     if (dt>0.F) {
         if (base) {
             const auto& event=home.lastGrenadeExplosion();
-            if (home.grenadeExplodedLastUpdate() && event && event->landing.space==home.activeSpaceId())
+            if (home.grenadeExplodedLastUpdate() && event && event->landing.space==home.activeSpaceId()) {
+                ignition_.accept(event->id,event->landing.point,false);
                 explosionSmoke_.accept(event->id,event->landing.point,smokeWind,smokeGeometry);
+            }
         } else {
             for (const auto& event : world.explosionsLastUpdate())
                 if (event.space==world.activeRaidSpaceId()) {
+                    ignition_.accept(event.id,event.point,event.volatileBarrel);
                     explosionSmoke_.accept(event.id,event.point,smokeWind,smokeGeometry);
                     if (event.volatileBarrel) hybridGroundFire_.accept(event.id,event.point);
                 }

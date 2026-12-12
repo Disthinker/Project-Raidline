@@ -55,7 +55,10 @@ struct UiQuickWheelTestAccess {
         a.pointerWorldPosition_ = a.worldAimPointerAnchor_ = raidWorldToScreen(world, a.raidWorldCameraOffset());
     }
     static void drawSmoke(App &a, Rect view) { a.renderRaidSmokeCover(view); }
-    static void drawFire(App &a) { a.renderRaidFireZones(); }
+    static void drawFire(App &a) {
+        if (a.useRaidVisibilityV6()) a.prepareRaidVisibilityV6({{0, 0}, {1280, 720}});
+        a.renderRaidFireZones();
+    }
     static void drawAlarms(App &a) { a.renderRaidAlarmDevices(); }
     static std::string_view raidFeedback(App &a) { return a.raidHudFeedback(); }
     static void drawRaid(App &a) { a.renderRaidScreen(); }
@@ -65,6 +68,7 @@ struct UiQuickWheelTestAccess {
             const auto utf8 = (root/path).u8string();
             return Texture{IMG_LoadTexture(a.renderer_,reinterpret_cast<const char *>(utf8.c_str()))};
         };
+        ASSERT_TRUE(a.hybridGroundFire_.load(a.renderer_, root / "vfx/hybrid_fire_v1"));
         a.backgroundTexture_ = texture(defaultV0MapDefinition().backgroundTexturePath);
         a.playerAtlas_ = loadPlayerAtlas(a.renderer_, root);
         ASSERT_TRUE(a.playerAtlas_.valid());
@@ -78,6 +82,7 @@ struct UiQuickWheelTestAccess {
     static bool composeBackdrop(App &a) {return a.quickWheelBackdrop_.compose();}
     static void attach(App &a,SDL_Renderer *r) { a.renderer_=r; ASSERT_TRUE(a.uiTextRenderer_.initialize(r)); }
     static void detach(App &a) {
+        a.hybridGroundFire_ = {};
         for(auto &t:a.inventoryItemTextures_)t.reset();
         for(auto &t:a.worldItemTextures_)t.reset();
         a.backgroundTexture_.reset(); a.playerAtlas_.reset(); a.scavengerIdleTexture_.reset();
@@ -395,18 +400,31 @@ TEST_F(UiFireZoneWheelTest, FlameSurfaceAndDamageStopAtTheSameThinWallAndReachIt
     RaidFireZoneRuntime field; ASSERT_TRUE(field.start(*landing)); field.advance(.6F);
     world.commitFireZone(std::move(field));
     ASSERT_EQ(world.fireZones().zones().size(),1U);
-    const auto &zone=world.fireZones().zones().front();
     const auto lit = [&](int x,int y) {
         Uint8 red{},green{},blue{},alpha{};
         EXPECT_TRUE(SDL_ReadSurfacePixel(surface,x,y,&red,&green,&blue,&alpha));
         return red>green+12 && red>blue+16;
     };
-    SDL_SetRenderDrawColor(renderer,15,20,25,255); SDL_RenderClear(renderer);
-    A::drawFire(*app); SDL_RenderPresent(renderer);
-    for (const auto &[pixel,burns] : std::array<std::pair<Vec2,bool>,4>{{
-        {{470,311},true},{{493,310},false},{{493,358},true},{{590,310},false}}}) {
-        EXPECT_EQ(world.fireZoneReaches(zone,pixel),burns);
-        EXPECT_EQ(lit(static_cast<int>(pixel.x),static_cast<int>(pixel.y)),burns);
+    A::loadRaidTextures(*app);
+    // Coverage is immediate. The visible front spreads from the impact
+    // before reaching the open end. Check both phases at the same probes.
+    for (bool spread : {false, true}) {
+        if (spread) {
+            auto live = world.fireZones();
+            live.advance(1.F);
+            world.commitFireZone(std::move(live));
+        }
+        ASSERT_EQ(world.fireZones().zones().size(), 1U);
+        const auto &zone = world.fireZones().zones().front();
+        SDL_SetRenderDrawColor(renderer,15,20,25,255); SDL_RenderClear(renderer);
+        A::drawFire(*app); ASSERT_TRUE(SDL_RenderPresent(renderer));
+        for (const auto &[pixel,burns] : std::array<std::pair<Vec2,bool>,4>{{
+            {{470,311},true},{{493,310},false},{{493,358},true},{{590,310},false}}}) {
+            SCOPED_TRACE(testing::Message() << pixel.x << "," << pixel.y << " spread=" << spread);
+            EXPECT_EQ(world.fireZoneReaches(zone,pixel),burns);
+            const bool visibleFlame = burns && (spread || pixel.x < 480);
+            EXPECT_EQ(lit(static_cast<int>(pixel.x),static_cast<int>(pixel.y)),visibleFlame);
+        }
     }
 }
 

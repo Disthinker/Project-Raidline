@@ -5,6 +5,8 @@
 #include "ui_app_persistence_wait.h"
 #include "alpha_content_ids.h"
 #include "base_workforce_domain.h"
+#include "ui_deployment_board.h"
+#include "ui_pixel_font.h"
 #include "ui_base_deployment_presentation.h"
 #include "ui_lost_recovery_presentation.h"
 #include "raid_tactical_map_presentation.h"
@@ -28,6 +30,29 @@ struct UiBaseDeploymentTestAccess {
     static void bindWindow(App &a,SDL_Window *window){a.window_=window;}
     static auto &flow(App &a) { return a.gameFlow_; }
     static auto &session(App &a) { return a.gameSession_; }
+    static auto boardPage(const App &a) { return a.deploymentBoard_.page(); }
+    static void enableBoard(App &a) {
+        const auto root = std::filesystem::path{__FILE__}.parent_path().parent_path() / "assets";
+        ASSERT_TRUE(a.deploymentBoard_.init(a.renderer_, root)) << SDL_GetError();
+        a.deploymentBoardReady_ = true;
+        a.fieldKit_ = UiFieldCanvas::create(a.renderer_, root);
+        ASSERT_NE(a.fieldKit_, nullptr);
+        ASSERT_TRUE(a.uiTextRenderer_.loadPixelFont(root / UiPixelFont::asset));
+        a.uiTextRenderer_.setLanguage(UiLanguage::SimplifiedChinese);
+        for (const auto &id : {alpha_content::rifle, alpha_content::chestRig,
+                               alpha_content::backpack, alpha_content::bandage}) {
+            const auto &item = publishedContentRegistry().item(id);
+            if (!item.visualAssetsPublished) continue;
+            auto icon = loadInventoryTexture(a.renderer_, root / item.inventoryTexturePath);
+            ASSERT_TRUE(icon.valid()) << item.inventoryTexturePath;
+            if (const auto legacy = legacyItemId(id))
+                a.inventoryItemTextures_[static_cast<std::size_t>(*legacy)] = std::move(icon);
+            else
+                a.catalogWeaponIcons_.emplace(id, std::move(icon));
+        }
+        a.resetBaseDeploymentUi();
+        a.refreshBaseDeploymentUi(true);
+    }
     static auto &state(App &a) { return a.deploymentUi_; }
     static auto &projection(App &a) { a.refreshBaseDeploymentUi(); return a.deploymentProjection_; }
     static auto &text(App &a) { return a.uiTextRenderer_; }
@@ -140,6 +165,11 @@ struct UiBaseDeploymentTestAccess {
         a.renderer_ = r; ASSERT_TRUE(a.uiTextRenderer_.initialize(r)); a.uiTextRenderer_.setRasterScale(scale);
     }
     static void detach(App &a) {
+        a.deploymentBoard_.release();
+        a.deploymentBoardReady_ = false;
+        a.fieldKit_.reset();
+        for (auto &texture : a.inventoryItemTextures_) texture.reset();
+        a.catalogWeaponIcons_.clear();
         a.playerAtlas_.reset(); a.scavengerIdleTexture_.reset(); a.scavengerMoveTexture_.reset(); a.raidSmokeTerrain_.reset();
         a.indoorInformationLayer_.reset(); a.indoorShadowMask_.reset();
         a.uiTextRenderer_.shutdown(); a.renderer_ = nullptr;
@@ -263,6 +293,26 @@ protected:
         ASSERT_NO_THROW(saveDirectory.cleanup());
     }
     void click(Vec2 p) { pointer(p, true); pointer(p, false); A::frame(*app); }
+    using BoardPage = UiDeploymentBoard::Page;
+    static constexpr Vec2 boardMain{1100, 617};
+    void pressBoardKey(SDL_Scancode code) { key(code); A::frame(*app); }
+    void reviewBoard(BoardPage expected, const char *name) {
+        // Let the cross-fade finish through the App clock, including the first
+        // draw that observes a newly armed risk confirmation.
+        for (int i = 0; i < 3; ++i) {
+            A::frame(*app, .08F);
+            draw();
+        }
+        ASSERT_EQ(A::boardPage(*app), expected);
+        EXPECT_GT(bright({1140, 604, 54, 26}), 10); // Main action arrow.
+        expectNoRaid();
+        if (const char *output = std::getenv("RAIDLINE_B11_BOARD_DIR"); output && *output) {
+            const auto dir = std::filesystem::path(output);
+            ASSERT_TRUE(dir.is_absolute());
+            std::filesystem::create_directories(dir);
+            ASSERT_TRUE(IMG_SavePNG(surface, (dir / name).string().c_str())) << SDL_GetError();
+        }
+    }
     void control(C c) { click(center(uiDeploymentControlRect(c))); }
     void down(Vec2 p) { pointer(p, true); A::frame(*app); }
     void up(Vec2 p) { pointer(p, false); A::frame(*app); }
@@ -1128,6 +1178,132 @@ TEST_F(UiBaseDeploymentTest, HospitalEscortMapShowsPickupAndHandoffAndFCommandsT
     EXPECT_TRUE(profile().pendingRaid->rescue->secured);
     EXPECT_EQ(world.hospitalEscort()->state, HospitalEscortState::Delivered);
     EXPECT_EQ(profile().basePopulation.ordinaryResidents, residents+1U);
+}
+
+TEST_F(UiBaseDeploymentTest, BoardRequiresKitAndFreshRiskConfirmationBeforeDeploy) {
+    unsafe();
+    ASSERT_NO_FATAL_FAILURE(A::enableBoard(*app));
+    const auto mapId = A::selectedMap(*app).id;
+    ASSERT_NO_FATAL_FAILURE(reviewBoard(BoardPage::Map, "01-map.png"));
+
+    keyEvent(SDL_SCANCODE_RETURN, true);
+    A::frame(*app);
+    ASSERT_EQ(A::boardPage(*app), BoardPage::Kit);
+    keyEvent(SDL_SCANCODE_RETURN, true, true);
+    keyEvent(SDL_SCANCODE_RETURN, false);
+    A::frame(*app);
+    ASSERT_EQ(A::boardPage(*app), BoardPage::Kit);
+    EXPECT_FALSE(A::warning(*app));
+    click(boardMain);
+    ASSERT_NO_FATAL_FAILURE(reviewBoard(BoardPage::Intelligence, "03-intelligence.png"));
+    EXPECT_FALSE(A::warning(*app));
+
+    click(boardMain);
+    ASSERT_TRUE(A::state(*app).confirmationKey);
+    ASSERT_NO_FATAL_FAILURE(reviewBoard(BoardPage::Warning, "04-warning.png"));
+    pressBoardKey(SDL_SCANCODE_ESCAPE);
+    ASSERT_EQ(A::boardPage(*app), BoardPage::Intelligence);
+    EXPECT_FALSE(A::warning(*app));
+    EXPECT_FALSE(A::state(*app).confirmationKey);
+
+    click(boardMain);
+    draw();
+    ASSERT_EQ(A::boardPage(*app), BoardPage::Warning);
+    up(boardMain); // A stray release cannot acknowledge the renewed warning.
+    expectNoRaid();
+    pressBoardKey(SDL_SCANCODE_RETURN);
+    ASSERT_EQ(A::flow(*app).state(), GameFlowState::Raid);
+    ASSERT_TRUE(profile().pendingRaid);
+    EXPECT_EQ(profile().pendingRaid->mapDefinitionId, mapId);
+}
+
+TEST_F(UiBaseDeploymentTest, BoardMovesOneRealStackAndIsolatesSquadInput) {
+    AssetInstanceId rig{}, pack{}, bandage{};
+    for (const auto &[id, item] : profile().assets.records()) {
+        if (item.definitionId == alpha_content::chestRig) rig = id;
+        if (item.definitionId == alpha_content::backpack) pack = id;
+        if (item.definitionId == alpha_content::bandage) bandage = id;
+    }
+    ASSERT_TRUE(rig && pack && bandage);
+    ASSERT_TRUE(executeInventory(profile(), content, InventoryEquipCommand{rig, EquipmentSlotKind::ChestRig},
+                                 {profile().revision, "board-equip-rig"}).succeeded);
+    ASSERT_TRUE(executeInventory(profile(), content, InventoryEquipCommand{pack, EquipmentSlotKind::Backpack},
+                                 {profile().revision, "board-equip-pack"}).succeeded);
+    const StoredAssetLocation start{ProfileContainerId::compartment(rig, 0), {0, 0}};
+    ASSERT_TRUE(executeInventory(profile(), content, InventoryMoveCommand{bandage, 0, start},
+                                 {profile().revision, "board-load-rig"}).succeeded);
+    const auto squadMap = std::ranges::find(content.maps(), kRaidFireSupportMapId, &MapDefinition::id);
+    ASSERT_NE(squadMap, content.maps().end());
+    A::mapIndex(*app) = static_cast<std::size_t>(squadMap - content.maps().begin());
+    ASSERT_NO_FATAL_FAILURE(A::enableBoard(*app));
+    click(boardMain);
+    ASSERT_NO_FATAL_FAILURE(reviewBoard(BoardPage::Kit, "02-kit.png"));
+    pressBoardKey(SDL_SCANCODE_F1);
+    ASSERT_TRUE(A::state(*app).squadOpen);
+    pressBoardKey(SDL_SCANCODE_RETURN);
+    ASSERT_FALSE(A::state(*app).squadOpen);
+    ASSERT_EQ(A::boardPage(*app), BoardPage::Kit);
+    expectNoRaid();
+
+    const auto kit = projectUiDeploymentKit(profile(), content, UiLanguage::SimplifiedChinese);
+    ASSERT_EQ(kit.grids[0].items.size(), 1U);
+    ASSERT_EQ(kit.grids[1].id, pack);
+    const auto &bag = kit.grids[1];
+    down(center(kit.grids[0].items.front().rect));
+    up({bag.rect.x + bag.cellSize / 2, bag.rect.y + bag.cellSize / 2});
+    const StoredAssetLocation destination{ProfileContainerId::compartment(pack, 0), {0, 0}};
+    ASSERT_NE(profile().assets.find(bandage), nullptr);
+    EXPECT_EQ(std::get<StoredAssetLocation>(profile().assets.find(bandage)->location), destination);
+    const auto loaded = SaveRepository(path).load(content);
+    ASSERT_TRUE(loaded.profile);
+    ASSERT_NE(loaded.profile->assets.find(bandage), nullptr);
+    EXPECT_EQ(std::get<StoredAssetLocation>(loaded.profile->assets.find(bandage)->location), destination);
+    pressBoardKey(SDL_SCANCODE_RETURN);
+    EXPECT_EQ(A::boardPage(*app), BoardPage::Intelligence);
+    expectNoRaid();
+}
+
+TEST_F(UiBaseDeploymentTest, BoardReviewsPriceCancelsOnFocusLossAndClearsCarriedIntelOnMapChange) {
+    ASSERT_GT(content.maps().size(), 1U);
+    ASSERT_NO_FATAL_FAILURE(A::enableBoard(*app));
+    const auto mapId = A::selectedMap(*app).id;
+    const auto category = RaidIntelligenceCategory::Transport;
+    const auto quote = queryRaidIntelligencePurchase(profile(), content, {mapId, category});
+    ASSERT_TRUE(quote.canCommit);
+    const auto funds = profile().currency;
+    pressBoardKey(SDL_SCANCODE_RETURN);
+    pressBoardKey(SDL_SCANCODE_RETURN);
+    ASSERT_EQ(A::boardPage(*app), BoardPage::Intelligence);
+    const Vec2 transport{665, 252};
+    click(transport);
+    ASSERT_EQ(A::boardPage(*app), BoardPage::Purchase);
+    down(boardMain);
+    windowEvent(SDL_EVENT_WINDOW_FOCUS_LOST);
+    windowEvent(SDL_EVENT_WINDOW_FOCUS_GAINED);
+    A::frame(*app);
+    A::resume(*app);
+    up(boardMain);
+    EXPECT_EQ(profile().currency, funds);
+    EXPECT_TRUE(A::intelligence(*app).empty());
+    ASSERT_EQ(A::boardPage(*app), BoardPage::Purchase);
+    click(boardMain);
+    ASSERT_EQ(A::boardPage(*app), BoardPage::Intelligence);
+    ASSERT_EQ(profile().currency, funds - quote.price);
+    ASSERT_TRUE(A::intelligence(*app).has(category));
+    click(transport);
+    EXPECT_FALSE(A::intelligence(*app).has(category));
+    click(transport);
+    EXPECT_TRUE(A::intelligence(*app).has(category));
+    pressBoardKey(SDL_SCANCODE_ESCAPE);
+    ASSERT_EQ(A::boardPage(*app), BoardPage::Kit);
+    pressBoardKey(SDL_SCANCODE_ESCAPE);
+    ASSERT_EQ(A::boardPage(*app), BoardPage::Map);
+    pressBoardKey(SDL_SCANCODE_RIGHT);
+    EXPECT_NE(A::selectedMap(*app).id, mapId);
+    EXPECT_TRUE(A::intelligence(*app).empty());
+    EXPECT_EQ(profile().currency, funds - quote.price);
+    EXPECT_EQ(profile().raidIntelligence.count(mapId, category), 1U);
+    expectNoRaid();
 }
 
 TEST_F(UiBaseDeploymentTest, BrowsingTabsDetailsAndMapsDoesNotMutateOrGenerateRaid) {

@@ -38,20 +38,43 @@ void App::resetBaseDeploymentUi() {
     // The shared warning also belongs to regional missions. Only a token made
     // by this page gives this adapter ownership of that shared warning.
     if (deploymentUi_.confirmationKey) deploymentWarningArmed_ = false;
+    deploymentBoard_.reset();
+    deploymentBoardClock_ = uiClockSeconds_;
+    deploymentFeedbackUntil_ = 0;
+    deploymentReceiptPending_ = false;
+    deploymentKit_ = {};
     deploymentUi_ = {};
     deploymentProjection_ = {};
     deploymentProjectionRevision_.reset();
     deploymentViewKey_.clear();
     deploymentFeedback_.clear();
+    pendingDeploymentKey_.reset();
     pendingDeploymentEvents_.clear();
 }
 
+void App::setDeploymentFeedback(std::string message) {
+    deploymentFeedback_ = std::move(message);
+    uiMessage_ = deploymentFeedback_;
+    deploymentUi_.feedbackScroll = 0;
+    deploymentReceiptPending_ = profileUiBusy();
+    deploymentFeedbackUntil_ = uiClockSeconds_ + 3.f;
+}
+
 void App::refreshBaseDeploymentUi(bool force) {
-    const auto &profile = gameSession_.profile();
+    // Project readiness and the kit from one revision, including accepted moves
+    // still in flight. The deploy barrier rechecks the durable profile below.
+    const auto &profile = deploymentBoardReady_ ? gameSession_.profileForInventoryPresentation()
+                                                : gameSession_.profile();
     const auto &content = publishedContentRegistry();
     const auto language = uiTextRenderer_.language();
     if (deploymentProjectionRevision_ && deploymentProjection_.profileId != profile.profileId)
         resetBaseDeploymentUi();
+    // A completed profile transaction may have replaced the entire profile.
+    // Rebuild the board even for a rejection without a revision change.
+    if (deploymentBoardReady_ && deploymentReceiptPending_ && !profileUiBusy()) {
+        setDeploymentFeedback(uiMessage_);
+        force = true;
+    }
     const MapDefinitionId mapId = content.maps().empty() ? MapDefinitionId{} : selectedRaidMap().id;
     auto &s = deploymentUi_;
     // Returning from an old subpage starts with an empty projection. Locate
@@ -95,6 +118,7 @@ void App::refreshBaseDeploymentUi(bool force) {
 
     deploymentProjection_ = projectUiDeployment(profile, content, language, mapId,
         selectedRaidIntelligence_, selectedRaidSelfRecoveryRecordId_, selectedLoadoutArchetypeIndex_, s);
+    if (deploymentBoardReady_) deploymentKit_ = projectUiDeploymentKit(profile, content, language);
     const auto &p = deploymentProjection_;
     if (s.confirmationKey && *s.confirmationKey != p.contextKey) {
         s.confirmationKey.reset();
@@ -111,15 +135,22 @@ void App::refreshBaseDeploymentUi(bool force) {
     ++deploymentProjectionGeneration_;
 }
 
+bool App::deploymentInputAllowed() const {
+    return gameFlow_.state() == GameFlowState::Base &&
+        gameFlow_.activeBaseFacility() == BaseFacilityKind::RaidGate &&
+        !regionalOperationsOpen_ && !lostRaidRecordsOpen_ && !pauseMenu_.isOpen() &&
+        !inventoryOverlayState_.isOpen() && !developerWeaponPanelOpen_ &&
+        !developerWeaponPanelBlocksGameplayThisFrame_ && windowHasInputFocus_ &&
+        !baseSiegeWarningVisible() && !siegeWarningBlocksGameplayThisFrame_ &&
+        !gameSession_.baseDefenseSaveBlocked() && !gameSession_.baseDailySaveBlocked() &&
+        !baseDefenseResultVisible_ && !profileUiBusy() && !pendingInventoryBarrierAction_;
+}
+
 bool App::handleBaseDeploymentConfirm() {
-    if (gameFlow_.state() != GameFlowState::Base ||
-        gameFlow_.activeBaseFacility() != BaseFacilityKind::RaidGate ||
-        regionalOperationsOpen_ || lostRaidRecordsOpen_ || pauseMenu_.isOpen() ||
-        inventoryOverlayState_.isOpen() || developerWeaponPanelOpen_ ||
-        developerWeaponPanelBlocksGameplayThisFrame_ || !windowHasInputFocus_ ||
-        baseSiegeWarningVisible() || siegeWarningBlocksGameplayThisFrame_ ||
-        gameSession_.baseDefenseSaveBlocked() || gameSession_.baseDailySaveBlocked() ||
-        baseDefenseResultVisible_ || deploymentConfirmConsumedThisFrame_) return false;
+    if (!deploymentInputAllowed() || deploymentConfirmConsumedThisFrame_) return false;
+    // A stale screen-confirm event cannot skip the staged board.
+    if (deploymentBoardReady_ && deploymentBoard_.page() != UiDeploymentBoard::Page::Intelligence &&
+        deploymentBoard_.page() != UiDeploymentBoard::Page::Warning) return false;
 
     deploymentConfirmConsumedThisFrame_ = true;
     refreshBaseDeploymentUi(true);
@@ -129,7 +160,6 @@ bool App::handleBaseDeploymentConfirm() {
     if (gameSession_.inventoryPersistencePending()) {
         // The durable inventory may have a different readiness result. Resume
         // the same UI gesture after the save, with its normal risk checks.
-        if (pendingInventoryBarrierAction_) return false;
         if (deferInventoryBarrier([this, expected = deploymentViewKey_, profileId = deploymentProjection_.profileId,
                                    origin = gameSession_.profile().regionalOperations.activeBaseNodeId] {
                 if (!std::exchange(deploymentUi_.confirmAfterInventorySave, false) ||
@@ -142,16 +172,13 @@ bool App::handleBaseDeploymentConfirm() {
                 static_cast<void>(handleBaseDeploymentConfirm());
             })) {
             s.confirmAfterInventorySave = static_cast<bool>(pendingInventoryBarrierAction_);
-            deploymentFeedback_ = uiMessage_;
-            s.feedbackScroll = 0;
+            setDeploymentFeedback(uiMessage_);
             return false;
         }
         refreshBaseDeploymentUi(true);
     }
     if (!uiDeploymentEnabled(C::Deploy, s, deploymentProjection_)) {
-        deploymentFeedback_ = uiDeploymentUnavailable({C::Deploy}, s, deploymentProjection_);
-        uiMessage_ = deploymentFeedback_;
-        s.feedbackScroll = 0;
+        setDeploymentFeedback(uiDeploymentUnavailable({C::Deploy}, s, deploymentProjection_));
         gameAudio_.play(SoundEventId::UiDeny);
         return false;
     }
@@ -181,33 +208,66 @@ bool App::handleBaseDeploymentConfirm() {
         s.confirmationKey.reset();
         deploymentWarningArmed_ = false;
     }
-    deploymentFeedback_ = uiMessage_;
-    s.feedbackScroll = 0;
+    setDeploymentFeedback(uiMessage_);
     refreshBaseDeploymentUi(true);
     return false;
 }
 
+void App::dispatchDeploymentBoardResult(UiDeploymentBoard::Result result) {
+    if (result.clearWarning) {
+        deploymentUi_.confirmationKey.reset();
+        deploymentWarningArmed_ = false;
+    }
+    if (result.action) {
+        applyDeploymentHit(*result.action);
+    } else if (result.move) {
+        if (moveDeploymentKit(*result.move)) {
+            deploymentUi_.confirmationKey.reset();
+            deploymentWarningArmed_ = false;
+        }
+    } else if (!result.feedback.empty()) {
+        setDeploymentFeedback(std::move(result.feedback));
+        gameAudio_.play(SoundEventId::UiDeny);
+    }
+}
+
+void App::handleDeploymentBoardKey(UiDeploymentBoard::Key key, bool repeat, std::size_t index) {
+    if (!deploymentBoardReady_ || deploymentUi_.squadOpen || !deploymentInputAllowed()) {
+        deploymentBoard_.cancelPointer();
+        return;
+    }
+    if (repeat) return;
+    refreshBaseDeploymentUi(true);
+    const auto page = deploymentBoard_.page();
+    auto result = deploymentBoard_.key({deploymentProjection_, deploymentKit_, deploymentUi_}, key, false, index);
+    if (page != deploymentBoard_.page()) {
+        deploymentFeedback_.clear();
+        refreshBaseDeploymentUi();
+    }
+    dispatchDeploymentBoardResult(std::move(result));
+}
+
 void App::handleBaseDeploymentEvent(const UiDeploymentEvent &event) {
-    if (gameFlow_.state() != GameFlowState::Base ||
-        gameFlow_.activeBaseFacility() != BaseFacilityKind::RaidGate ||
-        regionalOperationsOpen_ || lostRaidRecordsOpen_ || pauseMenu_.isOpen() ||
-        inventoryOverlayState_.isOpen() || developerWeaponPanelOpen_ ||
-        developerWeaponPanelBlocksGameplayThisFrame_ || !windowHasInputFocus_ ||
-        baseSiegeWarningVisible() || siegeWarningBlocksGameplayThisFrame_ ||
-        gameSession_.baseDefenseSaveBlocked() || gameSession_.baseDailySaveBlocked() ||
-        baseDefenseResultVisible_) {
+    if (!deploymentInputAllowed()) {
         deploymentUi_.press.reset();
+        deploymentBoard_.cancelPointer();
         return;
     }
     refreshBaseDeploymentUi(event.kind == K::Down || event.kind == K::Up);
     auto &s = deploymentUi_;
     const auto &p = deploymentProjection_;
-    const auto tr = [&](std::string_view value) { return localizeUiText(uiTextRenderer_.language(), value); };
-    const auto feedback = [&](std::string value) {
-        deploymentFeedback_ = std::move(value);
-        s.feedbackScroll = 0;
-        uiMessage_ = deploymentFeedback_;
-    };
+    if (deploymentBoardReady_ && !s.squadOpen) {
+        s.press.reset();
+        const auto page = deploymentBoard_.page();
+        auto result = deploymentBoard_.pointer({p, deploymentKit_, s}, event);
+        if (page != deploymentBoard_.page()) {
+            deploymentFeedback_.clear();
+            refreshBaseDeploymentUi();
+        }
+        dispatchDeploymentBoardResult(std::move(result));
+        return;
+    }
+    if (s.squadOpen) deploymentBoard_.cancelPointer();
     if (event.kind == K::Wheel) {
         s.press.reset();
         if (s.squadOpen) return;
@@ -237,10 +297,18 @@ void App::handleBaseDeploymentEvent(const UiDeploymentEvent &event) {
     s.press.reset();
     if (!press || !hit || *hit != press->hit || press->language != uiTextRenderer_.language()) return;
     if (press->action != uiDeploymentActionKey(*hit, s, p) || press->contextKey != p.contextKey) {
-        feedback(tr("DEPLOYMENT CHANGED - REVIEW AND CLICK AGAIN"));
+        setDeploymentFeedback(localizeUiText(uiTextRenderer_.language(), "DEPLOYMENT CHANGED - REVIEW AND CLICK AGAIN"));
         return;
     }
-    const auto control = hit->control;
+    applyDeploymentHit(*hit);
+}
+
+// Both the original squad overlay and the board use the same transaction,
+// confirmation and navigation paths. Only the presentation owns hit testing.
+void App::applyDeploymentHit(const UiDeploymentHit &action) {
+    auto &s = deploymentUi_;
+    const auto &p = deploymentProjection_;
+    const auto control = action.control;
     if (control >= C::Squad) {
         if (uiDeploymentEnabled(control, s, p)) handleSquadDeployment(control);
         return;
@@ -271,7 +339,7 @@ void App::handleBaseDeploymentEvent(const UiDeploymentEvent &event) {
     }
     if (control == C::Map) {
         const auto &maps = publishedContentRegistry().maps();
-        const auto found = std::find_if(maps.begin(), maps.end(), [&](const auto &map) { return map.id == hit->mapId; });
+        const auto found = std::find_if(maps.begin(), maps.end(), [&](const auto &map) { return map.id == action.mapId; });
         if (found == maps.end()) return;
         const auto next = static_cast<std::size_t>(found - maps.begin());
         if (selectedRaidMapIndex_ % maps.size() != next) {
@@ -298,8 +366,8 @@ void App::handleBaseDeploymentEvent(const UiDeploymentEvent &event) {
         return;
     }
     if (control == C::IntelligenceRow || control == C::Interior) {
-        if (control == C::IntelligenceRow) { s.selectedIntelligence = hit->category; s.selectedInterior.reset(); }
-        else { s.selectedInterior = hit->interiorId; s.selectedIntelligence.reset(); }
+        if (control == C::IntelligenceRow) { s.selectedIntelligence = action.category; s.selectedInterior.reset(); }
+        else { s.selectedInterior = action.interiorId; s.selectedIntelligence.reset(); }
         s.briefingScroll = 0;
         refreshBaseDeploymentUi(true);
         return;
@@ -326,8 +394,8 @@ void App::handleBaseDeploymentEvent(const UiDeploymentEvent &event) {
         refreshBaseDeploymentUi(true);
         return;
     }
-    if (!uiDeploymentEnabled(control, s, p, hit->index)) {
-        feedback(tr(uiDeploymentUnavailable(*hit, s, p)));
+    if (!uiDeploymentEnabled(control, s, p, action.index)) {
+        setDeploymentFeedback(localizeUiText(uiTextRenderer_.language(), uiDeploymentUnavailable(action, s, p)));
         gameAudio_.play(SoundEventId::UiDeny);
         return;
     }
@@ -361,15 +429,15 @@ void App::handleBaseDeploymentEvent(const UiDeploymentEvent &event) {
     }
     if (control == C::Deploy) { static_cast<void>(handleBaseDeploymentConfirm()); return; }
     if (control == C::IntelligenceAction) {
-        const auto category = hit->category;
+        const auto category = action.category;
         handleRaidIntelligenceSelection(category);
     } else if (control == C::InteriorAction) {
-        const RaidSpaceDefinitionId interiorId = hit->interiorId;
+        const RaidSpaceDefinitionId interiorId = action.interiorId;
         handleRaidInteriorIntelligencePurchase(interiorId);
     } else return;
     // A successful purchase may replace the Profile. No old projection or
     // Profile reference is consulted after the original service returns.
-    feedback(uiMessage_);
+    setDeploymentFeedback(uiMessage_);
     refreshBaseDeploymentUi(true);
 }
 
@@ -380,6 +448,41 @@ void App::renderBaseDeployment() {
     const auto &p = deploymentProjection_;
     auto &s = deploymentUi_;
     const auto language = uiTextRenderer_.language();
+    if (deploymentBoardReady_ && !s.squadOpen) {
+        UiDeploymentBoard::Art art;
+        art.item = [this](AssetInstanceId id, SDL_FRect bounds) {
+            const auto &profile = gameSession_.profileForInventoryPresentation();
+            const auto *asset = profile.assets.find(id);
+            if (!asset) return false;
+            const auto &content = publishedContentRegistry();
+            const auto &def = content.item(asset->definitionId);
+            const auto *icon = inventoryIconFor(asset->definitionId);
+            if ((!icon || !icon->valid()) && !def.smokeUse && !def.fireZoneUse && !def.alarmUse &&
+                !(def.weaponUse && gunsmithArt_.sprite(renderer_, profile, content, id))) return false;
+            renderFieldKitItem(*asset, bounds, false, false);
+            return true;
+        };
+        if (fieldKit_) {
+            art.guide = [this](EquipmentSlotKind slot, SDL_FRect bounds, SDL_Color tint) {
+                fieldKit_->drawSlotGuide(slot, bounds, tint);
+            };
+        }
+        const float elapsed = uiClockSeconds_ - std::exchange(deploymentBoardClock_, uiClockSeconds_);
+        const auto feedback = profileUiBusy() ? localizeUiText(language, "SAVING CHANGES")
+            : (s.confirmAfterInventorySave || uiClockSeconds_ < deploymentFeedbackUntil_)
+                ? localizeUiText(language, deploymentFeedback_) : std::string{};
+        const bool ownedWarning = s.confirmationKey.has_value();
+        if (deploymentBoard_.draw({p, deploymentKit_, s, feedback}, art, elapsed)) {
+            if (ownedWarning && !s.confirmationKey) deploymentWarningArmed_ = false;
+            return;
+        }
+        // Do not transfer an in-progress press or an armed warning to the fallback.
+        deploymentBoard_.release();
+        deploymentBoardReady_ = false;
+        s.press.reset();
+        s.confirmationKey.reset();
+        if (ownedWarning) deploymentWarningArmed_ = false;
+    }
     const auto tr = [&](std::string_view value) { return localizeUiText(language, value); };
     const auto fill = [&](SDL_FRect rect, SDL_Color color) {
         SDL_SetRenderDrawColor(renderer_, color.r, color.g, color.b, color.a);

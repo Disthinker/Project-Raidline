@@ -28,6 +28,7 @@ public:
     [[nodiscard]] std::size_t accentCount() const noexcept;
 
 private:
+    friend class VfxFireBottle;
     struct Tile { int width{}, height{}, anchorX{}, anchorY{}, top{}, columns{}; };
     struct Patch
     {

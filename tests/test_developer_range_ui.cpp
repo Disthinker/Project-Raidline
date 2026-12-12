@@ -3,9 +3,13 @@
 #include "developer_test_range.h"
 #include "test_temp_directory.h"
 #include "ui_app_persistence_wait.h"
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <gtest/gtest.h>
 #include <memory>
+#include <utility>
+#include <vector>
 
 struct DeveloperRangeUiTestAccess {
     static void verifyPackagedStartup() {
@@ -85,6 +89,110 @@ struct DeveloperRangeUiTestAccess {
             [&] { return app.profileUiBusy() || bool(app.pendingInventoryBarrierAction_); },
             [&] { app.processEvents(); app.update(0); app.input_.endFrame(); }));
     }
+#ifndef NDEBUG
+    static void frames(App &app, int count) {
+        for (int i = 0; i < count; ++i) {
+            app.processEvents();
+            app.update(1.F / 60.F);
+            app.input_.endFrame();
+        }
+    }
+    static bool ignitionMenu(const App &app) { return app.lightingIgnitionMenu_; }
+    static void expectEffects(const App &app, unsigned ignition, unsigned smoke, unsigned groundFire) {
+        EXPECT_EQ(app.ignition_.activeCount(), ignition);
+        EXPECT_EQ(app.explosionSmoke_.activeCount(), smoke);
+        EXPECT_EQ(app.hybridGroundFire_.activeCount(), groundFire);
+    }
+    static void saveReviewFrame(App &app, SDL_Surface *surface, const std::string &name, bool rendered = false) {
+        if (const auto *dir = std::getenv("RAIDLINE_B1_REVIEW_DIR")) {
+            if (!rendered) app.render();
+            const auto path = std::filesystem::path{dir} / (name + ".bmp");
+            std::filesystem::create_directories(path.parent_path());
+            EXPECT_TRUE(SDL_SaveBMP(surface, path.string().c_str())) << SDL_GetError();
+        }
+    }
+    // Compare the final screen with and without the flame sprites, without
+    // changing fire coverage, illumination, camera or the simulation clock.
+    static std::vector<int> doorSignal(App &app, SDL_Surface *surface, WeaponOpticMode mode,
+                                       const std::string &label, int &upper, int &lower) {
+        const auto &world = app.gameSession_.world();
+        const auto eye = world.raidObservation().observer;
+        const auto aim = world.weaponAimWorldPosition();
+        const auto view = weaponOpticProjection(mode, eye, world.raidSpaceWorldSize(),
+            {1280, 720}, raidWorldToScreen(aim, app.raidWorldCameraOffset()));
+        const auto render = [&] {
+            if (mode == WeaponOpticMode::None) app.render();
+            else {
+                ASSERT_TRUE(app.renderWeaponOpticWorld(view, false, aim));
+                ASSERT_TRUE(SDL_RenderPresent(app.renderer_));
+            }
+        };
+        const auto sample = [&] {
+            std::vector<int> values;
+            for (int y = 560; y < 720; ++y) {
+                for (int x = 875; x <= 910; ++x) {
+                    const auto p = view.worldToScreen({x + .5F, y + .5F});
+                    Uint8 r{}, g{}, b{}, a{};
+                    EXPECT_TRUE(SDL_ReadSurfacePixel(surface, int(p.x), int(p.y), &r, &g, &b, &a));
+                    values.push_back((r << 16) | (g << 8) | b);
+                }
+            }
+            return values;
+        };
+        HybridGroundFire hidden;
+        std::swap(hidden, app.hybridGroundFire_);
+        render();
+        const auto background = sample();
+        std::swap(hidden, app.hybridGroundFire_);
+        render();
+        auto signal = sample();
+        if (const auto *dir = std::getenv("RAIDLINE_B11_REVIEW_DIR")) {
+            const auto path = std::filesystem::path{dir} / (label + ".bmp");
+            std::filesystem::create_directories(path.parent_path());
+            EXPECT_TRUE(SDL_SaveBMP(surface, path.string().c_str())) << SDL_GetError();
+        }
+        upper = lower = 0;
+        for (std::size_t i = 0; i < signal.size(); ++i) {
+            signal[i] -= background[i];
+            if (!signal[i]) continue;
+            const int y = 560 + int(i / 36);
+            if (y < 621) ++upper;
+            if (y >= 661) ++lower;
+        }
+        testing::Test::RecordProperty(label + "_upper", upper);
+        testing::Test::RecordProperty(label + "_lower", lower);
+        return signal;
+    }
+    static void verifyEffectViews(App &app, SDL_Surface *surface, Vec2 origin, const std::string &label) {
+        // Sample the projected contact area, well away from the HUD. A successful
+        // effect update alone would not catch a missing draw in either view.
+        const auto inspect = [&](Vec2 pixel, const char *view) {
+            const std::string name = label + view;
+            saveReviewFrame(app, surface, name, true);
+            unsigned warm{};
+            for (int y = -55; y < 15; ++y)
+                for (int x = -32; x < 32; ++x) {
+                    Uint8 r{}, g{}, b{}, a{};
+                    if (SDL_ReadSurfacePixel(surface, int(pixel.x) + x, int(pixel.y) + y, &r, &g, &b, &a)
+                        && r > 150 && r > g + 20 && g > b + 10) ++warm;
+                }
+            testing::Test::RecordProperty(name, static_cast<int>(warm));
+            EXPECT_GT(warm, 5U) << name;
+        };
+        const auto &world = app.gameSession_.world();
+        const auto p = world.player().position();
+        const float half = world.player().size() * .5F;
+        const auto camera = app.raidWorldCameraOffset();
+        const auto aim = world.weaponAimWorldPosition();
+        const auto optic = weaponOpticProjection(WeaponOpticMode::Low, {p.x + half, p.y + half},
+            world.raidSpaceWorldSize(), {1280, 720}, raidWorldToScreen(aim, camera));
+        app.render();
+        inspect(raidWorldToScreen(origin, camera), "_ordinary");
+        ASSERT_TRUE(app.renderWeaponOpticWorld(optic, false, aim));
+        ASSERT_TRUE(SDL_RenderPresent(app.renderer_));
+        inspect(optic.worldToScreen(origin), "_optic");
+    }
+#endif
     static bool renderer(App &app, SDL_Renderer *renderer) {
         app.renderer_ = renderer;
         return app.uiTextRenderer_.initialize(renderer);
@@ -165,6 +273,24 @@ TEST_F(DeveloperRangeUiTest, ActualPanelTextContrastsWithBackgroundAndButtons)
 }
 
 #ifndef NDEBUG
+namespace {
+void clickLighting(App &app, LightingConsoleAction action)
+{
+    const auto r = lightingConsoleButton(action);
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    event.button.button = SDL_BUTTON_LEFT;
+    event.button.down = true;
+    event.button.x = r.x + r.width / 2;
+    event.button.y = r.y + r.height / 2;
+    ASSERT_TRUE(SDL_PushEvent(&event));
+    event.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    event.button.down = false;
+    ASSERT_TRUE(SDL_PushEvent(&event));
+    Access::events(app);
+}
+}
+
 TEST(LightingConsoleUiTest, ColdMenuF8SwitchesScenesResetsDoorAndLeavesProfileEmpty)
 {
     // Opt-in packaging probe runs with dummy video from an isolated copy of the candidate.
@@ -193,20 +319,7 @@ TEST(LightingConsoleUiTest, ColdMenuF8SwitchesScenesResetsDoorAndLeavesProfileEm
             ASSERT_TRUE(Access::attachLightingRenderer(*app, renderer.get()));
         }
         auto f8 = [&] { key(SDL_SCANCODE_F8); Access::events(*app); };
-        auto click = [&](LightingConsoleAction action) {
-            const auto r = lightingConsoleButton(action);
-            SDL_Event event{};
-            event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-            event.button.button = SDL_BUTTON_LEFT;
-            event.button.down = true;
-            event.button.x = r.x + r.width / 2;
-            event.button.y = r.y + r.height / 2;
-            ASSERT_TRUE(SDL_PushEvent(&event));
-            event.type = SDL_EVENT_MOUSE_BUTTON_UP;
-            event.button.down = false;
-            ASSERT_TRUE(SDL_PushEvent(&event));
-            Access::events(*app);
-        };
+        auto click = [&](LightingConsoleAction action) { clickLighting(*app, action); };
         f8();
         ASSERT_FALSE(Access::open(*app));
         Access::lightingTrial(*app, profile);
@@ -302,6 +415,218 @@ TEST(LightingConsoleUiTest, ColdMenuF8SwitchesScenesResetsDoorAndLeavesProfileEm
         EXPECT_TRUE(std::filesystem::is_empty(profile));
         if (renderer) Access::detach(*app);
     }
+}
+
+TEST(LightingConsoleUiTest, IgnitionSubmenuReplaysOneEventAndSharesBothViews)
+{
+    using A = LightingConsoleAction;
+    using P = DeveloperLightingPreset;
+    ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
+    struct SdlLifetime { ~SdlLifetime() { SDL_Quit(); } } sdl;
+    raidline::test::TemporaryDirectory temp;
+    temp.claim("raidline-ignition-ui-", "cold-menu");
+    const auto profile = temp.path() / "test-profiles" / "lighting-console-v6";
+    std::filesystem::create_directories(profile);
+    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface{
+        SDL_CreateSurface(1280, 720, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    ASSERT_TRUE(surface);
+    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer{
+        SDL_CreateSoftwareRenderer(surface.get()), SDL_DestroyRenderer};
+    ASSERT_TRUE(renderer);
+    auto app = std::make_unique<App>();
+    ASSERT_TRUE(Access::attachLightingRenderer(*app, renderer.get()));
+    Access::lightingTrial(*app, profile);
+    auto &flow = Access::flow(*app);
+    auto &session = flow.gameSession();
+    auto f8 = [&] { key(SDL_SCANCODE_F8); Access::events(*app); };
+    auto click = [&](A action) { clickLighting(*app, action); };
+    f8();
+    ASSERT_TRUE(Access::open(*app));
+    Access::saveReviewFrame(*app, surface.get(), "console");
+    click(A::IgnitionMenu);
+    ASSERT_TRUE(Access::ignitionMenu(*app));
+    Access::saveReviewFrame(*app, surface.get(), "presets");
+    click(A::IgnitionBack);
+    ASSERT_FALSE(Access::ignitionMenu(*app));
+    ASSERT_EQ(flow.state(), GameFlowState::MainMenu);
+
+    struct Scene { A button; P preset; const char *name; };
+    constexpr Scene scenes[] = {
+        {A::IgnitionGrenade, P::IgnitionGrenade, "grenade"},
+        {A::IgnitionBarrel, P::IgnitionBarrel, "barrel"},
+        {A::BottleOpen, P::BottleOpen, "open"},
+        {A::BottleCorner, P::BottleCorner, "corner"},
+        {A::BottleDoor, P::BottleDoor, "door"},
+        {A::BottleOverlap, P::BottleOverlap, "overlap"},
+    };
+    for (const auto &[button, preset, name] : scenes) {
+        SCOPED_TRACE(name);
+        click(A::IgnitionMenu);
+        ASSERT_TRUE(Access::ignitionMenu(*app));
+        click(button);
+        ASSERT_EQ(flow.state(), GameFlowState::Raid);
+        ASSERT_EQ(session.developerLightingPreset(), preset);
+        ASSERT_FALSE(Access::open(*app));
+        Access::expectEffects(*app, 0, 0, 0);
+        const auto &world = session.world();
+        ASSERT_TRUE(world.fireZones().zones().empty());
+        const bool barrel = preset == P::IgnitionBarrel;
+        const bool blast = barrel || preset == P::IgnitionGrenade;
+        const bool overlap = preset == P::BottleOverlap;
+        // Run the live simulation to the first committed event, without injecting
+        // any presentation snapshots or advancing a separate effects clock.
+        int ticks = 0;
+        do {
+            Access::frames(*app, 1);
+            ++ticks;
+        } while (ticks < 240 && world.explosionsLastUpdate().empty() && world.fireZones().zones().empty());
+        RecordProperty(std::string(name) + "_tick", ticks);
+        ASSERT_EQ(world.explosionsLastUpdate().size(), blast ? 1U : 0U);
+        ASSERT_EQ(world.fireZones().zones().size(), blast ? 0U : 1U);
+        if (blast) EXPECT_EQ(world.explosionsLastUpdate().front().volatileBarrel, barrel);
+        const auto origin = blast ? world.explosionsLastUpdate().front().point : world.fireZones().zones().front().point;
+        EXPECT_NEAR(origin.x, kDeveloperIgnitionTarget.x, 1.F);
+        EXPECT_NEAR(origin.y, kDeveloperIgnitionTarget.y, 1.F);
+        Access::expectEffects(*app, blast, blast, barrel);
+        Access::frames(*app, 2);
+        ASSERT_TRUE(world.explosionsLastUpdate().empty());
+        if (blast) Access::verifyEffectViews(*app, surface.get(), origin, name);
+        else Access::saveReviewFrame(*app, surface.get(), std::string(name) + "_impact");
+
+        // Holding the console open beyond the whole flash must not age it.
+        const double remaining = blast ? 0.0 : world.fireZones().zones().front().remainingSeconds;
+        f8();
+        ASSERT_TRUE(Access::open(*app));
+        ASSERT_FALSE(Access::ignitionMenu(*app));
+        Access::frames(*app, 40);
+        Access::expectEffects(*app, blast, blast, barrel);
+        if (!blast) {
+            ASSERT_EQ(world.fireZones().zones().size(), 1U);
+            EXPECT_DOUBLE_EQ(world.fireZones().zones().front().remainingSeconds, remaining);
+        }
+        click(A::Close);
+        Access::frames(*app, 60);
+        Access::expectEffects(*app, 0, blast, barrel);
+        if (blast) {
+            Access::saveReviewFrame(*app, surface.get(), std::string(name) + "_tail");
+            f8();
+            click(A::Reset);
+            ASSERT_EQ(session.developerLightingPreset(), preset);
+            Access::expectEffects(*app, 0, 0, 0);
+            Access::frames(*app, ticks);
+            ASSERT_EQ(session.world().explosionsLastUpdate().size(), 1U);
+            Access::expectEffects(*app, 1, 1, barrel);
+        } else {
+            const auto zones = world.fireZones().zones();
+            ASSERT_EQ(zones.size(), overlap ? 2U : 1U);
+            const double before = zones.front().remainingSeconds;
+            Access::verifyEffectViews(*app, surface.get(), origin, name);
+            EXPECT_DOUBLE_EQ(world.fireZones().zones().front().remainingSeconds, before);
+            EXPECT_EQ(world.fireZoneReaches(zones.front(), {895, 640}), preset != P::BottleCorner);
+            if (preset == P::BottleDoor) {
+                f8();
+                click(A::Door);
+                EXPECT_FALSE(session.developerLightingDoorOpen());
+                click(A::Close);
+                Access::frames(*app, 1);
+                EXPECT_FALSE(world.fireZoneReaches(world.fireZones().zones().front(), {895, 640}));
+                Access::saveReviewFrame(*app, surface.get(), "door_closed");
+            }
+            if (overlap) {
+                EXPECT_GT(zones.back().remainingSeconds, before);
+                Access::frames(*app, static_cast<int>(before * 60) + 1);
+                ASSERT_EQ(world.fireZones().zones().size(), 1U);
+                EXPECT_FLOAT_EQ(world.fireZones().zones().front().point.x, kDeveloperIgnitionOverlapTarget.x);
+                Access::saveReviewFrame(*app, surface.get(), "overlap_last");
+                Access::frames(*app, 90);
+                EXPECT_TRUE(world.fireZones().zones().empty());
+            }
+        }
+        f8();
+        ASSERT_TRUE(Access::open(*app));
+    }
+    click(A::Exit);
+    EXPECT_EQ(flow.state(), GameFlowState::MainMenu);
+    EXPECT_FALSE(session.developerLightingPreset());
+    Access::expectEffects(*app, 0, 0, 0);
+    EXPECT_TRUE(std::filesystem::is_empty(profile));
+    Access::detach(*app);
+}
+
+TEST(LightingConsoleUiTest, DoorFireTracksViewAtFixedPhase)
+{
+    using A = LightingConsoleAction;
+    ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
+    struct SdlLifetime { ~SdlLifetime() { SDL_Quit(); } } sdl;
+    raidline::test::TemporaryDirectory temp;
+    temp.claim("raidline-ignition-ui-", "door-view");
+    const auto profile = temp.path() / "test-profiles" / "lighting-console-v6";
+    std::filesystem::create_directories(profile);
+    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface{
+        SDL_CreateSurface(1280, 720, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    ASSERT_TRUE(surface);
+    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer{
+        SDL_CreateSoftwareRenderer(surface.get()), SDL_DestroyRenderer};
+    ASSERT_TRUE(renderer);
+    auto app = std::make_unique<App>();
+    ASSERT_TRUE(Access::attachLightingRenderer(*app, renderer.get()));
+    Access::lightingTrial(*app, profile);
+    auto &session = Access::flow(*app).gameSession();
+    key(SDL_SCANCODE_F8);
+    Access::events(*app);
+    clickLighting(*app, A::IgnitionMenu);
+    clickLighting(*app, A::BottleDoor);
+    ASSERT_EQ(session.developerLightingPreset(), DeveloperLightingPreset::BottleDoor);
+    ASSERT_TRUE(session.developerLightingDoorOpen());
+    auto &world = session.world();
+    Access::frames(*app, 129);
+    ASSERT_EQ(world.fireZones().zones().size(), 1U);
+    const double remaining = world.fireZones().zones().front().remainingSeconds;
+    ASSERT_NEAR(remaining, 4.58333, .018);
+
+    using M = WeaponOpticMode;
+    const std::array modes{M::None, M::Low, M::High};
+    constexpr const char *names[]{"ordinary", "low", "high"};
+    std::array<std::vector<int>, 3> reference;
+    const auto measure = [&](float y, const char *position, bool closed, bool returning) {
+        const float half = world.player().size() * .5F;
+        ASSERT_TRUE(const_cast<Player &>(world.player()).setPosition({765.F - half, y - half}));
+        GameplayInput input{};
+        input.aimWorldPosition = Vec2{900, 640};
+        world.update(input, 0.F);
+        ASSERT_TRUE(world.raidObservation().valid);
+        ASSERT_FLOAT_EQ(world.raidObservation().observer.y, y);
+        ASSERT_EQ(world.fireZones().zones().size(), 1U);
+        EXPECT_EQ(world.fireZoneReaches(world.fireZones().zones().front(), {895, 640}), !closed);
+        for (std::size_t i = 0; i < modes.size(); ++i) {
+            const auto label = std::string{position} + "_" + names[i];
+            SCOPED_TRACE(label);
+            int upper{}, lower{};
+            auto signal = Access::doorSignal(*app, surface.get(), modes[i], label, upper, lower);
+            if (closed) {
+                EXPECT_TRUE(std::all_of(signal.begin(), signal.end(), [](int value) { return value == 0; }));
+            } else {
+                // From above the gap the bottom strip is exposed, and vice versa.
+                EXPECT_EQ(y < 640 ? upper : lower, 0);
+                EXPECT_GT(y < 640 ? lower : upper, 0);
+                if (returning) EXPECT_TRUE(signal == reference[i]);
+                else if (y < 640) reference[i] = std::move(signal);
+            }
+            EXPECT_DOUBLE_EQ(world.fireZones().zones().front().remainingSeconds, remaining);
+        }
+    };
+    measure(568, "above", false, false);
+    measure(712, "below", false, false);
+    measure(568, "return", false, true);
+    for (const bool closed : {true, false}) {
+        key(SDL_SCANCODE_F8);
+        Access::events(*app);
+        clickLighting(*app, A::Door);
+        ASSERT_EQ(session.developerLightingDoorOpen(), !closed);
+        clickLighting(*app, A::Close);
+        measure(568, closed ? "closed" : "reopened", closed, !closed);
+    }
+    Access::detach(*app);
 }
 #endif
 

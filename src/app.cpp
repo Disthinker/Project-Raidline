@@ -475,6 +475,9 @@ bool App::initialize(std::string_view testProfile)
         return false;
     }
 
+    deploymentBoardReady_ = deploymentBoard_.init(renderer_, assetRoot_);
+    if (!deploymentBoardReady_)
+        SDL_Log("Deployment board unavailable, using the standard raid gate");
     return true;
 }
 
@@ -598,6 +601,8 @@ void App::releaseRenderResources()
     muzzleVfx_ = {};
     decorativeSmoke_.clear();
     explosionSmoke_ = {};
+    ignition_.clear();
+    fireBottle_.clear();
     hybridGroundFire_ = {};
     fieldPixelEffects_ = {};
     clearRaidSmokePresentation();
@@ -605,6 +610,8 @@ void App::releaseRenderResources()
     catalogWorldIcons_.clear();
     playerAtlas_.reset();
     urbanWildlifeArt_.reset();
+    deploymentBoard_.release();
+    deploymentBoardReady_ = false;
     assetRoot_.clear();
     fieldKit_.reset();
     urbanWildlifeArtLoadAttempted_ = false;

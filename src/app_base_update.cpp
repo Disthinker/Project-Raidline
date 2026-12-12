@@ -309,6 +309,13 @@ void App::updateBase(float deltaTime)
             samplePlayerWeaponPose(modalInput, deltaTime);
             consumePresentationAudioEvents();
         }
+        if (pendingDeploymentKey_) {
+            const auto press = *pendingDeploymentKey_;
+            pendingDeploymentKey_.reset();
+            pendingDeploymentEvents_.clear();
+            handleDeploymentBoardKey(press.key, false, press.index);
+            return;
+        }
         if (input_.wasActionJustPressed(GameAction::InventoryCancel))
         {
             if (gameFlow_.activeBaseFacility() == BaseFacilityKind::Medical && medicalUi_.doses.open) {

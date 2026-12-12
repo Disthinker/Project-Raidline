@@ -234,7 +234,8 @@ bool App::renderIndoorInformationLayer(const SDL_Rect &worldViewport, bool field
     renderRaidSpacePortal(v6);
     renderBallisticBlockers(false, screenWorld, v6);
     renderRaidTerrainLighting(screenWorld, v6);
-    renderRaidFireZones();
+    // Fade fire inside this frame's silhouette before the final hard clip.
+    renderRaidFireZones(&view);
     renderRaidAlarmDevices();
     renderAlphaRaidLoot();
     if (v6) renderAlphaRaidLoot(true);

@@ -145,13 +145,16 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
         SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 0);
         if (!SDL_RenderClear(renderer_) || !selectScene()) return false;
     }
+    // A direct outdoor pass has no observation mask. Share the exact clip
+    // used for compositing when an information layer is present.
+    const auto *observation = needsObservation
+        ? (inBase ? &base.observation() : &raid.raidObservation()) : nullptr;
     if (inBase) renderBaseWorldActivity(visible, false);
-    else renderRaidOpticActivity();
-    if (needsObservation) {
-        const auto &observation = inBase ? base.observation() : raid.raidObservation();
+    else renderRaidOpticActivity(observation);
+    if (observation) {
         if (!selectFullTarget(renderer_, composite) ||
             !SDL_SetTextureBlendMode(information, SDL_BLENDMODE_BLEND) ||
-            !drawUiWeaponOpticObservation(renderer_, information, view, observation) ||
+            !drawUiWeaponOpticObservation(renderer_, information, view, *observation) ||
             !selectScene()) return false;
     }
 
@@ -173,9 +176,9 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
     return true;
 }
 
-void App::renderRaidOpticActivity()
+void App::renderRaidOpticActivity(const RaidVisibilityProjection *clip)
 {
-    renderRaidFireZones();
+    renderRaidFireZones(clip);
     renderRaidAlarmDevices();
     renderExtractionPoint();
     renderNightRendezvousWorld();

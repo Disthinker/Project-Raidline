@@ -1,3 +1,16 @@
+# 门口火焰 v1.1 与出击页 v3 · 联合试玩验收通过
+
+2026-12-12。**Project Raidline Debug** 联合候选 `f6e485c0a02a` 基于 #241。Windows 全量 3775/3775 通过。原进度和 B1 回滚包保留。用户已验收两项并要求提交、推送和合并。交付范围仅限本次联合候选。
+
+- [出击页](../exec-plans/active/ui-deployment-integration-v3.md)　继续游戏 → 基地「对局出击」→ 整备 → 确认配装 → 随行情报。游戏内流程已验收。
+- [门口火焰](../exec-plans/active/vfx-integration-b1.md)　主菜单 F8 → 起爆与燃烧瓶 → 门口。上下换位与开关门，复查镜内外火焰。
+
+# 起爆与燃烧瓶 B1 · 本地候选待用户复验
+
+`RL-VFX-INTEGRATION-v1 / B1` 在已合并的 #241 上接入手雷、油桶和燃烧瓶。候选 `af19ba6e5e65` 已通过 Windows 全量 3,756 项和独立包回放。主菜单按 **F8 → 起爆与燃烧瓶** 可选六种场景。尚未提交或推送。
+
+[联合记录、复验步骤与回滚](../exec-plans/active/vfx-integration-b1.md)
+
 # 局内背包与搜刮 v1 · 人工验收通过
 
 用户已验收 `b1a9917c46cc` 并要求合并。桌面 **Project Raidline Debug** 使用独立试玩进度。正式对局按 Tab 查看随身背包，搜刮时右侧按来源显示容器，装备和随身物品保持原位。开包期间战局继续。整合版 Windows 全量 3,743 项通过。[整合与回放记录](../exec-plans/active/ui-raid-loot-v1.md)
