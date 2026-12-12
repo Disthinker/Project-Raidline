@@ -818,6 +818,9 @@ bool raidSceneContainerObservable(const ProfileState &profile, const RaidSceneCo
 
 bool raidSceneContainerLocked(const ProfileState &profile, AssetInstanceId containerAssetId) noexcept
 {
+    if (profile.pendingRaid && profile.pendingRaid->pickBox &&
+        profile.pendingRaid->pickBox->containerAssetId == containerAssetId)
+        return !profile.pendingRaid->pickBox->unlocked;
     return profile.pendingRaid && profile.pendingRaid->sealedFreightCrate &&
         profile.pendingRaid->sealedFreightCrate->containerAssetId == containerAssetId &&
         !profile.pendingRaid->sealedFreightCrate->unlocked;

@@ -31,8 +31,9 @@ inline std::optional<RangePanelAction> rangePanelActionAt(DeveloperPanelPoint po
 enum class LightingConsoleAction {
     Day, Night, DarkRoom, Impact, ImpactLarge, SmokeWind, Reset, Dim, Brighten, Observation, Blockers, Door,
     MuzzleCross, PreviousGun, NextGun, TipSmoke, ExhaleSmoke, SmokeRing, FourEffects, SmokeScreen,
-    ExplosionSmoke, HybridFireMelee, FireLoad, IgnitionMenu, Exit, Close,
-    IgnitionGrenade, IgnitionBarrel, BottleOpen, BottleCorner, BottleDoor, BottleOverlap, IgnitionBack
+    ExplosionSmoke, HybridFireMelee, FireLoad, IgnitionMenu, LightMenu, Exit, Close,
+    IgnitionGrenade, IgnitionBarrel, BottleOpen, BottleCorner, BottleDoor, BottleOverlap, IgnitionBack,
+    LightGrenade, LightBarrel, LightBottle, LightFlare, LightBack
 };
 
 inline constexpr DeveloperPanelRect lightingConsoleMenuButton{352, 584, 576, 44};
@@ -42,6 +43,7 @@ inline constexpr DeveloperPanelRect lightingConsoleButton(LightingConsoleAction 
 {
     using A = LightingConsoleAction;
     switch (action) {
+    case A::LightMenu:   return {736, 114, 168, 40};
     case A::Day:         return {376, 205, 168, 44};
     case A::Night:       return {556, 205, 168, 44};
     case A::DarkRoom:    return {736, 205, 168, 44};
@@ -68,21 +70,34 @@ inline constexpr DeveloperPanelRect lightingConsoleButton(LightingConsoleAction 
     case A::Exit:        return {376, 554, 168, 44};
     case A::Reset:       return {556, 554, 168, 44};
     case A::Close:       return {736, 554, 168, 44};
+    case A::LightGrenade:
     case A::IgnitionGrenade: return {376, 205, 256, 44};
+    case A::LightBarrel:
     case A::IgnitionBarrel:  return {648, 205, 256, 44};
     case A::BottleOpen:      return {376, 320, 256, 44};
     case A::BottleCorner:    return {648, 320, 256, 44};
     case A::BottleDoor:      return {376, 376, 256, 44};
     case A::BottleOverlap:   return {648, 376, 256, 44};
+    case A::LightBottle:     return {376, 261, 256, 44};
+    case A::LightFlare:      return {648, 261, 256, 44};
+    case A::LightBack:
     case A::IgnitionBack:    return {376, 478, 528, 40};
     }
     return {};
 }
 
 inline std::optional<LightingConsoleAction> lightingConsoleActionAt(DeveloperPanelPoint point,
-                                                                   bool ignitionMenu = false)
+                                                                   bool ignitionMenu = false,
+                                                                   bool lightMenu = false)
 {
     using A = LightingConsoleAction;
+    if (lightMenu) {
+        for (auto action : {A::LightGrenade, A::LightBarrel, A::LightBottle, A::LightFlare,
+                            A::Door, A::LightBack, A::Exit, A::Reset, A::Close}) {
+            if (developerPanelContains(lightingConsoleButton(action), point)) return action;
+        }
+        return std::nullopt;
+    }
     if (ignitionMenu) {
         for (auto action : {A::IgnitionGrenade, A::IgnitionBarrel, A::BottleOpen, A::BottleCorner,
                             A::BottleDoor, A::BottleOverlap, A::IgnitionBack, A::Exit, A::Reset, A::Close}) {

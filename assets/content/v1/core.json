@@ -3352,6 +3352,23 @@
         ]
       },
       "market_buy_price": 96
+    },
+    {
+      "id": "item.loot.lockpick",
+      "display_name": "Lockpick",
+      "category": "loot",
+      "inventory": {"width": 1, "height": 1, "can_rotate": false},
+      "max_stack_size": 1,
+      "unit_weight_grams": 100,
+      "market_buy_price": 12,
+      "market_recycle_price": 3,
+      "visual_assets_published": false,
+      "world": {
+        "render_size": {"x": 24, "y": 24},
+        "pickup_size": {"x": 32, "y": 32}
+      },
+      "inventory_texture": "items/inventory/unpublished_precision_components.png",
+      "world_texture": "items/world/unpublished_precision_components.png"
     }
   ],
   "loot_tables": [

@@ -148,7 +148,8 @@ void App::renderNoiseDecoyWorld()
 {
     if(gameFlow_.state()!=GameFlowState::Base && !gameSession_.world().noiseDecoyEnabled() &&
        !gameSession_.world().grenadeEnabled() && explosionSmoke_.activeCount()==0 &&
-       !ignition_.activeCount() && !hybridGroundFire_.activeCount())return;
+       !ignition_.activeCount() && !hybridGroundFire_.activeCount() && !flare_.active() &&
+       !gameSession_.world().thrownIllumination().active())return;
     const auto draw=[&](const auto &world,const auto &space,const auto &observable) {
     SDL_BlendMode blend;SDL_GetRenderDrawBlendMode(renderer_,&blend);SDL_SetRenderDrawBlendMode(renderer_,SDL_BLENDMODE_BLEND);
     auto marker=[&](Vec2 p,float radius){
@@ -192,23 +193,27 @@ void App::renderNoiseDecoyWorld()
     if(const auto &f=grenade.fuse();f && f->landing.space==space)
         grenadeMarker(f->landing.point,7+static_cast<float>(std::fmod(f->elapsed,0.3))*15,210);
     const auto &illumination = world.thrownIllumination();
-    if (const auto &flight = illumination.flight(); flight && flight->landing.space == space) {
-        const float progress = static_cast<float>(flight->elapsed / flight->landing.use.flightSeconds);
-        const Vec2 point{
-            flight->landing.origin.x + (flight->landing.point.x - flight->landing.origin.x) * progress,
-            flight->landing.origin.y + (flight->landing.point.y - flight->landing.origin.y) * progress};
-        if (grenadeVisible(point)) {
-            SDL_SetRenderDrawColor(renderer_, 255, 219, 153, 218);
-            const SDL_FRect flare{point.x - 2, point.y - 2, 4, 4};
-            SDL_RenderFillRect(renderer_, &flare);
-        }
+    const auto &flight = illumination.flight();
+    if (flare_.active() || (flight && flight->landing.space == space)) {
+        const bool base = gameFlow_.state() == GameFlowState::Base;
+        const auto &view = base ? gameFlow_.baseWorld().observation() : gameSession_.world().raidObservation();
+        const bool field = base ? !baseConstructionPanelOpen_ && !basePlacementState_ &&
+                                    !baseFixedFacilityPlacementState_ : useRaidVisibilityV6();
+        // Reuse the two already occluded source fans and their observer for the
+        // whole sprite. Do not rebuild the projection for each spark or wisp.
+        std::optional<RaidVisibilityBoundsQuery> fallback;
+        if (!field && view.valid) fallback.emplace(view);
+        const auto flareVisible = [&](Vec2 point) {
+            if (field) return raidVisibilityV6_.visiblePoint(point) ||
+                              (view.illumination && view.illumination->pointVisible(point));
+            return fallback ? fallback->pointVisible(point) : grenadeVisible(point);
+        };
+        if (flight && flight->landing.space == space)
+            VfxFlare::drawFlight(renderer_, *flight, walls, flareVisible);
+        flare_.draw(renderer_, walls, flareVisible);
     }
-    if (const auto &source = illumination.source();
-        source && source->landing.space == space && grenadeVisible(source->landing.point)) {
+    if (const auto *source = activeFlareSource(); source && grenadeVisible(source->landing.point)) {
         const auto point = source->landing.point;
-        SDL_SetRenderDrawColor(renderer_, 255, 223, 166, 250);
-        const SDL_FRect flare{point.x - 3, point.y - 3, 6, 6};
-        SDL_RenderFillRect(renderer_, &flare);
         const int seconds = static_cast<int>(std::ceil(source->landing.use.durationSeconds - source->elapsed));
         uiFinalWorldLabel(renderer_, uiTextRenderer_, point.x + 8, point.y + 4,
             fmt::format("{} s", seconds));

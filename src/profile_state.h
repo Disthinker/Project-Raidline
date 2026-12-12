@@ -1308,6 +1308,18 @@ struct RaidCredentialExtractionSnapshot
     std::string rulesVersion{"credential-extraction-1"};
 };
 
+struct RaidPickBoxSnapshot
+{
+    AssetInstanceId containerAssetId{};
+    bool unlocked{};
+    std::uint32_t attempts{};
+};
+
+inline const RaidSpaceDefinitionId kRaidPickBoxOffice{"raid_space.frontier_exchange.office"};
+// North of the desk. Its 72-unit interaction reach must stay disjoint
+// from the credential documents at (540,190), also with a 72-unit reach.
+inline constexpr Vec2 kRaidPickBoxPosition{410, 102};
+
 struct RaidSealedFreightCrateSnapshot
 {
     AssetInstanceId containerAssetId{};
@@ -1432,6 +1444,7 @@ struct PendingRaidSnapshot
     bool outdoorSurfacesV1{};
     std::optional<std::string> freightKeyLootSlotId;
     std::optional<RaidSealedFreightCrateSnapshot> sealedFreightCrate;
+    std::optional<RaidPickBoxSnapshot> pickBox;
     std::optional<AssetInstanceId> fuelExtractionLootAssetId;
     bool backpackRecoveryEnabled{};
     bool freightBreachEnabled{};

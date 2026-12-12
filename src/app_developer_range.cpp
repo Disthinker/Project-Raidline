@@ -121,7 +121,7 @@ bool App::routeLightingConsoleEvent(const SDL_Event &event)
         (click && menu && !developerRangePanelOpen_ &&
          developerPanelContains(lightingConsoleMenuButton, {event.button.x, event.button.y}))) {
         developerRangePanelOpen_ = !developerRangePanelOpen_;
-        lightingIgnitionMenu_ = false;
+        lightingIgnitionMenu_ = lightingLightMenu_ = false;
         if (developerRangePanelOpen_) {
             closeInventory();
             tacticalMapOpen_ = medicalWheelOpen_ = developerWeaponPanelOpen_ = false;
@@ -134,7 +134,7 @@ bool App::routeLightingConsoleEvent(const SDL_Event &event)
     } else if (developerRangePanelOpen_) {
         if (key && event.key.scancode == SDL_SCANCODE_ESCAPE) {
             developerRangePanelOpen_ = false;
-            lightingIgnitionMenu_ = false;
+            lightingIgnitionMenu_ = lightingLightMenu_ = false;
         } else if (click)
             handleLightingConsoleClick({event.button.x, event.button.y});
         else if (event.type != SDL_EVENT_KEY_DOWN && event.type != SDL_EVENT_KEY_UP &&
@@ -163,21 +163,26 @@ DecorativeSmokeSockets App::developerSmokeSockets() const
 void App::handleLightingConsoleClick(MousePosition position)
 {
     using A = LightingConsoleAction;
-    const auto action = lightingConsoleActionAt({position.x, position.y}, lightingIgnitionMenu_);
+    const auto action = lightingConsoleActionAt({position.x, position.y}, lightingIgnitionMenu_, lightingLightMenu_);
     if (!action || !lightingConsoleEnabled_) return;
     auto preset = gameSession_.developerLightingPreset();
-    const bool ignitionChoice = lightingIgnitionMenu_ && *action != A::Exit && *action != A::Reset;
-    if (!preset && !ignitionChoice && *action != A::IgnitionMenu && *action != A::Day && *action != A::Night &&
+    if (lightingLightMenu_ && *action == A::Door && !isDeveloperLightEffectPreset(preset)) return;
+    const bool sceneChoice = (lightingIgnitionMenu_ || lightingLightMenu_) && *action != A::Exit && *action != A::Reset;
+    if (!preset && !sceneChoice && *action != A::IgnitionMenu && *action != A::LightMenu &&
+        *action != A::Day && *action != A::Night &&
         *action != A::DarkRoom && *action != A::Impact && *action != A::ImpactLarge &&
         *action != A::SmokeScreen && *action != A::FourEffects && *action != A::HybridFireMelee && *action != A::MuzzleCross && *action != A::Close) return;
     switch (*action) {
     case A::IgnitionMenu:
     case A::IgnitionBack:
+    case A::LightMenu:
+    case A::LightBack:
         lightingIgnitionMenu_ = *action == A::IgnitionMenu;
+        lightingLightMenu_ = *action == A::LightMenu;
         uiMessage_.clear();
         return;
     case A::Close:
-        lightingIgnitionMenu_ = false;
+        lightingIgnitionMenu_ = lightingLightMenu_ = false;
         developerRangePanelOpen_ = false;
         return;
     case A::SmokeWind:
@@ -253,13 +258,14 @@ void App::handleLightingConsoleClick(MousePosition position)
             explosionSmoke_.clear();
             ignition_.clear();
             fireBottle_.clear();
+            flare_.clear();
             hybridGroundFire_.clear();
             developerFireCount_=0;
             fieldPixelEffects_.clear();
             clearRaidSmokePresentation();
             raidBloodVfx_.clear();
             lightingConsoleSmokeWind_.reset();
-            lightingIgnitionMenu_ = false;
+            lightingIgnitionMenu_ = lightingLightMenu_ = false;
             developerRangePanelOpen_ = false;
             uiMessage_.clear();
         }
@@ -288,13 +294,17 @@ void App::handleLightingConsoleClick(MousePosition position)
     case A::BottleCorner: preset = DeveloperLightingPreset::BottleCorner; break;
     case A::BottleDoor: preset = DeveloperLightingPreset::BottleDoor; break;
     case A::BottleOverlap: preset = DeveloperLightingPreset::BottleOverlap; break;
+    case A::LightGrenade: preset = DeveloperLightingPreset::LightGrenade; break;
+    case A::LightBarrel: preset = DeveloperLightingPreset::LightBarrel; break;
+    case A::LightBottle: preset = DeveloperLightingPreset::LightBottle; break;
+    case A::LightFlare: preset = DeveloperLightingPreset::LightFlare; break;
     case A::Reset: break;
     }
     if (!gameFlow_.enterLightingRange(*preset)) {
         uiMessage_ = "场景未能载入，请检查是否使用独立光照试玩档";
         return;
     }
-    lightingIgnitionMenu_ = false;
+    lightingIgnitionMenu_ = lightingLightMenu_ = false;
     lightingConsoleAmbient_ = (*preset == DeveloperLightingPreset::Day || *preset == DeveloperLightingPreset::FourEffects ||
         *preset == DeveloperLightingPreset::HybridFireMelee || isDeveloperImpactPreset(preset) ||
         isDeveloperIgnitionPreset(preset)) ? 0.94F :
@@ -305,6 +315,7 @@ void App::handleLightingConsoleClick(MousePosition position)
     explosionSmoke_.clear();
     ignition_.clear();
     fireBottle_.clear();
+    flare_.clear();
     hybridGroundFire_.clear();
     developerFireCount_=0;
     fieldPixelEffects_.clear();
@@ -341,9 +352,30 @@ void App::renderLightingConsole()
     constexpr auto b = lightingConsoleBounds;
     uiFinalPanel(renderer_, {b.x,b.y,b.width,b.height});
     const bool active = preset.has_value();
+    const bool lightScene = isDeveloperLightEffectPreset(preset);
+    const bool doorOpen = active && gameSession_.developerLightingDoorOpen();
     button(A::Exit, "返回主菜单", active);
-    button(A::Reset, "重置当前场景", active);
+    button(A::Reset, lightScene ? (doorOpen ? "开门重播" : "关门重播") : "重置当前场景", active);
     button(A::Close, active ? "继续观察" : "关闭", true);
+    if (lightingLightMenu_) {
+        uiFinalText(renderer_, uiTextRenderer_, {376,114,528,40}, "动态照明与照明弹", 24);
+        uiFinalText(renderer_, uiTextRenderer_, {376,166,528,26}, "暗室  ·  选择场景后原速播放", 18);
+        button(A::LightGrenade, "手雷 · 瞬时闪光", true, preset == DeveloperLightingPreset::LightGrenade);
+        button(A::LightBarrel, "油桶 · 爆闪与地火", true, preset == DeveloperLightingPreset::LightBarrel);
+        button(A::LightBottle, "燃烧瓶 · 火势铺开", true, preset == DeveloperLightingPreset::LightBottle);
+        button(A::LightFlare, "照明弹 · 临熄三闪", true, preset == DeveloperLightingPreset::LightFlare);
+        uiFinalText(renderer_, uiTextRenderer_, {376,341,528,28}, "门口对照", 18);
+        const auto doorState = !lightScene ? "首次播放默认开门" :
+            doorOpen ? "门已打开，重播时保持开启" : "门已关闭，重播时保持关闭";
+        uiFinalText(renderer_, uiTextRenderer_, {376,389,344,32}, doorState, 16);
+        button(A::Door, lightScene && !doorOpen ? "打开门扇" : "关闭门扇", lightScene);
+        const std::string_view help = uiMessage_.empty() ?
+            "播放时按 F8 切换门扇，再选择重播或继续观察。" : std::string_view{uiMessage_};
+        uiFinalText(renderer_, uiTextRenderer_, {376,430,528,40}, help, 14, 2, muted);
+        button(A::LightBack, "返回调试台", true);
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+        return;
+    }
     if (lightingIgnitionMenu_) {
         uiFinalText(renderer_, uiTextRenderer_, {376,114,528,40}, "起爆与燃烧瓶", 24);
         uiFinalText(renderer_, uiTextRenderer_, {376,166,528,26}, "单次起爆", 18);
@@ -361,7 +393,8 @@ void App::renderLightingConsole()
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
         return;
     }
-    uiFinalText(renderer_, uiTextRenderer_, {376,114,528,40}, "光照调试台", 24);
+    uiFinalText(renderer_, uiTextRenderer_, {376,114,344,40}, "光照调试台", 24);
+    button(A::LightMenu, "动态照明与照明弹", true, lightScene);
     button(A::Day, "昼间室外", true, preset == DeveloperLightingPreset::Day);
     button(A::Night, "夜间室外", true, preset == DeveloperLightingPreset::Night);
     button(A::DarkRoom, "暗室", true, preset == DeveloperLightingPreset::DarkRoom);
@@ -386,7 +419,7 @@ void App::renderLightingConsole()
            active && !smokeRoom && !isDeveloperImpactPreset(preset) && explosionSmoke_.ready());
     button(A::Observation, lightingConsoleObservation_ && active ? "观察线：开" : "观察线：关", active, active && lightingConsoleObservation_);
     button(A::Blockers, lightingConsoleBlockers_ && active ? "遮挡框：开" : "遮挡框：关", active, active && lightingConsoleBlockers_);
-    button(A::Door, active && !gameSession_.developerLightingDoorOpen() ? "打开门扇" : "关闭门扇", active);
+    button(A::Door, active && !doorOpen ? "打开门扇" : "关闭门扇", active);
     button(A::MuzzleCross, muzzleCross_ ? "枪口十字点：开" : "枪口十字点：关", true, muzzleCross_);
     button(A::PreviousGun, "上一把枪", active);
     button(A::NextGun, "下一把枪", active);
@@ -395,6 +428,7 @@ void App::renderLightingConsole()
     button(A::ExhaleSmoke, "一口吐烟", active);
     button(A::SmokeRing, "烟圈", active);
     const std::string_view hint = !uiMessage_.empty() ? std::string_view{uiMessage_} :
+        lightScene ? "切换门扇后点重播，或选「继续观察」从暂停处恢复。" :
         isDeveloperIgnitionPreset(preset) ? "选择「重置当前场景」重播，或点「起爆与燃烧瓶」切换场景。" :
         muzzleCross_ ? "青色＋ 当前枪口   ·   橙色× 上次击发" :
         isDeveloperImpactPreset(preset) ? "MP5 默认单发   ·   B 切射击模式   ·   1 切步枪开镜" :

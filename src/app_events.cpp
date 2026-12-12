@@ -323,6 +323,7 @@ void App::processEvents()
             {
                 gameSession_.cancelPlayerControlIntent();
                 gameSession_.cancelRaidFreightUnlock();
+                gameSession_.focusRaidSearch(0);
                 gameSession_.cancelRaidFreightBreach();
                 gameSession_.cancelRaidFuelExtraction();
                 closeFieldIntelligenceTrade();
@@ -457,6 +458,16 @@ void App::processEvents()
             resetBaseFinalDetailsUi();
         if (routeFinalDiscretePointer(event)) continue;
         if (routeFinalFeedbackWheel(event)) continue;
+        if (event.type == SDL_EVENT_MOUSE_WHEEL && event.wheel.y != 0.F &&
+            gameFlow_.state() == GameFlowState::Raid && windowHasInputFocus_ &&
+            !inventoryOverlayState_.isOpen() && !tacticalMapOpen_ && !quickWheelOpen() &&
+            !pauseMenu_.isOpen() && !developerWeaponPanelOpen_ && !developerRangePanelOpen_ &&
+            !fireSupportOrdersOpen_ && !fieldIntelligenceTradeUi_.open && !selectedThrowable_ &&
+            !raidSaveProtectionVisible() && !visibleWeaponOpticView())
+        {
+            const float delta = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
+            if (selectRaidSearchTarget(delta > 0.F ? -1 : 1)) continue;
+        }
 
         if (event.type == SDL_EVENT_MOUSE_WHEEL &&
             (baseConstructionPanelOpen_ || gameSession_.baseDefenseSaveBlocked() || gameSession_.baseDailySaveBlocked() || baseSiegeWarningVisible())) {

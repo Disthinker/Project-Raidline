@@ -292,6 +292,74 @@ TEST(DeveloperLightingRangeTest, BottleOverlapRetainsSecondFieldAfterFirstExpire
     EXPECT_EQ(session.state(), GameSessionState::InRaid);
 }
 
+TEST(DeveloperLightingRangeTest, DarkroomReplaysRealSourcesFromBothDoorStates)
+{
+    raidline::test::TemporaryDirectory temp;
+    temp.claim("raidline-lighting-", "light-effects");
+    GameFlow flow;
+    flow.configurePersistence(temp.path() / "test-profiles" / "lighting-console-v6");
+    using Preset = DeveloperLightingPreset;
+    ASSERT_TRUE(flow.enterLightingRange(Preset::LightGrenade));
+    ASSERT_TRUE(flow.gameSession().developerLightingDoorOpen());
+    for (const bool open : {false, true}) {
+        SCOPED_TRACE(open);
+        ASSERT_TRUE(flow.gameSession().toggleDeveloperLightingDoor());
+        for (const auto preset : {Preset::LightGrenade, Preset::LightBarrel, Preset::LightBottle, Preset::LightFlare}) {
+            SCOPED_TRACE(static_cast<int>(preset));
+            ASSERT_TRUE(flow.enterLightingRange(preset));
+            auto &session = flow.gameSession();
+            const auto &world = session.world();
+            ASSERT_FALSE(world.inOutdoorRaidSpace());
+            EXPECT_EQ(world.raidObservationKey().environment, RaidLightEnvironment::WeakIndoor);
+            EXPECT_EQ(session.developerLightingDoorOpen(), open);
+            EXPECT_FALSE(session.activeWeaponLight().switchOn);
+            EXPECT_FALSE(session.profile().pendingRaid);
+            EXPECT_FALSE(world.thrownIllumination().active());
+            EXPECT_TRUE(world.fireZones().zones().empty());
+            const bool barrel = preset == Preset::LightBarrel;
+            ASSERT_EQ(world.volatileBarrels().size(), barrel ? 1U : 0U);
+            if (barrel) EXPECT_FALSE(world.volatileBarrels().front().spent);
+
+            unsigned explosions{};
+            bool sawFlareFlight = false;
+            for (int frame = 0; frame < 80; ++frame) {
+                stepIgnitionRange(session);
+                sawFlareFlight |= world.thrownIllumination().flight().has_value();
+                for (const auto &event : world.explosionsLastUpdate()) {
+                    ++explosions;
+                    EXPECT_EQ(event.volatileBarrel, barrel);
+                    EXPECT_EQ(event.space, world.activeRaidSpaceId());
+                    EXPECT_FLOAT_EQ(event.point.x, kDeveloperIgnitionTarget.x);
+                    EXPECT_FLOAT_EQ(event.point.y, kDeveloperIgnitionTarget.y);
+                }
+            }
+            EXPECT_EQ(explosions, (barrel || preset == Preset::LightGrenade) ? 1U : 0U);
+            if (barrel) EXPECT_TRUE(world.volatileBarrels().front().spent);
+            ASSERT_EQ(world.fireZones().zones().size(), preset == Preset::LightBottle ? 1U : 0U);
+            if (preset == Preset::LightBottle) {
+                const auto &zone = world.fireZones().zones().front();
+                EXPECT_TRUE(world.fireZoneReaches(zone, {800, 640}));
+                EXPECT_EQ(world.fireZoneReaches(zone, {895, 640}), open);
+            }
+            EXPECT_EQ(sawFlareFlight, preset == Preset::LightFlare);
+            if (preset == Preset::LightFlare) {
+                ASSERT_TRUE(world.thrownIllumination().source());
+                const auto &landing = world.thrownIllumination().source()->landing;
+                EXPECT_EQ(landing.space, world.activeRaidSpaceId());
+                EXPECT_FLOAT_EQ(landing.point.x, kDeveloperIgnitionTarget.x);
+                EXPECT_FLOAT_EQ(landing.point.y, kDeveloperIgnitionTarget.y);
+                EXPECT_FALSE(landing.effectIdentity.empty());
+                stepIgnitionRange(session, 360);
+                EXPECT_FALSE(world.thrownIllumination().active());
+            }
+            EXPECT_EQ(session.developerLightingDoorOpen(), open);
+            EXPECT_EQ(session.state(), GameSessionState::InRaid);
+        }
+    }
+    ASSERT_TRUE(flow.leaveDeveloperRange());
+    EXPECT_FALSE(flow.gameSession().developerLightingPreset());
+}
+
 TEST(DeveloperLightingRangeTest, PresetsRestoreRealLoadoutClockGeometryAndEffectsWithoutSaving)
 {
     raidline::test::TemporaryDirectory temp;

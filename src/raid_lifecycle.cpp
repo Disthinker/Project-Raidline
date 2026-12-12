@@ -2654,6 +2654,28 @@ DeployReceipt executeDeploy(
         asset->location = StoredAssetLocation{container, *fit};
         supply->sceneContainerAssetId = containerId;
         raid.sealedFreightCrate = RaidSealedFreightCrateSnapshot{containerId, false};
+
+        // Rehouse the final office roll beside the open chest. Preserve all
+        // existing item IDs, reward rolls, and the separate freight seal.
+        if (content.contentVersion() == kGunsmithFirstBatchContentVersion)
+        {
+            const auto roll = std::ranges::find_if(raid.loot, [](const auto &loot) {
+                return loot.spaceId == kRaidPickBoxOffice && !loot.sceneContainerAssetId;
+            });
+            if (roll == raid.loot.end() || candidate.assets.nextAssetId() == std::numeric_limits<AssetInstanceId>::max())
+                return deployFailure(RaidLifecycleError::InvalidProfile, "missing office lockbox roll", profile.revision);
+            const auto root = candidate.assets.create(
+                content.item(ItemDefinitionId{"item.container.base_storage_crate"}),
+                RaidSceneContainerAssetLocation{raid.raidId, kRaidPickBoxOffice, kRaidPickBoxPosition});
+            auto &item = *candidate.assets.findMutable(roll->assetId);
+            const auto storage = ProfileContainerId::compartment(root, 0);
+            const auto cell = findFirstProfileFit(candidate, content, storage, content.item(item.definitionId),
+                item.orientation, item.instanceId);
+            if (!cell) return deployFailure(RaidLifecycleError::InvalidProfile, "office lockbox capacity", profile.revision);
+            item.location = StoredAssetLocation{storage, *cell};
+            roll->sceneContainerAssetId = root;
+            raid.pickBox = RaidPickBoxSnapshot{root};
+        }
     }
     if (command.fireSupport)
     {

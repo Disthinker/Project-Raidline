@@ -154,7 +154,7 @@ protected:
         GameplayInput input; input.interactJustPressed = true; A::flow(*app).update(input, 0);
         ASSERT_EQ(session().world().activeRaidSpaceId(), interior.id);
         for (const auto &[id, asset] : profile().assets.records())
-            if (const auto *scene = std::get_if<RaidSceneContainerAssetLocation>(&asset.location); scene && scene->spaceId == interior.id) { container = id; break; }
+            if (const auto *scene = std::get_if<RaidSceneContainerAssetLocation>(&asset.location); scene && scene->spaceId == interior.id && !session().isRaidPickBox(id)) { container = id; break; }
         ASSERT_NE(container, 0U);
         position(std::get<RaidSceneContainerAssetLocation>(profile().assets.find(container)->location).position);
         A::frame(*app);
@@ -167,6 +167,11 @@ protected:
     void openRaidContainer() {
         ASSERT_TRUE(session().canOpenRaidSceneContainer(container));
         tap(SDL_SCANCODE_F); ASSERT_EQ(A::externalRaid(*app), container);
+    }
+    void finishSearch() {
+        for (int step = 0; step < 1024 && !session().raidSearchComplete(container); ++step)
+            session().advanceRaidSearch(.1F);
+        ASSERT_TRUE(session().raidSearchComplete(container));
     }
     auto personalLayout() {
         std::vector<std::array<float, 4>> boxes;
@@ -253,6 +258,7 @@ protected:
         ASSERT_TRUE(validateProfileState(profile(), content).valid) << validateProfileState(profile(), content).message;
     }
     void matrix(const char *name, const char *title, const char *chinese, bool raid) {
+        if (raid) { ASSERT_NO_FATAL_FAILURE(finishSearch()); }
         ASSERT_FALSE(assetsInContainer(profile(), ProfileContainerId::compartment(container, 0)).empty());
         ASSERT_EQ(content.item(profile().assets.find(container)->definitionId).containerCompartments.size(), 1U);
         for (const bool isEmpty : {false, true}) {
@@ -347,6 +353,18 @@ TEST_F(UiFinalContainersTest, RaidFieldKitKeepsPersonalLayoutAndLivePlayerWhileS
     }
     ASSERT_FALSE(rightGrid()->items.empty());
     EXPECT_EQ(rightGrid()->items.front().id, firstItem);
+    ASSERT_FALSE(session().raidSearchKnown(firstItem));
+    const auto bounds = rightGrid()->items.front().bounds;
+    const auto masked = pixels(bounds, 1);
+    const auto before = profileStateFingerprint(profile());
+    const MousePosition center{bounds.x + bounds.w / 2, bounds.y + bounds.h / 2};
+    A::eventFrame(*app, InventoryQuickTransferEvent{center});
+    EXPECT_EQ(profileStateFingerprint(profile()), before);
+    ASSERT_NO_FATAL_FAILURE(finishSearch());
+    ASSERT_NO_FATAL_FAILURE(drawRaidKit(true));
+    EXPECT_TRUE(session().raidSearchKnown(firstItem));
+    EXPECT_NE(pixels(bounds, 1), masked);
+    EXPECT_EQ(profileStateFingerprint(profile()), before);
 
     const auto compartment = ProfileContainerId::compartment(container, 0);
     auto remaining = assetsInContainer(profile(), compartment).size();
@@ -382,6 +400,7 @@ TEST_F(UiFinalContainersTest, RaidFieldKitRevokesCorpseDragBeforeQueuedDropWhenO
     ASSERT_NO_FATAL_FAILURE(attach(kUiWindowSizes.back()));
     ASSERT_NO_FATAL_FAILURE(A::enableFieldKit(*app));
     ASSERT_NO_FATAL_FAILURE(openRaidContainer());
+    ASSERT_NO_FATAL_FAILURE(finishSearch());
     ASSERT_NO_FATAL_FAILURE(drawRaidKit(true));
     EXPECT_EQ(A::projection(*app).lootKind, FieldLootKind::PersonalEffects);
     const auto source = rightGrid();

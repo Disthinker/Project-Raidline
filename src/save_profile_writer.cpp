@@ -2147,6 +2147,10 @@ void writePendingRaid(Json &payload, const ProfileState &profile, std::uint32_t 
         }
         if (raid.freightKeyLootSlotId)
             payload["pending_raid"]["freight_key_loot_slot_id"] = *raid.freightKeyLootSlotId;
+        if (raid.pickBox)
+            payload["pending_raid"]["office_lockbox"] = {
+                {"container_asset_id", raid.pickBox->containerAssetId},
+                {"unlocked", raid.pickBox->unlocked}, {"attempts", raid.pickBox->attempts}};
         if (raid.sealedFreightCrate)
             payload["pending_raid"]["sealed_freight_crate"] = {
                 {"container_asset_id", raid.sealedFreightCrate->containerAssetId},

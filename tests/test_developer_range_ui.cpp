@@ -5,9 +5,12 @@
 #include "ui_app_persistence_wait.h"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -98,6 +101,68 @@ struct DeveloperRangeUiTestAccess {
         }
     }
     static bool ignitionMenu(const App &app) { return app.lightingIgnitionMenu_; }
+    static const VfxFlare &flare(const App &app) { return app.flare_; }
+    static void saveB2Frame(App &app, SDL_Surface *surface, const std::string &name, bool rendered = false) {
+        if (const auto *dir = std::getenv("RAIDLINE_B2_REVIEW_DIR")) {
+            if (!rendered) app.render();
+            const auto path = std::filesystem::path{dir} / (name + ".bmp");
+            std::filesystem::create_directories(path.parent_path());
+            EXPECT_TRUE(SDL_SaveBMP(surface, path.string().c_str())) << SDL_GetError();
+        }
+    }
+    static void lightViews(App &app, SDL_Surface *surface, const std::string &name) {
+        const auto &world = app.gameSession_.world();
+        const auto aim = world.weaponAimWorldPosition();
+        const auto screen = raidWorldToScreen(aim, app.raidWorldCameraOffset());
+        const auto before = app.flare_.counts();
+        app.render();
+        saveB2Frame(app, surface, name + "_ordinary", true);
+        for (auto mode : {WeaponOpticMode::Low, WeaponOpticMode::High}) {
+            const auto view = weaponOpticProjection(mode, world.raidObservation().observer,
+                world.raidSpaceWorldSize(), {1280, 720}, screen);
+            ASSERT_TRUE(app.renderWeaponOpticWorld(view, false, aim));
+            ASSERT_TRUE(SDL_RenderPresent(app.renderer_));
+            saveB2Frame(app, surface, name + (mode == WeaponOpticMode::Low ? "_low" : "_high"), true);
+        }
+        EXPECT_EQ(app.flare_.counts().smoke, before.smoke);
+        EXPECT_EQ(app.flare_.counts().sparks, before.sparks);
+        EXPECT_EQ(app.flare_.counts().knots, before.knots);
+    }
+    // Use a black receiver in world coordinates. The real terrain pass includes
+    // ambient, flame / flare lighting and the visibility veil but no bright sprites.
+    static std::array<int, 3> lightProbe(App &app, SDL_Surface *surface, const std::string &name = {}) {
+        auto *r = app.renderer_;
+        EXPECT_TRUE(SDL_SetRenderTarget(r, nullptr));
+        EXPECT_TRUE(SDL_SetRenderScale(r, 1.F, 1.F));
+        EXPECT_TRUE(SDL_SetRenderViewport(r, nullptr));
+        EXPECT_TRUE(SDL_SetRenderClipRect(r, nullptr));
+        EXPECT_TRUE(SDL_SetRenderDrawColor(r, 0, 0, 0, 255));
+        EXPECT_TRUE(SDL_RenderClear(r));
+        EXPECT_TRUE(SDL_FlushRenderer(r));
+        const auto start = std::chrono::steady_clock::now();
+        app.renderRaidTerrainLighting({{0, 0}, {1280, 720}});
+        EXPECT_TRUE(SDL_FlushRenderer(r));
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        const auto band = [&](int x0, int x1) {
+            int red = 0;
+            for (int y = 635; y < 646; ++y)
+                for (int x = x0; x < x1; ++x) {
+                    Uint8 rr{}, g{}, b{}, a{};
+                    EXPECT_TRUE(SDL_ReadSurfacePixel(surface, x, y, &rr, &g, &b, &a));
+                    red += rr;
+                }
+            return red;
+        };
+        const std::array levels{band(780, 800), band(865, 868), band(886, 906)};
+        if (!name.empty()) {
+            testing::Test::RecordProperty(name + "_terrain_software_us",
+                int(std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count()));
+            testing::Test::RecordProperty(name + "_near", levels[0]);
+            testing::Test::RecordProperty(name + "_door", levels[1]);
+            testing::Test::RecordProperty(name + "_far", levels[2]);
+        }
+        return levels;
+    }
     static void expectEffects(const App &app, unsigned ignition, unsigned smoke, unsigned groundFire) {
         EXPECT_EQ(app.ignition_.activeCount(), ignition);
         EXPECT_EQ(app.explosionSmoke_.activeCount(), smoke);
@@ -626,6 +691,139 @@ TEST(LightingConsoleUiTest, DoorFireTracksViewAtFixedPhase)
         clickLighting(*app, A::Close);
         measure(568, closed ? "closed" : "reopened", closed, !closed);
     }
+    Access::detach(*app);
+}
+
+TEST(LightingConsoleUiTest, DarkRoomReplaysLightsWithDoorAndFlareAfterglow)
+{
+    using A = LightingConsoleAction;
+    using P = DeveloperLightingPreset;
+    ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
+    struct SdlLifetime { ~SdlLifetime() { SDL_Quit(); } } sdl;
+    raidline::test::TemporaryDirectory temp;
+    temp.claim("raidline-lighting-ui-", "dark-replay");
+    const auto profile = temp.path() / "test-profiles" / "lighting-console-v6";
+    std::filesystem::create_directories(profile);
+    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface{
+        SDL_CreateSurface(1280, 720, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    ASSERT_TRUE(surface);
+    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer{
+        SDL_CreateSoftwareRenderer(surface.get()), SDL_DestroyRenderer};
+    ASSERT_TRUE(renderer);
+    auto app = std::make_unique<App>();
+    ASSERT_TRUE(Access::attachLightingRenderer(*app, renderer.get()));
+    Access::lightingTrial(*app, profile);
+    auto &flow = Access::flow(*app);
+    auto &session = flow.gameSession();
+    const auto f8 = [&] { key(SDL_SCANCODE_F8); Access::events(*app); };
+    const auto click = [&](A action) { clickLighting(*app, action); };
+    f8();
+    Access::saveB2Frame(*app, surface.get(), "console");
+    click(A::LightMenu);
+    Access::saveB2Frame(*app, surface.get(), "presets");
+    click(A::LightBack);
+    ASSERT_EQ(flow.state(), GameFlowState::MainMenu);
+
+    struct Scene { A button; P preset; const char *name; };
+    constexpr Scene scenes[] = {
+        {A::LightGrenade, P::LightGrenade, "grenade"},
+        {A::LightBarrel, P::LightBarrel, "barrel"},
+        {A::LightBottle, P::LightBottle, "bottle"},
+        {A::LightFlare, P::LightFlare, "flare"},
+    };
+    for (const auto &[button, preset, name] : scenes) {
+        click(A::LightMenu);
+        click(button);
+        const bool flare = preset == P::LightFlare;
+        for (const bool closed : {false, true}) {
+            const auto label = std::string{name} + (closed ? "_closed" : "_open");
+            SCOPED_TRACE(label);
+            if (closed) {
+                f8();
+                click(A::Door);
+                click(A::Reset);
+            }
+            ASSERT_FALSE(Access::open(*app));
+            ASSERT_EQ(session.developerLightingPreset(), preset);
+            ASSERT_EQ(session.developerLightingDoorOpen(), !closed);
+            const auto &world = session.world();
+            EXPECT_LE(world.weaponLightReach(), 0.F);
+            Access::expectEffects(*app, 0, 0, 0);
+            EXPECT_FALSE(Access::flare(*app).active());
+            const auto dark = Access::lightProbe(*app, surface.get(), label + "_before");
+            int ticks = 0;
+            while (ticks < 240 && world.explosionsLastUpdate().empty() &&
+                   world.fireZones().zones().empty() && !world.thrownIllumination().source()) {
+                Access::frames(*app, 1);
+                ++ticks;
+            }
+            ASSERT_LT(ticks, 240);
+            RecordProperty(label + "_tick", ticks);
+            const bool barrel = preset == P::LightBarrel;
+            const bool blast = barrel || preset == P::LightGrenade;
+            Access::expectEffects(*app, blast, blast, barrel);
+            ASSERT_EQ(world.fireZones().zones().size(), preset == P::LightBottle ? 1U : 0U);
+            ASSERT_EQ(world.thrownIllumination().source().has_value(), flare);
+            if (barrel) {
+                Access::frames(*app, 2);
+                EXPECT_GT(Access::lightProbe(*app, surface.get(), label + "_flash")[0], dark[0]);
+            }
+            // At one second the barrel flash has decayed, leaving only its live fire.
+            Access::frames(*app, preset == P::LightGrenade ? 2 : 60);
+            const auto lit = Access::lightProbe(*app, surface.get(), label);
+            EXPECT_GT(lit[0], dark[0]);
+            if (closed) {
+                EXPECT_EQ(lit[2], dark[2]);
+                if (!flare) EXPECT_GT(lit[1], dark[1]);
+            } else EXPECT_GT(lit[2], dark[2]);
+            Access::lightViews(*app, surface.get(), label);
+            f8();
+            ASSERT_TRUE(Access::open(*app));
+            Access::frames(*app, 30);
+            click(A::Close);
+            EXPECT_EQ(Access::lightProbe(*app, surface.get()), lit);
+            if (preset == P::LightGrenade) {
+                Access::frames(*app, 14);
+                EXPECT_EQ(Access::lightProbe(*app, surface.get()), dark);
+            }
+            if (!flare || !closed) continue;
+            const auto &source = world.thrownIllumination().source();
+            ASSERT_TRUE(source);
+            EXPECT_GT(Access::flare(*app).counts().smoke, 0U);
+            // Sample actual ground illumination through each trough and pulse.
+            int frame = 0, trough = 0;
+            for (const double remaining : {1.66, 1.40, 1.16, .97, .68, .38, 0.}) {
+                while (frame < 1300 && source && source->landing.use.durationSeconds - source->elapsed >
+                        (remaining > 0. ? remaining + 1. / 120. : 0.)) {
+                    Access::frames(*app, 1);
+                    ++frame;
+                }
+                if (remaining == 0.) break;
+                ASSERT_TRUE(source);
+                const auto level = Access::lightProbe(*app, surface.get(),
+                    "tail_" + std::to_string(int(remaining * 100 + .5)))[0];
+                if (remaining == 1.40 || remaining == .97 || remaining == .38) EXPECT_GT(level, trough);
+                else trough = level;
+            }
+            ASSERT_FALSE(source);
+            EXPECT_EQ(Access::lightProbe(*app, surface.get()), dark);
+            EXPECT_GT(Access::flare(*app).counts().smoke, 0U);
+            Access::saveB2Frame(*app, surface.get(), "flare_afterglow");
+            Access::frames(*app, 162);
+            EXPECT_FALSE(Access::flare(*app).active());
+        }
+        f8();
+        click(A::LightMenu);
+        click(A::Door);
+        ASSERT_TRUE(session.developerLightingDoorOpen());
+        click(A::LightBack);
+    }
+    click(A::Exit);
+    EXPECT_EQ(flow.state(), GameFlowState::MainMenu);
+    EXPECT_FALSE(session.developerLightingPreset());
+    EXPECT_FALSE(Access::flare(*app).active());
+    Access::expectEffects(*app, 0, 0, 0);
+    EXPECT_TRUE(std::filesystem::is_empty(profile));
     Access::detach(*app);
 }
 #endif

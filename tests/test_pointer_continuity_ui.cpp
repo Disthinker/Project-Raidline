@@ -197,7 +197,7 @@ TEST_F(PointerContinuityUiTest, RealBuildingAndSceneContainerEntryKeepAimAndCurs
     AssetInstanceId box{}; Vec2 boxCenter{};
     for (const auto &[id, asset] : session.profile().assets.records()) {
         const auto *location = std::get_if<RaidSceneContainerAssetLocation>(&asset.location);
-        if (location && location->spaceId == interior.id) { box=id; boxCenter=location->position; }
+        if (location && location->spaceId == interior.id && !session.isRaidPickBox(id)) { box=id; boxCenter=location->position; }
     }
     ASSERT_NE(box, 0U); position(boxCenter);
     const auto before = A::aim(*app); const auto screen = A::screenAim(*app);

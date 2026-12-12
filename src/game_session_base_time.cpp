@@ -434,6 +434,7 @@ void GameSession::resetWorldClockRuntime() noexcept
 {
     weaponTriggerGate_.reset();
     freightUnlock_ = {};
+    raidSearch_.reset();
     freightBreach_ = {};
     droppedRaidMagazineIds_.clear();
     droppedRaidBackpackIds_.clear();

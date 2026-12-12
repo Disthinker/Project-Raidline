@@ -48,6 +48,10 @@ struct NoiseDecoyUiTestAccess
         ASSERT_TRUE(a.backgroundTexture_.valid());
     }
     static void drawLitScene(App &a) { a.renderUnscopedRaidWorld(); }
+    static void sampleScene(App &a, float dt) { a.samplePlayerWeaponPose(GameplayInput{}, dt); }
+    static bool activeFlare(const App &a) { return a.flare_.active(); }
+    static float flarePower(const App &a) { return a.flareLightPower(); }
+    static void drawTerrain(App &a) { a.renderRaidTerrainLighting({{0,0},{1280,720}}); }
     static void visibilityWorld(App &a, bool withWall = false) {
         RaidWorldConfig config; config.noiseDecoyEnabled=true; config.grenadeEnabled=true;
         config.lightConeObservationEnabled=true; config.worldSize={1280,720};config.playerSpawn={375,165};
@@ -285,6 +289,61 @@ TEST_F(GrenadeUiTest, IlluminationCompositingIntersectsPlayerAndSourceFans)
     EXPECT_GT(centerG, outsideG + 20);
 }
 
+TEST_F(GrenadeUiTest, RegularRaidFlareUsesOneLightAndDoesNotNeedAHeldSprite)
+{
+    // No F8 preset or weapon art in this normal night raid fixture.
+    Access::visibilityWorld(*app, true);
+    auto &world = session().world();
+    const auto &use = *publishedContentRegistry().item(kThrownIlluminationItemId).thrownIlluminationUse;
+    auto landing = world.previewThrownIllumination({835,181}, use);
+    ASSERT_TRUE(landing);
+    landing->effectIdentity = "night-raid-flare";
+    ThrownIlluminationRuntime runtime;
+    ASSERT_TRUE(runtime.start(*landing));
+    runtime.advance(use.flightSeconds);
+    ASSERT_TRUE(runtime.source());
+    world.commitThrownIllumination(runtime);
+    const Rect lit{{1076,176},{8,8}}, behindWall{{1046,276},{8,8}};
+    const auto red = [&] {
+        clear();
+        Access::drawTerrain(*app);
+        EXPECT_TRUE(SDL_RenderPresent(renderer));
+        Uint8 r{}, g{}, b{}, a{};
+        EXPECT_TRUE(SDL_ReadSurfacePixel(surface, 820, 184, &r, &g, &b, &a));
+        return r;
+    };
+    Access::sampleScene(*app,0.F);
+    ASSERT_TRUE(Access::activeFlare(*app));
+    EXPECT_FLOAT_EQ(Access::flarePower(*app),0.F);
+    const auto landingRed = red();
+    EXPECT_TRUE(world.raidBoundsObservable(lit));
+    EXPECT_FALSE(world.raidBoundsObservable(behindWall));
+    runtime.advance(.5F);
+    world.commitThrownIllumination(runtime);
+    Access::sampleScene(*app,.5F);
+    const auto burningRed = red();
+    EXPECT_GT(burningRed,landingRed + 30);
+    EXPECT_LT(burningRed,landingRed + 135);
+    EXPECT_EQ(red(),burningRed);
+    const auto advance = [&](float seconds) {
+        runtime.advance(seconds);
+        world.commitThrownIllumination(runtime);
+        Access::sampleScene(*app,seconds);
+    };
+    advance(use.durationSeconds - .5F - .08F);
+    ASSERT_TRUE(runtime.source());
+    EXPECT_LT(red(),burningRed);
+    EXPECT_TRUE(world.raidBoundsObservable(lit));
+    EXPECT_FALSE(world.raidBoundsObservable(behindWall));
+    advance(.1F);
+    EXPECT_FALSE(runtime.source());
+    EXPECT_TRUE(Access::activeFlare(*app));
+    EXPECT_EQ(red(),landingRed);
+    EXPECT_FALSE(world.raidBoundsObservable(lit));
+    advance(2.7F);
+    EXPECT_FALSE(Access::activeFlare(*app));
+}
+
 TEST_F(GrenadeUiTest, IlluminationWorldShowsTheLitOpeningAcrossWindowSizes)
 {
     Access::visibilityWorld(*app, true);
@@ -301,7 +360,14 @@ TEST_F(GrenadeUiTest, IlluminationWorldShowsTheLitOpeningAcrossWindowSizes)
     ThrownIlluminationRuntime runtime;
     ASSERT_TRUE(runtime.start(*landing));
     runtime.advance(use.flightSeconds);
+    // The source grants observation on landing, before its visual ignition ramp.
+    world.commitThrownIllumination(runtime);
+    ASSERT_TRUE(world.raidBoundsObservable(lit));
+    ASSERT_FALSE(world.raidBoundsObservable(blocked));
+    ASSERT_FLOAT_EQ(Access::flarePower(*app), 0.F);
+    runtime.advance(.5F);
     world.commitThrownIllumination(std::move(runtime));
+    ASSERT_GT(Access::flarePower(*app), .8F);
     EXPECT_TRUE(world.raidBoundsObservable(lit));
     EXPECT_FALSE(world.raidBoundsObservable(blocked));
 

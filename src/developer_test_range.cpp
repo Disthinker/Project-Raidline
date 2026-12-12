@@ -125,15 +125,18 @@ void configureLightingGeometry(RaidWorldConfig &config, DeveloperLightingPreset 
         return;
     }
     const bool smokeRoom = preset == DeveloperLightingPreset::SmokeRoom;
+    const bool lightRoom = isDeveloperLightEffectPreset(preset);
+    if (preset == DeveloperLightingPreset::LightBarrel)
+        config.volatileBarrels.push_back({1, kDeveloperIgnitionTarget});
     config.playerSpawn = smokeRoom ? kDeveloperSmokeSpawn : kDeveloperLightingSpawn;
     std::vector<BallisticBlocker> walls;
-    if (smokeRoom) {
-        walls = {{101, {{865, 299}, {10, 322}}}, {102, {{865, 661}, {10, 324}}},
-                 {kDeveloperLightingDoorId, kDeveloperSmokeDoor}};
+    if (smokeRoom || lightRoom) {
+        walls = {{101, {{865, 299}, {10, 322}}}, {102, {{865, 661}, {10, 324}}}};
+        if (smokeRoom) walls.push_back({kDeveloperLightingDoorId, kDeveloperSmokeDoor});
     } else {
         walls = {{101, {{865, 400}, {24, 180}}}, {102, {{865, 700}, {24, 180}}}};
     }
-    if (preset != DeveloperLightingPreset::DarkRoom && !smokeRoom) {
+    if (preset != DeveloperLightingPreset::DarkRoom && !smokeRoom && !lightRoom) {
         config.ballisticBlockers = std::move(walls);
         return;
     }
@@ -143,7 +146,7 @@ void configureLightingGeometry(RaidWorldConfig &config, DeveloperLightingPreset 
         {113, {{370, 299}, {24, 686}}}, {114, {{1456, 299}, {24, 686}}}
     });
     const ContentRect exit = smokeRoom ? ContentRect{{645, 610}, {52, 64}} : ContentRect{{0, 0}, {1, 1}};
-    config.interiors.push_back({RaidSpaceDefinitionId{"space.debug.lighting_room"}, "暗室", true,
+    config.interiors.push_back({RaidSpaceDefinitionId{lightRoom ? kDeveloperLightEffectRoomId : "space.debug.lighting_room"}, "暗室", true,
         config.worldSize, {config.playerSpawn, {90, 90}}, config.playerSpawn, config.playerSpawn,
         exit, {}, std::move(walls), RaidLightEnvironment::WeakIndoor});
 }
@@ -161,7 +164,7 @@ std::vector<ItemDefinitionId> developerRangeSupplies()
 bool GameSession::startDeveloperRange(std::optional<DeveloperLightingPreset> lighting)
 {
 #ifdef NDEBUG
-    if (isDeveloperIgnitionPreset(lighting)) return false;
+    if (isDeveloperIgnitionPreset(lighting) || isDeveloperLightEffectPreset(lighting)) return false;
 #endif
     if (profileUiCommitPending() || saveRepository_ || developerRange_ || profile_.pendingRaid) return false;
     RaidWorldConfig config;
@@ -188,10 +191,10 @@ bool GameSession::startDeveloperRange(std::optional<DeveloperLightingPreset> lig
         candidateWorld->setRaidDaylight(day);
         GameplayInput initial;
         initial.aimWorldPosition = impact ? kDeveloperImpactTargetCenter :
-            isDeveloperIgnitionPreset(lighting) ? kDeveloperIgnitionTarget :
+            (isDeveloperIgnitionPreset(lighting) || isDeveloperLightEffectPreset(lighting)) ? kDeveloperIgnitionTarget :
             *lighting == DeveloperLightingPreset::HybridFireMelee ? kDeveloperFireCenters.front() : Vec2{985,640};
         initial.interactJustPressed = *lighting == DeveloperLightingPreset::DarkRoom ||
-                                      *lighting == DeveloperLightingPreset::SmokeRoom;
+                                      *lighting == DeveloperLightingPreset::SmokeRoom || isDeveloperLightEffectPreset(lighting);
         candidateWorld->update(initial, 0.001F);
         if (initial.interactJustPressed && candidateWorld->inOutdoorRaidSpace()) return false;
     }
@@ -201,8 +204,9 @@ bool GameSession::startDeveloperRange(std::optional<DeveloperLightingPreset> lig
     alphaRaidActive_ = true;
     state_ = GameSessionState::InRaid;
     developerLightingPreset_ = lighting;
-    if (isDeveloperIgnitionPreset(lighting)) {
-        developerIgnitionDelay_ = lighting == DeveloperLightingPreset::IgnitionBarrel ? 0.6F : 0.3F;
+    if (isDeveloperIgnitionPreset(lighting) || isDeveloperLightEffectPreset(lighting)) {
+        const bool barrel = lighting == DeveloperLightingPreset::IgnitionBarrel || lighting == DeveloperLightingPreset::LightBarrel;
+        developerIgnitionDelay_ = barrel ? 0.6F : 0.3F;
         developerIgnitionThrowsLeft_ = lighting == DeveloperLightingPreset::BottleOverlap ? 2U : 1U;
     }
     if (isDeveloperImpactPreset(lighting) || lighting == DeveloperLightingPreset::FourEffects)
@@ -223,7 +227,7 @@ bool GameSession::toggleDeveloperLightingDoor()
 {
     if (!developerLightingPreset_) return false;
     const Rect door = developerLightingPreset_ == DeveloperLightingPreset::SmokeRoom ||
-                      developerLightingPreset_ == DeveloperLightingPreset::BottleDoor
+                      developerLightingPreset_ == DeveloperLightingPreset::BottleDoor || isDeveloperLightEffectPreset(developerLightingPreset_)
         ? kDeveloperSmokeDoor : kDeveloperLightingDoor;
     return world_->toggleDeveloperLightingDoor(door);
 }
@@ -250,23 +254,42 @@ void GameSession::advanceDeveloperIgnition(float seconds)
 {
 #ifndef NDEBUG
     if (!developerIgnitionThrowsLeft_ || !developerRange_ || saveRepository_ ||
-        !isDeveloperIgnitionPreset(developerLightingPreset_) || state_ != GameSessionState::InRaid ||
+        (!isDeveloperIgnitionPreset(developerLightingPreset_) && !isDeveloperLightEffectPreset(developerLightingPreset_)) ||
+        state_ != GameSessionState::InRaid ||
         !world_->raidSession().isActive() || !std::isfinite(seconds) || seconds <= 0.0F) return;
     developerIgnitionDelay_ -= seconds;
     if (developerIgnitionDelay_ > 0.0F) return;
-    if (developerLightingPreset_ == DeveloperLightingPreset::IgnitionBarrel) {
+    if (developerLightingPreset_ == DeveloperLightingPreset::IgnitionBarrel ||
+        developerLightingPreset_ == DeveloperLightingPreset::LightBarrel) {
         // A player may already have hit the barrel during the lead-in.
         developerIgnitionThrowsLeft_ = 0;
         static_cast<void>(world_->queueDeveloperBarrelExplosion());
         return;
     }
     if (!canSelectThrowable()) return;
-    if (developerLightingPreset_ == DeveloperLightingPreset::IgnitionGrenade) {
+    if (developerLightingPreset_ == DeveloperLightingPreset::IgnitionGrenade ||
+        developerLightingPreset_ == DeveloperLightingPreset::LightGrenade) {
         if (triggerDeveloperExplosionSmoke()) developerIgnitionThrowsLeft_ = 0;
         return;
     }
 
-    // Production inventory throws stay disabled in disposable ranges. Use the
+    if (developerLightingPreset_ == DeveloperLightingPreset::LightFlare) {
+        // Use the isolated kit's real flare. An early manual throw also counts
+        // as this take and must not schedule another one after burnout.
+        developerIgnitionThrowsLeft_ = 0;
+        if (world_->thrownIllumination().active() || raidActionState_.active()) return;
+        AssetInstanceId flare{};
+        for (const auto &[id, asset] : profile_.assets.records()) {
+            if (asset.definitionId == kThrownIlluminationItemId) {
+                flare = id;
+                break;
+            }
+        }
+        if (flare) static_cast<void>(throwThrowable(flare, kDeveloperIgnitionTarget, {profile_.revision, "debug-light-flare"}));
+        return;
+    }
+
+    // Production fire bottle inventory throws stay disabled in disposable ranges. Use the
     // same landing query, active geometry, flight and timed area as a live raid.
     auto fields = world_->fireZones();
     if (!fields.canStart()) return;
@@ -420,8 +443,12 @@ bool GameFlow::enterLightingRange(DeveloperLightingPreset preset)
     if (!lightingRangeProfile_) return false;
     if (state_ != GameFlowState::MainMenu &&
         !(state_ == GameFlowState::Raid && suspendedRangeSession_ && gameSession_.developerLightingPreset())) return false;
+    // Keep only the door choice when replaying or comparing darkroom sources.
+    // Set it before the first simulation step, even for a single-frame flash.
+    const bool closed = isDeveloperLightEffectPreset(preset) &&
+        isDeveloperLightEffectPreset(gameSession_.developerLightingPreset()) && !gameSession_.developerLightingDoorOpen();
     auto scene = std::make_unique<GameSession>();
-    if (!scene->startDeveloperRange(preset)) return false;
+    if (!scene->startDeveloperRange(preset) || (closed && !scene->toggleDeveloperLightingDoor())) return false;
     if (!suspendedRangeSession_)
         suspendedRangeSession_ = std::make_unique<GameSession>(std::move(gameSession_));
     gameSession_ = std::move(*scene);

@@ -125,7 +125,8 @@ protected:
 }
 
 TEST_F(UiBaseSupplyTest, EveryCatalogRowReachableAndBrowsingNeverTrades) {
-    const auto before=profileStateFingerprint(profile());const auto ids=content.fixedSupplyItemIds();ASSERT_EQ(ids.size(),45);
+    const auto before=profileStateFingerprint(profile());const auto ids=content.fixedSupplyItemIds();ASSERT_EQ(ids.size(),46);
+    EXPECT_EQ(ids.back(), kRaidLockpickId);
     EXPECT_NE(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.weapon_flashlight_basic"}), ids.end());
     EXPECT_NE(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.auxiliary_flashlight"}), ids.end());
     EXPECT_NE(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.laser_indicator"}), ids.end());
@@ -136,6 +137,23 @@ TEST_F(UiBaseSupplyTest, EveryCatalogRowReachableAndBrowsingNeverTrades) {
     for(const auto &id:ids) {select(id);draw("catalog");}
     tab(Tab::Recycle);control(Control::Next);tab(Tab::Maintenance);tab(Tab::Purchase);
     EXPECT_EQ(profileStateFingerprint(profile()),before);EXPECT_FALSE(A::state(*app).selection);
+}
+TEST_F(UiBaseSupplyTest, LockpickIsSoldIndividuallyWithoutGrantingAFreightKey) {
+    const auto offers = projectUiBaseSupplyRows(profile(), content, Tab::Purchase, UiLanguage::SimplifiedChinese);
+    ASSERT_FALSE(offers.empty());
+    const auto &tool = offers.back();
+    ASSERT_EQ(tool.key.definitionId, kRaidLockpickId);
+    EXPECT_EQ(tool.shortName, "撬锁工具");
+    EXPECT_EQ(tool.quantity, 1U);
+    EXPECT_EQ(tool.quote, 12U);
+    EXPECT_EQ(quantity(kRaidLockpickId), 0U);
+    const auto currency = profile().currency;
+    const auto keys = quantity(kFreightCrateKeyId);
+    select(kRaidLockpickId);
+    control(Control::Main);
+    EXPECT_EQ(quantity(kRaidLockpickId), 1U);
+    EXPECT_EQ(profile().currency, currency - 12);
+    EXPECT_EQ(quantity(kFreightCrateKeyId), keys);
 }
 TEST_F(UiBaseSupplyTest, OnlyLowOpticAppearsForSaleAndCosts120) {
     const ItemDefinitionId low{"item.component.panoramic_red_dot"}, high{kFirstBatchFixedRaidOpticId};

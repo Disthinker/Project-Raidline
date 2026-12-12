@@ -1,4 +1,5 @@
 #include "app.h"
+#include "ui_raid_search.h"
 #include "app_view_support.h"
 #include "app_inventory_layout.h"
 #include "ui_field_canvas.h"
@@ -288,31 +289,38 @@ void App::renderProfileGrid(
     SDL_SetRenderDrawColor(renderer_, 230, 230, 210, 255);
     uiTextRenderer_.render(renderer_, x, y - 20.0F, label);
 
+    const bool searching = openedRaidSceneContainerId_ &&
+        container.kind == ProfileContainerKind::AssetCompartment &&
+        container.ownerAssetId == *openedRaidSceneContainerId_;
+    SDL_FRect clip = grid;
+    const bool clipped = SDL_RenderClipEnabled(renderer_);
+    if (clipped) {
+        SDL_Rect c{};
+        SDL_GetRenderClipRect(renderer_, &c);
+        clip = {static_cast<float>(c.x), static_cast<float>(c.y),
+                static_cast<float>(c.w), static_cast<float>(c.h)};
+    }
+    const auto drawItem = [&](const AssetRecord &asset, SDL_FRect full) {
+        if (searching && !gameSession_.raidSearchKnown(asset.instanceId)) {
+            ui_raid_search::drawUnknown(renderer_, full, clip, asset.instanceId == gameSession_.raidSearchCurrent(),
+                                        gameSession_.raidSearchElapsed(), fieldKitReducedMotion_);
+            return false;
+        }
+        renderProfileAsset(asset, full, cellSize);
+        return true;
+    };
     for (const AssetRecord *asset : assetsInContainer(profile, container))
     {
         const auto &stored = std::get<StoredAssetLocation>(asset->location);
         const InventoryFootprint footprint = inventoryFootprint(
             publishedContentRegistry().item(asset->definitionId),
             asset->orientation);
-        renderProfileAsset(
-            *asset,
-            SDL_FRect{
-                x + static_cast<float>(stored.origin.x) * cellSize,
-                y + static_cast<float>(stored.origin.y) * cellSize,
-                static_cast<float>(footprint.width) * cellSize,
-                static_cast<float>(footprint.height) * cellSize},
-            cellSize);
-        if (container.kind != ProfileContainerKind::Stash &&
-            SDL_RenderClipEnabled(renderer_))
+        const SDL_FRect full{
+            x + stored.origin.x * cellSize, y + stored.origin.y * cellSize,
+            footprint.width * cellSize, footprint.height * cellSize};
+        if (!drawItem(*asset, full)) continue;
+        if (container.kind != ProfileContainerKind::Stash && clipped)
         {
-            SDL_Rect c{};
-            SDL_GetRenderClipRect(renderer_, &c);
-            const SDL_FRect full{
-                x + stored.origin.x * cellSize, y + stored.origin.y * cellSize,
-                footprint.width * cellSize, footprint.height * cellSize};
-            const SDL_FRect clip{
-                static_cast<float>(c.x), static_cast<float>(c.y),
-                static_cast<float>(c.w), static_cast<float>(c.h)};
             SDL_FRect visible{};
             if (SDL_GetRectIntersectionFloat(&full, &clip, &visible) &&
                 (visible.w < full.w || visible.h < full.h))
@@ -332,8 +340,7 @@ void App::renderProfileGrid(
         {
             const auto footprint = inventoryFootprint(
                 publishedContentRegistry().item(weapon->definitionId), weapon->orientation);
-            renderProfileAsset(*weapon, {x, y, footprint.width * cellSize, footprint.height * cellSize},
-                cellSize);
+            drawItem(*weapon, {x, y, footprint.width * cellSize, footprint.height * cellSize});
         }
     if(container.kind==ProfileContainerKind::Stash) {
         constexpr int rowsPerPage=8;
@@ -356,7 +363,7 @@ void App::renderProfileDragFeedback(
     }
     const ProfileState &profile = gameSession_.profileForInventoryPresentation();
     const AssetRecord *asset = profile.assets.find(source->instanceId);
-    if (asset == nullptr)
+    if (asset == nullptr || (inRaid && !gameSession_.raidSearchKnown(source->instanceId)))
     {
         return;
     }

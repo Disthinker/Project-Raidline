@@ -1,5 +1,7 @@
 #include "test_software_render_target.h"
 #include "app.h"
+#include "ui_raid_search.h"
+#include "ui_raid_world_viewport.h"
 #include "authored_player_sprite.h"
 #include "ui_app_persistence_wait.h"
 #include "test_temp_directory.h"
@@ -75,6 +77,7 @@ struct UiFinalConsolidationTestAccess {
   static void drawKitchen(App &a) { a.renderBaseKitchenWater(); }
   static void drawWorldHints(App &a) { a.renderExtractionPoint(); }
   static void drawRaid(App &a) { a.renderRaidScreen(); }
+  static bool usesLogicalTarget(App &a) { return a.largeRaidScene_.valid(); }
   static void loadArt(App &a) { ASSERT_TRUE(a.loadTextures()); }
   static Vec2 raidCamera(App &a) { return a.raidWorldCameraOffset(); }
   static SDL_FRect labelBounds(App &a, float x, float y, std::string_view label) { return a.worldLabelBounds(x,y,label); }
@@ -630,7 +633,17 @@ TEST_F(UiFinalConsolidationTest, ActualCorpseLabelUsesObservedSideAndSurvivesThe
         {selected.x+selected.w-1,selected.y+1},{selected.x+1,selected.y+selected.h-1},
         {selected.x+selected.w-1,selected.y+selected.h-1},{selected.x+selected.w*.5F,selected.y+9}}})
       EXPECT_TRUE(session.world().raidBoundsObservable({sample,{.25F,.25F}}));
-    const SDL_FRect screen{selected.x+screenX,selected.y+screenY,selected.w,selected.h};
+    // Keep the placement contract above. Compare the whole current interaction
+    // row against an independently rendered, unmasked reference.
+    const auto ids=session.raidSearchTargets();
+    ASSERT_EQ(ids.size(),1u);
+    const ui_raid_search::Choice choice{ids.front(),ui_raid_search::Action::Search};
+    const std::array<ui_raid_search::Row,1> rows{{
+        {choice,{death->x-26,death->y-10,52,20},language==UiLanguage::SimplifiedChinese?"遗体":"Body"}}};
+    const auto menu=ui_raid_search::layout(A::text(*app),rows,choice,view,avatar);
+    ASSERT_EQ(menu.count,1);
+    ASSERT_FALSE(SDL_HasRectIntersectionFloat(&menu.bounds,&avatar));
+    const SDL_FRect screen{menu.bounds.x+screenX,menu.bounds.y+screenY,menu.bounds.w,menu.bounds.h};
     const float scale=size.width/1280.0F;
     const int sampleWidth=static_cast<int>(std::ceil((screen.x+screen.w)*scale))-static_cast<int>(std::floor(screen.x*scale));
     const auto glyphs=[&]{
@@ -640,32 +653,35 @@ TEST_F(UiFinalConsolidationTest, ActualCorpseLabelUsesObservedSideAndSurvivesThe
           Uint8 r{},g{},b{},a{};EXPECT_TRUE(SDL_ReadSurfacePixel(surface,x,y,&r,&g,&b,&a));
           // Windows glyph alpha and fractional scaling need not leave an
           // exactly opaque source-color pixel. Keep all high-contrast strokes.
-          mask.push_back(r>180&&g>190&&b>185);
+          mask.push_back(r>195 && g>165 && b>105 && b<180 && r>g && g>b);
         }
       return mask;
     };
     clear();A::drawRaid(*app);ASSERT_TRUE(SDL_RenderPresent(renderer));const auto actual=glyphs();
     save("corpse-observed-label-"+std::to_string(size.width)+"-"+uiLanguageCode(language));
-    // The observed information is painted into a logical-size texture before
-    // nearest-neighbour composition. A direct physical-window font draw has
-    // different rasterization at 125/150 percent and is not a valid reference.
-    const auto target=std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)>(
-        SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,1280,720),SDL_DestroyTexture);
-    ASSERT_NE(target,nullptr);ASSERT_TRUE(SDL_SetTextureBlendMode(target.get(),SDL_BLENDMODE_NONE));
-    ASSERT_TRUE(SDL_SetTextureScaleMode(target.get(),SDL_SCALEMODE_NEAREST));
-    ASSERT_TRUE(SDL_SetRenderTarget(renderer,target.get()));ASSERT_TRUE(SDL_SetRenderViewport(renderer,nullptr));
-    clear();SDL_SetRenderDrawColor(renderer,222,231,226,255);
-    A::text(*app).renderBox(renderer,screen,expected,{12,UiTextAlign::Left,1});
-    ASSERT_TRUE(SDL_SetRenderTarget(renderer,nullptr));clear();
-    const std::array<SDL_Vertex,4> quad{{{{0,0},{1,1,1,1},{0,0}},{{1280,0},{1,1,1,1},{1,0}},
-        {{1280,720},{1,1,1,1},{1,1}},{{0,720},{1,1,1,1},{0,1}}}};
-    const std::array<int,6> triangles{{0,1,2,0,2,3}};
-    ASSERT_TRUE(SDL_RenderGeometry(renderer,target.get(),quad.data(),4,triangles.data(),6));
+    // Use the same pixel grid as the actual world pass. Only maps exceeding
+    // the scaled viewport limit are first composited at logical resolution.
+    std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> target(nullptr,SDL_DestroyTexture);
+    if(A::usesLogicalTarget(*app)) {
+      target.reset(SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,1280,720));
+      ASSERT_NE(target,nullptr);ASSERT_TRUE(SDL_SetTextureBlendMode(target.get(),SDL_BLENDMODE_NONE));
+      ASSERT_TRUE(SDL_SetTextureScaleMode(target.get(),SDL_SCALEMODE_NEAREST));
+      ASSERT_TRUE(SDL_SetRenderTarget(renderer,target.get()));
+    }
+    clear();
+    const auto referenceViewport=raidWorldDrawingViewport(static_cast<int>(screenX),static_cast<int>(screenY),1280,720);
+    ASSERT_TRUE(SDL_SetRenderViewport(renderer,&referenceViewport));
+    ui_raid_search::drawWorld(renderer,A::text(*app),rows,choice,view,avatar);
+    ASSERT_TRUE(SDL_SetRenderViewport(renderer,nullptr));
+    if(target) {
+      ASSERT_TRUE(SDL_SetRenderTarget(renderer,nullptr));clear();
+      ASSERT_TRUE(SDL_RenderTexture(renderer,target.get(),nullptr,nullptr));
+    }
     ASSERT_TRUE(SDL_RenderPresent(renderer));const auto reference=glyphs();
     save("corpse-reference-label-"+std::to_string(size.width)+"-"+uiLanguageCode(language));
     EXPECT_GT(std::count(reference.begin(),reference.end(),true),30);
     ASSERT_EQ(actual.size(),reference.size());
-    // A fan triangle and a reference quad can choose adjacent texels at a
+    // Screen composition and an isolated row can choose adjacent texels at a
     // fractional window scale. Allow that one physical-pixel raster difference
     // while requiring every independent glyph stroke to survive the mask.
     std::size_t missing{};const int sampleHeight=static_cast<int>(actual.size())/sampleWidth;

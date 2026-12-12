@@ -122,8 +122,9 @@ std::vector<UiIlluminationTriangle> clipUiIlluminatedObservation(
 }
 
 void drawUiThrownIllumination(SDL_Renderer *renderer,
-    const std::array<RaidVisibilityProjection, 2> &fans, Rect visible, float glareSeconds)
+    const std::array<RaidVisibilityProjection, 2> &fans, Rect visible, float glareSeconds, float power)
 {
+    if (!(power > 0.F)) return;
     std::vector<SDL_Vertex> vertices;
     const float glare = std::clamp(glareSeconds / 0.35F, 0.0F, 1.0F);
     for (const auto &fan : fans)
@@ -141,8 +142,8 @@ void drawUiThrownIllumination(SDL_Renderer *renderer,
                     const float distance = std::hypot(p.x - fan.observer.x, p.y - fan.observer.y);
                     const float fade = std::clamp(1.0F - distance / fan.maximumDistance, 0.0F, 1.0F);
                     vertices.push_back({{p.x, p.y},
-                        {0.43F + 0.10F * glare, 0.30F + 0.14F * glare,
-                         0.14F + 0.20F * glare, fade}, {}});
+                        {(0.43F + 0.10F * glare) * power, (0.30F + 0.14F * glare) * power,
+                         (0.14F + 0.20F * glare) * power, fade}, {}});
                 }
             }
         }

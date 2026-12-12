@@ -1,4 +1,5 @@
 #include "game_session.h"
+#include "stable_random.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +11,7 @@ namespace
 {
     constexpr float kRaidContainerReach{72.0F};
     constexpr float kFreightUnlockSeconds{2.0F};
+    constexpr float kPickSeconds{4.0F};
     constexpr float kFreightBreachSeconds{1.5F};
     constexpr float kRoadBlockadeBreachSeconds{3.0F};
 }
@@ -196,14 +198,13 @@ std::optional<AssetInstanceId> GameSession::nearbyRaidSceneContainer() const
     return target && !raidSceneContainerLocked(profile_, *target) ? target : std::nullopt;
 }
 
-std::optional<AssetInstanceId> GameSession::nearestObservableRaidSceneContainer() const
+std::vector<AssetInstanceId> GameSession::raidSearchTargets() const
 {
-    std::optional<AssetInstanceId> result;
-    float closest = kRaidContainerReach * kRaidContainerReach;
+    std::vector<std::pair<float, AssetInstanceId>> candidates;
     if (!alphaRaidActive_ || !world_ || !world_->raidSession().isActive() ||
         world_->player().isDead() || world_->player().isControlled() ||
         !raidWorldInteractionAvailable(false) || world_->raidSpacePortalInteractionInRange())
-        return result;
+        return {};
 
     const auto p = world_->player().position();
     const float half = world_->player().size() * 0.5F;
@@ -219,13 +220,45 @@ std::optional<AssetInstanceId> GameSession::nearestObservableRaidSceneContainer(
             continue;
         const float dx = position.x - p.x - half, dy = position.y - p.y - half;
         const float distance = dx * dx + dy * dy;
-        if (distance <= closest && raidSceneContainerObservable(profile_, raidSceneAccess(id)))
-        {
-            closest = distance;
-            result = id;
-        }
+        if (distance <= kRaidContainerReach * kRaidContainerReach &&
+            raidSceneContainerObservable(profile_, raidSceneAccess(id)))
+            candidates.emplace_back(distance, id);
     }
+    std::ranges::sort(candidates);
+    std::vector<AssetInstanceId> result;
+    result.reserve(candidates.size());
+    for (const auto &row : candidates) result.push_back(row.second);
     return result;
+}
+
+void GameSession::focusRaidSearch(AssetInstanceId id)
+{
+    if (id == freightUnlock_.focus) return;
+    cancelRaidFreightUnlock();
+    freightUnlock_.failureSeconds = 0;
+    freightUnlock_.focus = id;
+}
+
+std::optional<AssetInstanceId> GameSession::nearestObservableRaidSceneContainer() const
+{
+    const auto targets = raidSearchTargets();
+    if (targets.empty()) return std::nullopt;
+    const AssetInstanceId focus = freightUnlock_.focus;
+    if (std::ranges::find(targets, focus) != targets.end()) return focus;
+    return targets.front();
+}
+
+bool GameSession::isRaidPickBox(AssetInstanceId id) const noexcept
+{
+    return profile_.pendingRaid && profile_.pendingRaid->pickBox &&
+           profile_.pendingRaid->pickBox->containerAssetId == id;
+}
+
+bool GameSession::raidLockpickCarried() const
+{
+    return std::ranges::any_of(profile_.assets.records(), [&](const auto &entry) {
+        return entry.second.definitionId == kRaidLockpickId && assetIsCarried(profile_, entry.first);
+    });
 }
 
 bool GameSession::isRaidFreightCrate(AssetInstanceId id) const noexcept
@@ -236,34 +269,31 @@ bool GameSession::isRaidFreightCrate(AssetInstanceId id) const noexcept
 
 std::optional<AssetInstanceId> GameSession::nearbyLockedFreightCrate() const
 {
-    if (state_ != GameSessionState::InRaid || !profile_.pendingRaid ||
-        !profile_.pendingRaid->sealedFreightCrate || !world_)
-        return std::nullopt;
-    const auto &crate = *profile_.pendingRaid->sealedFreightCrate;
-    if (crate.unlocked) return std::nullopt;
-
-    // The frozen root identifies the sole new interactable. Check its room
-    // and distance before any scene scan or observation work.
-    const auto *asset = profile_.assets.find(crate.containerAssetId);
-    const auto *scene = asset ? std::get_if<RaidSceneContainerAssetLocation>(&asset->location) : nullptr;
-    if (!scene || scene->spaceId != world_->activeRaidSpaceId()) return std::nullopt;
-    const auto position = world_->player().position();
-    const float half = world_->player().size() * 0.5F;
-    const float dx = scene->position.x - position.x - half;
-    const float dy = scene->position.y - position.y - half;
-    if (dx * dx + dy * dy > kRaidContainerReach * kRaidContainerReach) return std::nullopt;
-
-    const auto nearest = nearestObservableRaidSceneContainer();
-    return nearest == crate.containerAssetId ? nearest : std::nullopt;
+    if (state_ != GameSessionState::InRaid || !profile_.pendingRaid || !world_) return std::nullopt;
+    const auto &raid = *profile_.pendingRaid;
+    const auto close = [&](const auto &box) {
+        if (!box || box->unlocked) return false;
+        const auto *asset = profile_.assets.find(box->containerAssetId);
+        const auto *scene = asset ? std::get_if<RaidSceneContainerAssetLocation>(&asset->location) : nullptr;
+        if (!scene || scene->spaceId != world_->activeRaidSpaceId()) return false;
+        const auto p = world_->player().position();
+        const float half = world_->player().size() * .5F;
+        const float dx = scene->position.x-p.x-half, dy = scene->position.y-p.y-half;
+        return dx*dx + dy*dy <= kRaidContainerReach*kRaidContainerReach;
+    };
+    if (!close(raid.sealedFreightCrate) && !close(raid.pickBox)) return std::nullopt;
+    const auto target = nearestObservableRaidSceneContainer();
+    return target && raidSceneContainerLocked(profile_, *target) ? target : std::nullopt;
 }
 
 std::optional<RaidFreightUnlockProjection> GameSession::raidFreightUnlock() const
 {
     const auto target = nearbyLockedFreightCrate();
     if (!target) return std::nullopt;
+    const bool pick = isRaidPickBox(*target);
     const float progress = freightUnlock_.target == target
-        ? freightUnlock_.elapsedSeconds / kFreightUnlockSeconds : 0.0F;
-    return RaidFreightUnlockProjection{*target, raidFreightCrateKeyCarried(profile_), progress};
+        ? freightUnlock_.elapsedSeconds / (pick ? kPickSeconds : kFreightUnlockSeconds) : 0.0F;
+    return RaidFreightUnlockProjection{*target, pick ? raidLockpickCarried() : raidFreightCrateKeyCarried(profile_), progress};
 }
 
 std::optional<AssetInstanceId> GameSession::takeOpenedRaidFreightCrate() noexcept
@@ -283,7 +313,7 @@ void GameSession::cancelRaidFreightUnlock() noexcept
 void GameSession::prepareRaidFreightUnlock(
     const GameplayInput &rawInput, GameplayInput &input, GameplayInput &simulationInput)
 {
-    if ((!profile_.pendingRaid || !profile_.pendingRaid->sealedFreightCrate) &&
+    if ((!profile_.pendingRaid || (!profile_.pendingRaid->sealedFreightCrate && !profile_.pendingRaid->pickBox)) &&
         !freightUnlock_.consumesInteraction)
         return;
 
@@ -304,7 +334,11 @@ void GameSession::prepareRaidFreightUnlock(
         if (const auto target = nearbyLockedFreightCrate())
         {
             freightUnlock_.consumesInteraction = true;
-            if (!raidFreightCrateKeyCarried(profile_))
+            freightUnlock_.focus = *target;
+            freightUnlock_.failureSeconds = 0;
+            if (isRaidPickBox(*target) && !raidLockpickCarried())
+                persistenceMessage_ = "LOCKPICK REQUIRED";
+            else if (!isRaidPickBox(*target) && !raidFreightCrateKeyCarried(profile_))
                 persistenceMessage_ = "FREIGHT CRATE REQUIRES KEY";
             else if (simulationInput.interactPressed && !conflict)
                 freightUnlock_.target = target;
@@ -320,6 +354,8 @@ void GameSession::prepareRaidFreightUnlock(
 
 void GameSession::advanceRaidFreightUnlock(float deltaTime)
 {
+    if (freightUnlock_.failureSeconds > 0.F && std::isfinite(deltaTime) && deltaTime > 0.F)
+        freightUnlock_.failureSeconds = std::max(0.F, freightUnlock_.failureSeconds - deltaTime);
     if (!freightUnlock_.target) return;
     if (world_->spaceTransitionedLastUpdate() || nearbyLockedFreightCrate() != freightUnlock_.target)
     {
@@ -327,11 +363,30 @@ void GameSession::advanceRaidFreightUnlock(float deltaTime)
         return;
     }
     if (!std::isfinite(deltaTime) || deltaTime <= 0.0F) return;
+    const bool pick = isRaidPickBox(*freightUnlock_.target);
+    if (pick && !raidLockpickCarried()) { cancelRaidFreightUnlock(); return; }
     freightUnlock_.elapsedSeconds += deltaTime;
-    if (freightUnlock_.elapsedSeconds < kFreightUnlockSeconds) return;
+    if (freightUnlock_.elapsedSeconds < (pick ? kPickSeconds : kFreightUnlockSeconds)) return;
 
     const AssetInstanceId target = *freightUnlock_.target;
     cancelRaidFreightUnlock();
+    if (pick)
+    {
+        // Only a completed hold advances this lock's stream. Leave map, loot,
+        // key access and the independent breach-tool stream untouched.
+        auto &raid = *profile_.pendingRaid;
+        auto &box = *raid.pickBox;
+        Pcg32 random{raid.seed ^ target, 0x7069636b00000000ULL + box.attempts};
+        ++box.attempts;
+        ++profile_.revision;
+        if (random.bounded(3U) == 0U) {
+            freightUnlock_.failureSeconds = .79F;
+            return;
+        }
+        box.unlocked = true;
+        freightUnlock_.opened = target;
+        return;
+    }
     const auto receipt = unlockRaidFreightCrate(profile_, raidSceneAccess(target),
         {profile_.revision, nextRaidTransaction("unlock-freight-crate")});
     if (receipt.succeeded) freightUnlock_.opened = target;
@@ -525,6 +580,8 @@ InventoryPlan GameSession::queryRaidSceneContainerInventory(AssetInstanceId id, 
 {
     if (!raidSceneContainerAvailable(id)) return {false, DomainErrorCode::IllegalDestination, "Scene container is no longer accessible", profile_.revision};
     const RaidSceneContainerAccess access=raidSceneAccess(id);
+    if (!raidSearchPermits(id, command))
+        return {false, DomainErrorCode::IllegalDestination, "Search in progress", profile_.revision};
     return queryInventory(profile_, publishedContentRegistry(), command, &access);
 }
 
@@ -532,8 +589,12 @@ InventoryReceipt GameSession::executeRaidSceneContainerInventory(AssetInstanceId
 {
     if (!raidSceneContainerAvailable(id)) return {false, false, DomainErrorCode::IllegalDestination, "Scene container is no longer accessible", profile_.revision};
     const RaidSceneContainerAccess access=raidSceneAccess(id);
-    return executeInventory(profile_, publishedContentRegistry(), command,
+    if (!raidSearchPermits(id, command))
+        return {false, false, DomainErrorCode::IllegalDestination, "Search in progress", profile_.revision};
+    const auto receipt = executeInventory(profile_, publishedContentRegistry(), command,
         {profile_.revision, std::move(transactionId)}, &access);
+    if (receipt.succeeded && !receipt.alreadyCommitted) raidSearchTransferred(id);
+    return receipt;
 }
 
 const RaidLootSnapshot *GameSession::fieldClueCacheLoot() const noexcept

@@ -1,4 +1,6 @@
 #include "app.h"
+#include "ui_raid_search.h"
+#include "inventory_domain.h"
 #include "app_view_support.h"
 #include "app_inventory_layout.h"
 #include "ui_field_canvas.h"
@@ -1086,19 +1088,12 @@ void App::renderAlphaRaidLoot(bool visibilityPass)
     const auto footprint = [](Vec2 center, Vec2 size) {
         return Rect{{center.x-size.x*0.5F,center.y-size.y*0.5F},size};
     };
-    const auto canOpen = [&](AssetInstanceId id, Vec2 center, bool full) {
-        if (inventoryOverlayState_.isOpen()) return false;
-        if (!full) {
-            if (!visibilityPass) return false;
-            const Vec2 p = world.player().position();
-            const float half = world.player().size()*0.5F;
-            // Cheap broad phase only. The service owns the actual reach,
-            // observation and interaction restrictions.
-            constexpr float hintScan = 96.0F;
-            if (std::abs(p.x+half-center.x) > hintScan || std::abs(p.y+half-center.y) > hintScan ||
-                raidVisibilityV6_.exposure(center).coverage <= 0.0F) return false;
-        }
-        return gameSession_.canOpenRaidSceneContainer(id);
+    const auto mark = [&](Rect body, bool full) {
+        if (!full) return;
+        const Vec2 at{body.position.x+body.size.x*.5F,body.position.y+body.size.y+8.F};
+        if (visibilityPass ? raidVisibilityV6_.exposure(at).coverage > 0.F :
+            world.raidBoundsObservable({at,{1,1}}))
+            ui_raid_search::drawGroundMark(renderer_,{at.x,at.y});
     };
     const auto rectangle = [&](const SDL_FRect &body, SDL_Color fill, SDL_Color edge) {
         SDL_SetRenderDrawColor(renderer_,fill.r,fill.g,fill.b,fill.a);
@@ -1162,39 +1157,20 @@ void App::renderAlphaRaidLoot(bool visibilityPass)
                 if (!pursuit->deathPosition || !world.lostWeaponCorpseObservable()) continue;
                 const auto body = footprint(*pursuit->deathPosition,{52,20});
                 const bool full = draw(body,[&](const SDL_FRect &r) { corpseBody(r,{244,230,180,255}); });
-                const bool open = canOpen(id,*pursuit->deathPosition,full);
-                if (full || open) {
-                    renderWorldLabel(body.position.x,body.position.y-20,pursuit->claimed ? "EMPTY CORPSE" :
-                        open ? "F: SEARCH CORPSE" : "LOST WEAPON CORPSE");
-                }
+                mark(body,full);
                 continue;
             }
-            const bool sealed = gameSession_.isRaidFreightCrate(id);
-            const bool locked = sealed && !profile.pendingRaid->sealedFreightCrate->unlocked;
+            const bool locked = raidSceneContainerLocked(profile,id);
             const auto bounds = footprint(scene->position,{48,36});
             const bool full = draw(bounds,[&](const SDL_FRect &body) { box(body,locked); });
-            const bool open = canOpen(id,scene->position,full);
-            if (full || open) {
-                const char *label = sealed ? (locked ? "SEALED CRATE | LOCKED" :
-                    open ? "F: OPEN SEALED CRATE" : "SEALED FREIGHT CRATE") :
-                    open ? "F: OPEN STORAGE" : "SCENE STORAGE";
-                renderWorldLabel(bounds.position.x,bounds.position.y-20,label);
-            }
+            mark(bounds,full);
             continue;
         }
         if (const auto *corpse = std::get_if<RaidCorpseContainerAssetLocation>(&asset.location);
             corpse && corpse->deathPosition && corpse->spaceId == space) {
             const auto body = footprint(*corpse->deathPosition,{52,20});
             const bool full = draw(body,[&](const SDL_FRect &r) { corpseBody(r,{191,164,150,255}); });
-            const bool canSearch = canOpen(id,*corpse->deathPosition,full);
-            if (!full && !canSearch) continue;
-            const bool empty = assetsInContainer(profile,ProfileContainerId::compartment(id,0)).empty();
-            const char *label = canSearch ? "F: SEARCH CORPSE" : empty ? "EMPTY CORPSE" : "SEARCHABLE CORPSE";
-            if (corpse->sourceKind == RaidCorpseSourceKind::ArmedScavenger)
-                label = empty ? "EMPTY SCAVENGER CORPSE" : canSearch ? "F: SEARCH SCAVENGER CORPSE" : "SCAVENGER CORPSE";
-            else if (corpse->sourceKind == RaidCorpseSourceKind::FireSupport)
-                label = canSearch ? "F: SEARCH TEAMMATE CORPSE" : empty ? "EMPTY TEAMMATE CORPSE" : "TEAMMATE CORPSE";
-            renderWorldLabel(body.position.x,body.position.y-20,label);
+            mark(body,full);
             continue;
         }
         if (const auto *drop = std::get_if<RaidDroppedBatteryLocation>(&asset.location);
@@ -1307,6 +1283,10 @@ void App::renderRaidSpacePortal(bool useVisibilityField)
             std::max(0.0F, bounds.w - 10.0F),
             std::max(0.0F, bounds.h - 10.0F)};
         SDL_RenderRect(renderer_, &inset);
+        const Vec2 at{bounds.x+bounds.w*.5F,bounds.y+bounds.h+8.F};
+        if (useVisibilityField ? raidVisibilityV6_.exposure(at).coverage > 0.F :
+            gameSession_.world().raidBoundsObservable({at,{1,1}}))
+            ui_raid_search::drawGroundMark(renderer_,{at.x,at.y});
         const std::string label = portal.returnsOutside
             ? "OUTDOOR | F EXIT"
             : fmt::format("{} | F ENTER", portal.displayName);

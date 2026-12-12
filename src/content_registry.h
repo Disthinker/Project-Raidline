@@ -86,6 +86,7 @@ inline const RescueDefinitionId kHospitalMedicalRescueId{"rescue.ordinary.hospit
 inline const ItemDefinitionId kHospitalFirstAidStockId{"item.loot.first_aid_stock"};
 inline constexpr std::string_view kHospitalRescueParkingDistrict{"district.hospital.parking"};
 inline constexpr std::string_view kHospitalRescueCampusDistrict{"district.hospital.campus"};
+inline const ItemDefinitionId kRaidLockpickId{"item.loot.lockpick"};
 inline const ItemDefinitionId kFreightCrateKeyId{"item.loot.freight_crate_key"};
 inline const ItemDefinitionId kFreightBreachWedgesId{"item.loot.freight_breach_wedges"};
 inline const BaseManufacturingRecipeDefinitionId kFreightBreachRecipeId{

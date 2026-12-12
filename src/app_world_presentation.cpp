@@ -5,6 +5,7 @@
 #include "ui_pixel_font.h"
 #include "authored_player_sprite.h"
 #include "ui_raid_illumination.h"
+#include "vfx_fire_light.h"
 #include "ui_weapon_optic_view.h"
 #include "content_registry.h"
 #include "developer_range_panel.h"
@@ -214,17 +215,58 @@ const RaidSpaceBlockerIndex& App::playerSmokeGeometry() const
                                                 : gameSession_.world().raidPresentationBlockers();
 }
 
+const ThrownIlluminationSource *App::activeFlareSource() const
+{
+    const bool base = gameFlow_.state() == GameFlowState::Base;
+    const auto &home = gameFlow_.baseWorld();
+    const auto &world = gameSession_.world();
+    const auto &source = (base ? home.thrownIllumination() : world.thrownIllumination()).source();
+    if (!source || source->landing.space != (base ? home.activeSpaceId() : world.activeRaidSpaceId()))
+        return nullptr;
+    return &*source;
+}
+
+float App::flareLightPower() const
+{
+    const auto *source = activeFlareSource();
+    return source ? VfxFlare::power(source->elapsed, source->landing.use.durationSeconds) : 0.F;
+}
+
+void App::renderFireLighting(Rect visible, float brightness, bool base, const UiRaidVisibilityV6 *view)
+{
+    // Read the same events and patch phases that produce the foreground flames.
+    // Both the main view and the scope collect light without advancing any clock.
+    const auto &world = gameSession_.world();
+    if (!ignition_.activeCount() && !hybridGroundFire_.activeCount() &&
+        (base || world.fireZones().zones().empty())) return;
+
+    VfxFireLight lights(visible, brightness, playerSmokeGeometry(), view);
+    for (const auto &burst : ignition_.activeBursts())
+        if (!burst.barrel) lights.grenade(burst.origin, static_cast<float>(burst.seconds));
+    if (!base) {
+        for (const auto &fire : hybridGroundFire_.activeFires())
+            lights.barrel(fire.origin, fire.age, fire.patches);
+        for (const auto &zone : world.fireZones().zones()) {
+            if (zone.space != world.activeRaidSpaceId() || zone.remainingSeconds <= 0.) continue;
+            lights.bottle(zone.point, static_cast<float>(zone.use.durationSeconds - zone.remainingSeconds),
+                          static_cast<float>(zone.remainingSeconds), zone.radius);
+        }
+    }
+    lights.draw(renderer_);
+}
+
 void App::samplePlayerMuzzle(float dt)
 {
     const bool base = gameFlow_.state()==GameFlowState::Base;
     const auto &home=gameFlow_.baseWorld();
     const auto &world=gameSession_.world();
-    const std::string_view space=base ? std::string_view(home.siteDefinitionId()) : world.activeRaidSpaceId().value();
+    const std::string_view space=base ? home.activeSpaceId().value() : world.activeRaidSpaceId().value();
     if (space!=muzzleSpace_) {
         muzzleVfx_.clear();
         decorativeSmoke_.clear();
         explosionSmoke_.clear();
         ignition_.clear();
+        flare_.clear();
         fireBottle_.clear();
         hybridGroundFire_.clear();
         fieldPixelEffects_.clear();
@@ -235,6 +277,7 @@ void App::samplePlayerMuzzle(float dt)
     const float smokeWind = !base && lightingConsoleEnabled_ && gameSession_.developerLightingPreset()
         ? lightingConsoleSmokeWind_.value_or(sceneWind) : sceneWind;
     const auto& smokeGeometry=playerSmokeGeometry();
+    flare_.sync(activeFlareSource(), dt, smokeWind, smokeGeometry);
     fieldPixelEffects_.advance(dt,smokeGeometry);
     muzzleVfx_.advance(dt,smokeWind,&smokeGeometry);
     explosionSmoke_.advance(dt,smokeGeometry);
@@ -259,6 +302,7 @@ void App::samplePlayerMuzzle(float dt)
     decorativeSmoke_.advance(dt,smokeWind,
         !base && lightingConsoleEnabled_ && gameSession_.developerLightingPreset()
             ? developerSmokeSockets() : DecorativeSmokeSockets{}, &smokeGeometry);
+    if (!playerWeaponLayer_.valid()) return;
     const Vec2 position=base ? home.playerPosition() : world.player().position();
     const Vec2 size=base ? home.playerSize() : Vec2{world.player().size(),world.player().size()};
     muzzleVfx_.trackMovement(position, dt);

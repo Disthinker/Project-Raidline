@@ -192,6 +192,7 @@ std::size_t populatePublishedWarehouseCatalog(
         if (definition.definitionId.value() == "item.medical.bandage_roll_basic" ||
             definition.definitionId == kExpanding545AmmunitionId ||
             definition.definitionId == kFreightCrateKeyId ||
+            definition.definitionId == kRaidLockpickId ||
             definition.definitionId == kRaidFuelCanId ||
             definition.definitionId == kArmorRepairBlueprintId ||
             definition.definitionId == kHospitalFloorplanItemId ||

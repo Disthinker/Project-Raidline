@@ -1,4 +1,5 @@
 #include "app_inventory_layout.h"
+#include "game_session.h"
 #include "app_view_support.h"
 #include "ui_field_canvas.h"
 #include "ui_pixel_font.h"
@@ -115,7 +116,8 @@ std::vector<ProfileGridView> profileGridViews(
 std::optional<ProfileAssetHit> profileAssetHitAt(
     const ProfileState &profile, MousePosition position, bool includeStash,
     std::optional<AssetInstanceId> externalContainerId,
-    const ProfileInventoryPresentation *presentation, const UiFieldCanvas *canvas)
+    const ProfileInventoryPresentation *presentation, const UiFieldCanvas *canvas,
+    const GameSession *raidSearch)
 {
         for (const EquipmentSlotKind slot : kWeaponEquipmentSlots)
         {
@@ -181,7 +183,7 @@ std::optional<ProfileAssetHit> profileAssetHitAt(
             view.container.kind == ProfileContainerKind::AssetCompartment &&
             view.container.compartmentIndex == 0
                 ? raidPursuitCorpseWeapon(profile, view.container.ownerAssetId) : nullptr;
-        if (!asset)
+        if (!asset || (raidSearch && view.rightPanel && !raidSearch->raidSearchKnown(asset->instanceId)))
             return std::nullopt;
         const auto *stored = std::get_if<StoredAssetLocation>(&asset->location);
         const GridPosition origin = stored ? stored->origin : GridPosition{};
@@ -210,7 +212,8 @@ std::optional<ProfileDropTarget> profileDropTargetAt(
     bool allowBaseGround, GridPosition grabOffset,
     std::optional<AssetInstanceId> draggedAssetId,
     std::optional<AssetInstanceId> externalContainerId,
-    const ProfileInventoryPresentation *presentation, const UiFieldCanvas *canvas)
+    const ProfileInventoryPresentation *presentation, const UiFieldCanvas *canvas,
+    const GameSession *raidSearch)
 {
     // Legacy migration storage is a source only, including special item
     // actions such as loading a magazine displayed in that area.
@@ -237,7 +240,7 @@ std::optional<ProfileDropTarget> profileDropTargetAt(
                 return WeaponComponentDropTarget{*gun};
         }
         if (const auto hit = profileAssetHitAt(profile, position, includeStash,
-                                              externalContainerId, presentation, canvas);
+                                              externalContainerId, presentation, canvas, raidSearch);
             hit && publishedContentRegistry().item(hit->asset->definitionId).weaponUse)
             return WeaponComponentDropTarget{hit->asset->instanceId};
     }
@@ -268,7 +271,7 @@ std::optional<ProfileDropTarget> profileDropTargetAt(
             }
         if (const auto hit =
                 profileAssetHitAt(profile, position, includeStash,
-                                  externalContainerId, presentation, canvas);
+                                  externalContainerId, presentation, canvas, raidSearch);
             dragged != nullptr && hit.has_value())
         {
             const ItemCategory category = publishedContentRegistry()
@@ -323,6 +326,11 @@ std::optional<ProfileDropTarget> profileDropTargetAt(
         InventoryGridLayout layout(view.x, view.y, view.cellSize, size);
         if (const auto cell = layout.screenToGrid(position))
         {
+            // An unknown item is occupied space, never a mount, swap or merge target.
+            if (raidSearch && view.rightPanel) {
+                const auto occupant = profileAssetAtCell(profile, publishedContentRegistry(), view.container, *cell);
+                if (occupant && !raidSearch->raidSearchKnown(*occupant)) return std::nullopt;
+            }
             return StoredCellTarget{StoredAssetLocation{
                 view.container,
                 GridPosition{cell->x - grabOffset.x, cell->y - grabOffset.y}}};

@@ -6,13 +6,19 @@
 
 enum class DeveloperLightingPreset {
     Day, Night, DarkRoom, Impact, ImpactLarge, SmokeRoom, FourEffects, HybridFireMelee,
-    IgnitionGrenade, IgnitionBarrel, BottleOpen, BottleCorner, BottleDoor, BottleOverlap
+    IgnitionGrenade, IgnitionBarrel, BottleOpen, BottleCorner, BottleDoor, BottleOverlap,
+    LightGrenade, LightBarrel, LightBottle, LightFlare
 };
 [[nodiscard]] constexpr bool isDeveloperIgnitionPreset(std::optional<DeveloperLightingPreset> preset)
 {
     return preset == DeveloperLightingPreset::IgnitionGrenade || preset == DeveloperLightingPreset::IgnitionBarrel ||
            preset == DeveloperLightingPreset::BottleOpen || preset == DeveloperLightingPreset::BottleCorner ||
            preset == DeveloperLightingPreset::BottleDoor || preset == DeveloperLightingPreset::BottleOverlap;
+}
+[[nodiscard]] constexpr bool isDeveloperLightEffectPreset(std::optional<DeveloperLightingPreset> preset)
+{
+    return preset == DeveloperLightingPreset::LightGrenade || preset == DeveloperLightingPreset::LightBarrel ||
+           preset == DeveloperLightingPreset::LightBottle || preset == DeveloperLightingPreset::LightFlare;
 }
 [[nodiscard]] constexpr bool isDeveloperImpactPreset(std::optional<DeveloperLightingPreset> preset)
 {
@@ -24,6 +30,7 @@ inline constexpr Vec2 kDeveloperImpactSpawn{1270,624};
 inline constexpr Vec2 kDeveloperImpactTargetCenter{1480,642};
 inline constexpr Vec2 kDeveloperImpactSmallSize{46,54};
 inline constexpr Vec2 kDeveloperImpactLargeSize{80,84};
+inline constexpr char kDeveloperLightEffectRoomId[] = "space.debug.light_effect_room";
 inline constexpr Vec2 kDeveloperLightingSpawn{549, 624};
 inline constexpr Vec2 kDeveloperIgnitionTarget{820, 640};
 inline constexpr Vec2 kDeveloperIgnitionOverlapTarget{895, 660};

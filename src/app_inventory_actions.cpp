@@ -24,6 +24,7 @@ void App::openRaidSceneContainer(AssetInstanceId id)
     profileInventoryInteraction_.reset();
     clearProfileItemContext();
     openedRaidSceneContainerId_ = id;
+    gameSession_.beginRaidSearch(id);
     inventoryOverlayState_.openContainerInventory();
     input_.suppressPrimaryPointerUntilRelease();
     const auto *root = gameSession_.profile().assets.find(id);
@@ -66,6 +67,7 @@ void App::closeInventory()
     // These IDs retain the external page's rendering identity while waiting;
     // clearing them early would switch a ground-container view to the Stash.
     openedBaseGroundContainerId_.reset();
+    if (openedRaidSceneContainerId_) gameSession_.endRaidSearch();
     openedRaidSceneContainerId_.reset();
 
     inventoryOverlayState_.close();
@@ -159,6 +161,7 @@ void App::handleProfileInventoryUiEvent(
         ? openedRaidSceneContainerId_
         : openedBaseGroundContainerId_;
     const bool includeStash = !inRaid && profileStashInteractive();
+    const auto *raidSearch = inRaid && externalContainerId ? &gameSession_ : nullptr;
     const ProfileState &profile = gameSession_.profileForInventoryPresentation();
     if (handleProfilePresentationEvent(event, includeStash,
                                        externalContainerId))
@@ -185,7 +188,7 @@ void App::handleProfileInventoryUiEvent(
         }
         const auto hit =
             profileAssetHitAt(profile, *quick.pointerPosition, includeStash,
-                              externalContainerId, &profilePresentation_, activeProfileCanvas());
+                              externalContainerId, &profilePresentation_, activeProfileCanvas(), raidSearch);
         if (!hit.has_value() || hit->asset == nullptr)
         {
             return;
@@ -257,6 +260,7 @@ void App::handleProfileInventoryUiEvent(
             if (inRaid && externalContainerId && definition.maxStackSize > 1U)
                 for (const auto *stack : assetsInContainer(profile, container))
                 {
+                    if (raidSearch && !raidSearch->raidSearchKnown(stack->instanceId)) continue;
                     if (stack->instanceId == asset.instanceId || stack->definitionId != asset.definitionId) continue;
                     const auto location = std::get<StoredAssetLocation>(stack->location);
                     const InventoryCommand merge = InventoryMoveCommand{asset.instanceId, 0, location, asset.orientation};
@@ -354,7 +358,7 @@ void App::handleProfileInventoryUiEvent(
         else clearProfileItemContext();
         const auto hit =
             profileAssetHitAt(profile, position, includeStash,
-                              externalContainerId, &profilePresentation_, activeProfileCanvas());
+                              externalContainerId, &profilePresentation_, activeProfileCanvas(), raidSearch);
         if (!hit.has_value() || hit->asset == nullptr)
         {
             if (fieldKitActive()) fieldKitSelection_.reset();
@@ -441,7 +445,7 @@ void App::handleProfileInventoryUiEvent(
                                                  .source()
                                                  ->instanceId}
             : std::nullopt,
-        externalContainerId, &profilePresentation_, activeProfileCanvas());
+        externalContainerId, &profilePresentation_, activeProfileCanvas(), raidSearch);
 
     switch (pointer.type)
     {
@@ -465,7 +469,7 @@ void App::handleProfileInventoryUiEvent(
             std::optional<AssetInstanceId> selected;
             if (canvas) {
                 const auto hit=profileAssetHitAt(profile,pointer.position,includeStash,
-                                                  externalContainerId,&profilePresentation_,canvas);
+                                                  externalContainerId,&profilePresentation_,canvas,raidSearch);
                 if (source && source->quantity == 0 && hit && hit->asset && hit->asset->instanceId == source->instanceId &&
                     profileDragSourceMatches(profile,*source))
                     selected=source->instanceId;
@@ -488,6 +492,7 @@ void App::handleProfileInventoryUiEvent(
 std::vector<UiItemActionEntry> App::availableProfileItemActions(AssetInstanceId id, bool inRaid) const
 {
     const auto &profile = gameSession_.profileForInventoryPresentation();
+    if (inRaid && !gameSession_.raidSearchKnown(id)) return {};
     auto actions = projectUiItemActions(profile, publishedContentRegistry(), id, inRaid,
         gameSession_.playerGameplayContext().available ? MedicalAccess::CarriedOnly : MedicalAccess::AnyOwned);
     const auto *asset = profile.assets.find(id);
@@ -508,9 +513,10 @@ void App::handleProfileRightClick(MousePosition position, bool inRaid)
         ? openedRaidSceneContainerId_
         : openedBaseGroundContainerId_;
     const bool includeStash = !inRaid && profileStashInteractive();
+    const auto *raidSearch = inRaid && externalContainerId ? &gameSession_ : nullptr;
     const auto hit =
         profileAssetHitAt(gameSession_.profileForInventoryPresentation(), position, includeStash,
-                          externalContainerId, &profilePresentation_, activeProfileCanvas());
+                          externalContainerId, &profilePresentation_, activeProfileCanvas(), raidSearch);
     if (!hit.has_value() || hit->asset == nullptr)
     {
         clearProfileItemContext();
@@ -777,6 +783,7 @@ void App::requestQuitAfterInventory()
 
 void App::executeProfileDrop(const ProfileDropRequest &request, bool inRaid)
 {
+    if (inRaid && !gameSession_.raidSearchKnown(request.source.instanceId)) return;
     const bool inventoryMove=std::holds_alternative<EquipmentSlotTarget>(request.target) ||
         (std::holds_alternative<StoredCellTarget>(request.target) &&
          !std::holds_alternative<InstalledMagazineLocation>(request.source.location));

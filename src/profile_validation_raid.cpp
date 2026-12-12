@@ -256,6 +256,7 @@ ProfileValidationResult PendingRaidChecks::validateStartingAssets() const
 {
     std::set<RaidSpaceDefinitionId> sceneSpaces;
     bool foundSealedCrate{};
+    bool foundPickBox{};
     for (const auto &[id, asset] : profile.assets.records())
         if (const auto *backpack = std::get_if<RaidDroppedBackpackLocation>(&asset.location))
         {
@@ -268,14 +269,17 @@ ProfileValidationResult PendingRaidChecks::validateStartingAssets() const
             if (pursuit && pursuit->corpseAssetId == id)
                 continue;
             const bool isSealed = raid.sealedFreightCrate && raid.sealedFreightCrate->containerAssetId == id;
-            if (isSealed)
+            const bool pick = raid.pickBox && raid.pickBox->containerAssetId == id;
+            if (pick)
+                foundPickBox = true;
+            else if (isSealed)
                 foundSealedCrate = true;
             else if (!sceneSpaces.insert(scene->spaceId).second)
                 return {false, "duplicate Raid scene container"};
             const auto origins = std::count_if(raid.loot.begin(), raid.loot.end(),
                 [&](const auto &loot) { return loot.sceneContainerAssetId == id; });
-            if (origins != (isSealed ? 1 : 2)) return {false, "Raid scene container frozen rolls are invalid"};
-            if (isSealed && !raid.sealedFreightCrate->unlocked)
+            if (origins != (isSealed || pick ? 1 : 2)) return {false, "Raid scene container frozen rolls are invalid"};
+            if ((isSealed && !raid.sealedFreightCrate->unlocked) || (pick && !raid.pickBox->unlocked))
             {
                 const auto stored = std::count_if(profile.assets.records().begin(),
                     profile.assets.records().end(), [&](const auto &entry) {
@@ -285,6 +289,7 @@ ProfileValidationResult PendingRaidChecks::validateStartingAssets() const
                 if (stored != 1) return {false, "locked freight crate contents are invalid"};
             }
         }
+    if (foundPickBox != raid.pickBox.has_value()) return {false, "office lockbox snapshot is incomplete"};
     if (raid.sealedFreightCrate && !foundSealedCrate)
         return {false, "sealed freight crate is missing"};
     if (raid.startingAssets)

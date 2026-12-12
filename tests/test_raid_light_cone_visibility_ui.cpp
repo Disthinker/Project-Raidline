@@ -549,7 +549,7 @@ class RaidLightConeVisibilityUiTest : public testing::Test
         for (const auto &[id, asset] : session().profile().assets.records())
             if (const auto *loc = std::get_if<RaidSceneContainerAssetLocation>(
                     &asset.location);
-                loc && loc->spaceId == session().world().activeRaidSpaceId())
+                loc && loc->spaceId == session().world().activeRaidSpaceId() && !session().isRaidPickBox(id))
                 box = id;
         ASSERT_NE(box, 0U);
         surface = SDL_CreateSurface(1280, 720, SDL_PIXELFORMAT_RGBA32);
@@ -773,6 +773,7 @@ TEST_F(RaidLightConeVisibilityUiTest,
     ASSERT_TRUE(session().raidSceneContainerAvailable(box));
     key(SDL_SCANCODE_F);
     ASSERT_TRUE(A::open(*app));
+    session().advanceRaidSearch(10.F);
     const auto item = assetsInContainer(session().profile(),
                                         ProfileContainerId::compartment(box, 0))
                           .front()

@@ -130,6 +130,15 @@ protected:
         }
     }
 
+    void finishSearch(AssetInstanceId root)
+    {
+        session.beginRaidSearch(root);
+        // At most two stacks in these fixtures. Keep discovery outside transfer timing.
+        for (int step = 0; step < 24 && !session.raidSearchComplete(root); ++step)
+            session.advanceRaidSearch(kStepSeconds);
+        ASSERT_TRUE(session.raidSearchComplete(root));
+    }
+
     bool unlocked() const
     {
         return session.profile().pendingRaid->sealedFreightCrate->unlocked;
@@ -418,6 +427,7 @@ TEST_F(RaidFreightRuntimeTest, FreshTwoSecondHoldOpensOnceAndDoesNotConsumeKey)
     EXPECT_FALSE(session.takeOpenedRaidFreightCrate());
     EXPECT_TRUE(assetIsCarried(session.profile(), key));
     EXPECT_EQ(session.nearbyRaidSceneContainer(), crate);
+    ASSERT_NO_FATAL_FAILURE(finishSearch(crate));
     EXPECT_TRUE(session.queryRaidSceneContainerInventory(crate, take).canCommit);
     EXPECT_TRUE(session.executeRaidSceneContainerInventory(crate, take, "take-unlocked").succeeded);
     EXPECT_TRUE(assetsInContainer(session.profile(), compartment).empty());
@@ -613,6 +623,7 @@ TEST_F(RaidFreightRuntimeTest, ObservationAndTransferUseOriginalSceneAuthorityWi
 
     hold(16, true);
     ASSERT_EQ(session.takeOpenedRaidFreightCrate(), crate);
+    ASSERT_NO_FATAL_FAILURE(finishSearch(crate));
     const auto compartment = ProfileContainerId::compartment(crate, 0);
     const auto contents = assetsInContainer(session.profile(), compartment);
     ASSERT_EQ(contents.size(), 1U);
@@ -658,6 +669,7 @@ TEST_F(RaidFreightRuntimeTest, ObservationAndTransferUseOriginalSceneAuthorityWi
 
     const InventoryCommand take = InventoryMoveCommand{material, 0, {carried, *bagCell}};
     ASSERT_TRUE(session.executeRaidSceneContainerInventory(crate, take, "take-for-ordinary-benchmark").succeeded);
+    session.endRaidSearch();
     const auto &records = session.profile().assets.records();
     const auto ordinary = std::find_if(records.begin(), records.end(), [&](const auto &entry) {
         const auto *scene = std::get_if<RaidSceneContainerAssetLocation>(&entry.second.location);
@@ -671,6 +683,7 @@ TEST_F(RaidFreightRuntimeTest, ObservationAndTransferUseOriginalSceneAuthorityWi
     aim.aimWorldPosition = position;
     session.update(aim, 0.0F);
     ASSERT_TRUE(session.canOpenRaidSceneContainer(ordinaryId));
+    ASSERT_NO_FATAL_FAILURE(finishSearch(ordinaryId));
     const auto ordinaryCompartment = ProfileContainerId::compartment(ordinaryId, 0);
     const auto ordinaryCell = findFirstProfileFit(session.profile(), publishedContentRegistry(), ordinaryCompartment,
         definition, orientation, material);

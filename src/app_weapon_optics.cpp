@@ -163,6 +163,7 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
     } else {
         renderRaidBloodAir();
         renderRaidSmokeCover(visible);
+        if (v6) renderRaidSearchMenu(true);
     }
     if (high && !drawOwnAvatar()) return false;
     if (!selectFullTarget(renderer_, target) ||
