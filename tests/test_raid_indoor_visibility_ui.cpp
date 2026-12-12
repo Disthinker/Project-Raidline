@@ -446,7 +446,7 @@ class RaidIndoorVisibilityUiTest : public testing::Test
         for (const auto &[id, asset] : session().profile().assets.records())
             if (const auto *loc = std::get_if<RaidSceneContainerAssetLocation>(
                     &asset.location);
-                loc && loc->spaceId == session().world().activeRaidSpaceId())
+                loc && loc->spaceId == session().world().activeRaidSpaceId() && !session().isRaidPickBox(id))
                 box = id;
         ASSERT_NE(box, 0U);
         ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, 1280, 720)) << SDL_GetError();
@@ -564,6 +564,8 @@ TEST_F(RaidIndoorVisibilityUiTest,
        SameRangeHiddenBoxRejectsActualServiceAndRawInventoryWithoutLoss)
 {
     ASSERT_TRUE(session().raidSceneContainerAvailable(box));
+    session().beginRaidSearch(box);
+    session().advanceRaidSearch(10.F);
     const auto item = assetsInContainer(session().profile(),
                                         ProfileContainerId::compartment(box, 0))
                           .front()

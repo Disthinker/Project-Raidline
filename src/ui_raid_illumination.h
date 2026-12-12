@@ -15,4 +15,4 @@ float uiTerrainAmbient(RaidLightEnvironment environment) noexcept;
 void drawUiTerrainAmbient(SDL_Renderer *, Rect visible, float brightness);
 void drawUiThrownIllumination(SDL_Renderer *,
     const std::array<RaidVisibilityProjection, 2> &, Rect visible,
-    float glareSeconds = 0.0F);
+    float glareSeconds = 0.0F, float power = 1.0F);

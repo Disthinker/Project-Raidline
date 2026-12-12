@@ -291,7 +291,9 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
     if (world.weaponLightReach() > 0)
         weaponFlashlight_.draw(renderer_, observation.observer, world.weaponAimWorldPosition(),
             world.playerFacingDirection(), world.weaponLightReach(), world.weaponLightWalls());
-    drawUiThrownIllumination(renderer_, world.thrownIlluminationBackgroundObservations(), visible);
+    drawUiThrownIllumination(renderer_, world.thrownIlluminationBackgroundObservations(), visible,
+                             world.thrownIlluminationGlareSeconds(), flareLightPower());
+    renderFireLighting(visible, brightness, true, walkingView ? &raidVisibilityV6_ : nullptr);
     if (walkingView) {
         renderMuzzleLighting(brightness, world.weaponLightWalls(), &raidVisibilityV6_);
         raidVisibilityV6_.drawVeil(renderer_);

@@ -855,11 +855,15 @@ TEST(AlphaExtractionSessionTest, FreightKeyLinksTwoSortiesAndWorkshopProduction)
     const auto fit = findFirstProfileFit(session.profile(), content, bagCompartment,
         content.item(precision), ItemOrientation::Degrees0);
     ASSERT_TRUE(fit);
+    session.beginRaidSearch(crate);
+    session.advanceRaidSearch(RaidSearch::itemSeconds(content.item(precision)));
+    ASSERT_TRUE(session.raidSearchComplete(crate));
     const auto taken = session.executeRaidSceneContainerInventory(crate,
         InventoryMoveCommand{material, 0U, {bagCompartment, *fit}}, "freight-loop-take-material");
     ASSERT_TRUE(taken.succeeded) << taken.message;
     EXPECT_FALSE(raidSceneContainerRoot(session.profile(), material));
     EXPECT_TRUE(assetIsCarried(session.profile(), material));
+    session.endRaidSearch();
     ASSERT_TRUE(move(bay.interiorExit.position));
     session.update(interact, 0.0F);
     ASSERT_TRUE(session.world().inOutdoorRaidSpace());

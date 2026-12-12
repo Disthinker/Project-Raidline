@@ -1907,6 +1907,16 @@ void ProfileReader::readPendingRaid(ProfileState &profile) const
                 throw std::invalid_argument{"hospital night vision Loot requires schema 61 and compatible content"};
             raid.hospitalNightVisionLoot = value.at("hospital_night_vision_loot").get<bool>();
         }
+        if (value.contains("office_lockbox"))
+        {
+            const auto &box = value.at("office_lockbox");
+            const auto &attempts = box.at("attempts");
+            if (!features.freight || contentVersion != kGunsmithFirstBatchContentVersion ||
+                !attempts.is_number_unsigned() || attempts.get<std::uint64_t>() > std::numeric_limits<std::uint32_t>::max())
+                throw std::invalid_argument{"invalid office lockbox"};
+            raid.pickBox = RaidPickBoxSnapshot{parseNonzeroAssetId(box.at("container_asset_id")),
+                box.at("unlocked").get<bool>(), attempts.get<std::uint32_t>()};
+        }
         if (value.contains("freight_key_loot_slot_id") || value.contains("sealed_freight_crate"))
         {
             if (!features.freight)

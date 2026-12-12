@@ -1883,6 +1883,8 @@ constexpr auto kSimplifiedChineseTranslations = std::to_array<Translation>(
      {"Armor Repair Blueprint", "防具维修蓝图"},
      {"District Hospital Floor Plan", "区医院内部图纸"},
      {"Breach Wedges", "破拆楔组"},
+     {"Lockpick", "撬锁工具"},
+     {"LOCKPICK REQUIRED", "需要随身携带撬锁工具"},
      {"ARMOR REPAIR RESEARCH", "防具维修研究"},
      {"RESEARCH ARMOR REPAIR BLUEPRINT", "研究防具维修蓝图"},
      {"BLUEPRINT RESEARCH PREPARATION", "蓝图研究准备"},

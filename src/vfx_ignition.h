@@ -22,6 +22,7 @@ public:
               const std::function<bool(Vec2)> &visible, bool foreground) const;
     void clear();
     [[nodiscard]] std::size_t activeCount() const noexcept { return bursts_.size(); }
+    [[nodiscard]] const auto &activeBursts() const noexcept { return bursts_; }
 
 private:
     struct Burst

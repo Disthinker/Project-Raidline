@@ -19,7 +19,7 @@ void drawBarrelRim(SDL_Renderer *renderer, Vec2 center, float width, float heigh
 void App::renderRaidVolatileBarrels(bool useVisibilityField)
 {
     const auto &world = gameSession_.world();
-    if (!world.inOutdoorRaidSpace()) return;
+    if (world.volatileBarrels().empty()) return;
     const auto &player = world.player();
     const Vec2 observer{player.position().x+player.size()*.5F, player.position().y+player.size()*.5F};
     for (const auto &barrel : world.volatileBarrels()) {

@@ -602,6 +602,7 @@ void App::releaseRenderResources()
     decorativeSmoke_.clear();
     explosionSmoke_ = {};
     ignition_.clear();
+    flare_.clear();
     fireBottle_.clear();
     hybridGroundFire_ = {};
     fieldPixelEffects_ = {};

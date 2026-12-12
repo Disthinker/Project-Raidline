@@ -8,6 +8,8 @@
 #include <SDL3/SDL_render.h>
 #include <array>
 
+class GameSession;
+
 namespace raidline::view {
 inline constexpr float kInventoryCellSize{64.0f};
 inline constexpr float kInventoryPanelPadding{16.0f};
@@ -62,13 +64,15 @@ struct ProfileAssetHit
 std::optional<ProfileAssetHit> profileAssetHitAt(
     const ProfileState &profile, MousePosition position, bool includeStash,
     std::optional<AssetInstanceId> externalContainerId = std::nullopt,
-    const ProfileInventoryPresentation *presentation = nullptr, const UiFieldCanvas *canvas = nullptr);
+    const ProfileInventoryPresentation *presentation = nullptr, const UiFieldCanvas *canvas = nullptr,
+    const GameSession *raidSearch = nullptr);
 std::optional<ProfileDropTarget> profileDropTargetAt(
     const ProfileState &profile, MousePosition position, bool includeStash,
     bool allowBaseGround, GridPosition grabOffset,
     std::optional<AssetInstanceId> draggedAssetId,
     std::optional<AssetInstanceId> externalContainerId = std::nullopt,
-    const ProfileInventoryPresentation *presentation = nullptr, const UiFieldCanvas *canvas = nullptr);
+    const ProfileInventoryPresentation *presentation = nullptr, const UiFieldCanvas *canvas = nullptr,
+    const GameSession *raidSearch = nullptr);
 SDL_FRect profileBaseGroundDropRect(const UiFieldCanvas *canvas = nullptr) noexcept;
 SDL_FRect profileGroundContainerPickupRect() noexcept;
 double orientationAngle(

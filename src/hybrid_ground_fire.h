@@ -25,6 +25,7 @@ public:
     void clear();
 
     [[nodiscard]] std::size_t activeCount() const noexcept { return fires_.size(); }
+    [[nodiscard]] const auto &activeFires() const noexcept { return fires_; }
     [[nodiscard]] std::size_t accentCount() const noexcept;
 
 private:

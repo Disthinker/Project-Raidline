@@ -36,6 +36,7 @@ void GameSession::configurePersistence(
     selectedTacticalDevice_ = TacticalDeviceKind::WeaponLight;
     cancelWeaponLightInput();
     freightUnlock_ = {};
+    raidSearch_.reset();
     freightBreach_ = {};
     saveRepository_.emplace(std::move(directory));
     inventoryPersistence_.reset();

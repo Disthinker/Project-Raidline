@@ -40,6 +40,7 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         decorativeSmoke_.clear();
         explosionSmoke_.clear();
         ignition_.clear();
+        flare_.clear();
         fireBottle_.clear();
         hybridGroundFire_.clear();
         fieldPixelEffects_.clear();
@@ -61,12 +62,15 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         }
     }
     if (scene == GameFlowState::Raid) advanceRaidSmokePresentation(deltaTime);
-    if (playerWeaponLayer_.valid() && (scene == GameFlowState::Base || scene == GameFlowState::Raid))
+    if (scene == GameFlowState::Base || scene == GameFlowState::Raid)
     {
-        playerWeaponPose_.update(gameSession_.authoredWeaponPoseInput(input), deltaTime);
-        playerWeaponDraw_ = playerWeaponLayer_.compose(playerWeaponPose_.frame());
+        if (playerWeaponLayer_.valid()) {
+            playerWeaponPose_.update(gameSession_.authoredWeaponPoseInput(input), deltaTime);
+            playerWeaponDraw_ = playerWeaponLayer_.compose(playerWeaponPose_.frame());
+        }
+        // Scene effects advance once, even when no held-item artwork is available.
         samplePlayerMuzzle(deltaTime);
-        if (scene==GameFlowState::Raid) sampleFieldFootfall(input,deltaTime);
+        if (playerWeaponLayer_.valid() && scene==GameFlowState::Raid) sampleFieldFootfall(input,deltaTime);
     }
 }
 
@@ -582,6 +586,10 @@ void App::updateGame(float deltaTime)
             gameplayInput.reloadJustPressed = gameplayInput.healJustPressed = false;
             gameplayInput.weaponSlotJustPressed.reset();
         }
+        else if (gameSession_.raidFreightUnlock())
+        {
+            // The session consumes this gesture, including failed or interrupted holds.
+        }
         else if (gameSession_.fieldClueCacheInRange())
         {
             static_cast<void>(gameSession_.searchFieldCache());
@@ -642,12 +650,25 @@ void App::updateGame(float deltaTime)
         fieldIntelligenceTradeUi_.open;
     const bool deviceWheelWasOpen = gameSession_.tacticalDeviceWheelOpen();
     const auto actionMessageBefore=gameSession_.persistenceMessage();
-    if (lightingConsoleEnabled_ && isDeveloperIgnitionPreset(gameSession_.developerLightingPreset()))
+    if (lightingConsoleEnabled_ && (isDeveloperIgnitionPreset(gameSession_.developerLightingPreset()) ||
+                                    isDeveloperLightEffectPreset(gameSession_.developerLightingPreset())))
         gameSession_.advanceDeveloperIgnition(deltaTime);
     gameFlow_.update(
         gameplayInput,
         deltaTime);
     samplePlayerWeaponPose(gameplayInput, deltaTime);
+    if (openedRaidSceneContainerId_ && inventoryOverlayState_.isOpen() &&
+        windowHasInputFocus_ && !pauseMenu_.isOpen())
+    {
+        const auto current = gameSession_.raidSearchCurrent();
+        gameSession_.advanceRaidSearch(deltaTime);
+        if (current != gameSession_.raidSearchCurrent())
+        {
+            profileItemLastPointer_.reset();
+            fieldKitProjection_.ordinaryDrop.reset();
+        }
+    }
+    else if (gameSession_.raidSearchFocus()) selectRaidSearchTarget(0);
     if (gameSession_.world().nightRendezvousSignaledLastUpdate())
         gameAudio_.play(SoundEventId::NoiseDecoyPulse);
     updateFieldIntelligenceTradeAfterWorld();

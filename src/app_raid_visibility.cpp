@@ -89,7 +89,8 @@ void App::renderRaidTerrainLighting(Rect visible, bool fieldPrepared)
                               world.weaponLightReach(), world.weaponLightWalls());
     }
     drawUiThrownIllumination(renderer_, world.thrownIlluminationBackgroundObservations(), visible,
-                             world.thrownIlluminationGlareSeconds());
+                             world.thrownIlluminationGlareSeconds(), flareLightPower());
+    renderFireLighting(visible, raidTerrainBrightness(), false, v6 ? &raidVisibilityV6_ : nullptr);
     if (v6) {
         renderMuzzleLighting(raidTerrainBrightness(), world.weaponLightWalls(), &raidVisibilityV6_);
         raidVisibilityV6_.drawVeil(renderer_);
@@ -326,6 +327,12 @@ void App::renderUnscopedRaidWorld()
             SDL_LogError(SDL_LOG_CATEGORY_RENDER,
                          "Indoor observation failed: %s", SDL_GetError());
         }
+        else
+        {
+            // Only observed, accessible sources can produce a prompt. Draw it
+            // once above nearby actors so they cannot erase individual glyphs.
+            renderRaidSearchMenu(v6);
+        }
     }
     else
     {
@@ -345,6 +352,7 @@ void App::renderUnscopedRaidWorld()
         if (!v6) renderRaidUrbanWildlife(visible);
         renderEnemyAttackTelegraphs();
         renderEnemies();
+        if (v6) renderRaidSearchMenu(true);
         const bool repaintAvatar=smoke || smokeScreenVfx_.active();
         renderPlayer(!repaintAvatar);
         renderShotPresentations();

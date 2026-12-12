@@ -147,7 +147,6 @@ struct UiFieldCanvas::State {
     Rml::Element* warehouse{};
     bool showingWarehouse{true};
     bool showingRaid{};
-    FieldLootKind material{};
     Texture loot;
     Texture sheet, scene, overlay, ledger, folio;
     SDL_Texture *output{};
@@ -223,14 +222,13 @@ SDL_FRect UiFieldCanvas::bounds(std::string_view id) const
     return it != state_->rectangles.end() ? it->second : SDL_FRect{};
 }
 
-void UiFieldCanvas::drawLoot(FieldLootKind kind)
+void UiFieldCanvas::drawLoot(FieldLootKind /* source */)
 {
     auto &s=*state_;
     const auto tray=bounds("tray");
-    if (!s.loot.valid() || s.material!=kind) {
+    if (!s.loot.valid()) {
         const SDL_Rect rect{int(tray.x),int(tray.y),int(tray.w),int(tray.h)};
-        s.loot=field_ledger::Artwork(rect).render(s.renderer,false,kind);
-        s.material=kind;
+        s.loot=field_ledger::Artwork(rect).render(s.renderer,field_ledger::Backing::Loot);
     }
     if (s.loot.valid()) SDL_RenderTexture(s.renderer,s.loot.get(),nullptr,&tray);
     else {

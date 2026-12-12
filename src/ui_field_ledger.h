@@ -1,8 +1,6 @@
 #pragma once
 
 #include "texture.h"
-#include "ui_field_canvas.h"
-#include <optional>
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <memory>
@@ -10,6 +8,7 @@
 // Static materials are rasterized once at the field.rml logical resolution.
 // All item contents, counts and input targets remain owned by the page.
 namespace field_ledger {
+enum class Backing { Folio, Warehouse, Loot };
 class Artwork {
     SDL_Rect area;
     std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> image;
@@ -35,18 +34,18 @@ class Artwork {
         box(x+2,y+2,28,26,0x91483c);
     }
     void ledger();
-    void loot(FieldLootKind kind);
+    void loot();
     void folio();
     void clasp();
 
 public:
     explicit Artwork(SDL_Rect r) : area(r),
         image(SDL_CreateSurface(r.w,r.h,SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface) {}
-    Texture render(SDL_Renderer *renderer, bool warehouse, std::optional<FieldLootKind> kind = {}) {
+    Texture render(SDL_Renderer *renderer, Backing surface) {
         if (!image) return {};
         SDL_FillSurfaceRect(image.get(),nullptr,0);
-        if (kind) loot(*kind);
-        else if (warehouse) ledger();
+        if (surface == Backing::Loot) loot();
+        else if (surface == Backing::Warehouse) ledger();
         else folio();
         Texture texture{SDL_CreateTextureFromSurface(renderer,image.get())};
         if (!texture.valid() || !SDL_SetTextureScaleMode(texture.get(),SDL_SCALEMODE_NEAREST) ||
@@ -56,10 +55,10 @@ public:
 };
 
 inline Texture makeBacking(SDL_Renderer *renderer) {
-    return Artwork({819,92,450,570}).render(renderer,true);
+    return Artwork({819,92,450,570}).render(renderer,Backing::Warehouse);
 }
 inline Texture makeFolio(SDL_Renderer *renderer) {
-    return Artwork({0,85,811,580}).render(renderer,false);
+    return Artwork({0,85,811,580}).render(renderer,Backing::Folio);
 }
 
 inline void Artwork::ledger() {
@@ -310,15 +309,9 @@ inline void Artwork::folio() {
         box(563+i*4,y,4,2,0x9a855d);
     }
 }
-// Patinated steel, reinforced freight or a stitched recovery pouch. Coordinates
-// share the 450 x 570 tray, leaving the exact same aperture for every source.
-inline void Artwork::loot(FieldLootKind kind) {
-    const bool bag=kind==FieldLootKind::PersonalEffects;
-    const bool freight=kind==FieldLootKind::Freight;
-    const Uint32 shell=bag ? 0x533e34 : freight ? 0x525342 : 0x494e4a;
-    const Uint32 light=bag ? 0x987350 : freight ? 0x928966 : 0x888773;
-    const Uint32 dark=bag ? 0x332624 : freight ? 0x32352b : 0x2b302f;
-    const Uint32 lining=bag ? 0x362b28 : freight ? 0x33332b : 0x2c3030;
+// Raid containers share the same steel tray. The projected source still sets the title.
+inline void Artwork::loot() {
+    constexpr Uint32 shell=0x494e4a, light=0x888773, dark=0x2b302f, lining=0x2c3030;
     const Uint32 ink=0x171516;
     bevel(833,106,426,550,0x080709,145);
     bevel(827,98,424,551,ink);
@@ -346,137 +339,61 @@ inline void Artwork::loot(FieldLootKind kind) {
         box(x,y,8,6,light);
         box(x+2,y+2,4,2,dark);
     };
-    if (bag) {
-        // Waxed canvas gussets, welt and staggered teeth round the opening.
-        for (int y=116;y<632;y+=10) {
-            box(835,y,2,6,light);
-            box(1241,y,2,6,light);
+    // Worn e-coat, angle irons and deep ribs down each edge.
+    for (int i=0;i<154;++i) {
+        const int x=842+pick(385);
+        box(x,pick(2)?104+pick(9):628+pick(10),2+pick(10),2,pick(2)?light:dark);
+    }
+    for (const int x : {830,1230}) {
+        for (const int y : {107,603}) {
+            bevel(x-3,y,22,39,ink);
+            bevel(x-2,y-2,20,36,light);
+            box(x,y,16,30,shell);
+            stud(x+4,y+5);
+            stud(x+4,y+19);
         }
-        for (int x=842;x<1236;x+=10) {
-            box(x,108,6,2,light);
-            box(x,633,6,2,light);
+        for (int y : {159,322,484}) {
+            bevel(x+1,y,15,107,dark);
+            box(x+2,y+3,11,99,ink);
+            box(x+4,y+6,7,96,shell);
+            box(x+4,y+6,2,93,light);
         }
-        for (int x : {842,1225}) {
-            box(x-3,126,10,488,ink);
-            for (int y=127;y<610;y+=8) {
-                box(x-3,y,6,3,0xb09366);
-                box(x+1,y+4,6,3,0x806649);
-            }
+    }
+    const auto bars=[&](int x,int y,int count,Uint32 paint) {
+        for (int i=0;i<count;++i)
+            for (int j=0;j<5;++j) box(x+i*15-j*2,y+j*2,8,2,paint);
+    };
+    // Folded carrying grip.
+    bevel(976,615,118,36,ink);
+    bevel(980,618,110,31,dark);
+    bevel(988,621,94,20,ink);
+    box(985,636,100,8,light);
+    box(985,640,100,6,shell);
+    for (int x=1004;x<1068;x+=5) box(x,636,3,10,dark);
+    for (int x : {863,1133})
+        for (int i=0;i<6;++i) {
+            box(x+i*13,609,8,11,ink);
+            box(x+i*13,619,8,2,0x626257);
         }
-        // Leather tabs and the zip pull on the open side.
-        for (int y : {156,500}) {
-            bevel(1233,y+3,22,76,ink);
-            bevel(1233,y,22,76,0x694330);
-            box(1236,y+4,2,68,light);
-            box(1250,y+4,2,68,dark);
-            stud(1240,y+10);
-            stud(1240,y+56);
-        }
-        bevel(1220,118,18,29,ink);
-        bevel(1222,118,14,26,0xb3976d);
-        bevel(1224,128,10,14,dark);
-        box(1227,137,4,19,0xbba780);
-        bevel(1221,150,16,39,ink);
-        bevel(1223,150,12,36,0x936343);
-        box(1226,153,6,5,ink);
-        // A faded cloth patch and dried stains along its edge.
-        for (int i=0;i<24;++i) {
-            int x=1073+i*5;
-            box(x,112+pick(4),5,6+pick(5),pick(3)?0x74372e:0x61332e);
-        }
-        for (int i=0;i<71;++i) {
-            int x=872+pick(68), y=593+pick(29);
-            box(x,y,2+pick(6),2+pick(5),pick(3)?0x512b29:0x69302a);
-        }
-        for (int i=0;i<3;++i)
-            for (int j=0;j<9;++j)
-                box(1140+i*14+j*3,621-j*3,4+pick(4),4,0x743630);
-        // Pair of stamped identity tags.
-        stamp(855,123);
-        box(863,129,10,15,0xbfa27e);
-        box(869,132,11,15,0x683728);
-        box(871,132,9,15,0xead6ac);
-        box(874,134,3,3,0x673f30);
-        box(873,141,5,2,0x927252);
-        box(873,144,5,1,0x927252);
-    } else {
-        // Worn e-coat, angle irons and deep ribs down each edge.
-        for (int i=0;i<154;++i) {
-            const int x=842+pick(385);
-            box(x,pick(2)?104+pick(9):628+pick(10),2+pick(10),2,pick(2)?light:dark);
-        }
-        for (const int x : {830,1230}) {
-            for (const int y : {107,603}) {
-                bevel(x-3,y,22,39,ink);
-                bevel(x-2,y-2,20,36,light);
-                box(x,y,16,30,shell);
-                stud(x+4,y+5);
-                stud(x+4,y+19);
-            }
-            for (int y : {159,322,484}) {
-                bevel(x+1,y,15,107,dark);
-                box(x+2,y+3,11,99,ink);
-                box(x+4,y+6,7,96,shell);
-                box(x+4,y+6,2,93,light);
-            }
-        }
-        const auto bars=[&](int x,int y,int count,Uint32 paint) {
-            for (int i=0;i<count;++i)
-                for (int j=0;j<5;++j) box(x+i*15-j*2,y+j*2,8,2,paint);
-        };
-        // Folded carrying grip.
-        bevel(976,615,118,36,ink);
-        bevel(980,618,110,31,dark);
-        bevel(988,621,94,20,ink);
-        box(985,636,100,8,light);
-        box(985,640,100,6,shell);
-        for (int x=1004;x<1068;x+=5) box(x,636,3,10,dark);
-        if (freight) {
-            box(851,103,365,11,0x272823);
-            bars(861,103,24,0xba8848);
-            bars(873,610,5,0xac8149);
-            bars(1145,610,5,0xac8149);
-            for (int x : {895,1139}) {
-                bevel(x,96,42,25,ink);
-                box(x+3,97,36,17,0x907453);
-                box(x+5,97,32,4,0xd0ac74);
-                box(x+8,107,26,6,0x4b4033);
-            }
-            // Ochre corner plate, open padlock.
-            bevel(855,123,32,31,ink);
-            bevel(855,122,32,30,0xad753d);
-            box(863,135,16,12,0x281f18);
-            box(866,128,3,9,0x281f18);
-            box(868,126,9,3,0x281f18);
-            box(876,128,3,4,0x281f18);
-            box(870,139,3,5,0xe6bd74);
-        } else {
-            for (int x : {863,1133})
-                for (int i=0;i<6;++i) {
-                    box(x+i*13,609,8,11,ink);
-                    box(x+i*13,619,8,2,0x626257);
-                }
-            // Flaking oxide paint and stencilled stripes.
-            for (int i=0;i<145;++i) {
-                int x=pick(2)?840+pick(48):1168+pick(63);
-                int y=pick(2)?105+pick(15):623+pick(16);
-                box(x,y,2+pick(7),2+pick(4),pick(3)?0x664031:0x935338);
-            }
-            bars(1002,105,5,0x913e33);
-            stamp(855,123);
-            box(861,132,20,13,0xe5cea3);
-            box(863,129,16,3,0xe5cea3);
-            box(863,135,16,8,0x65382b);
-            box(869,134,4,5,0xe5cea3);
-        }
-        for (int x : {873,1157}) {
-            bevel(x,624,37,27,ink);
-            box(x+3,625,31,20,light);
-            box(x+5,627,27,18,dark);
-            box(x+9,625,19,13,freight?0xc6a367:0xa49b83);
-            box(x+9,632,19,7,freight?0x85693e:0x716b58);
-            box(x+11,640,15,3,ink);
-        }
+    // Flaking oxide paint and stencilled stripes.
+    for (int i=0;i<145;++i) {
+        int x=pick(2)?840+pick(48):1168+pick(63);
+        int y=pick(2)?105+pick(15):623+pick(16);
+        box(x,y,2+pick(7),2+pick(4),pick(3)?0x664031:0x935338);
+    }
+    bars(1002,105,5,0x913e33);
+    stamp(855,123);
+    box(861,132,20,13,0xe5cea3);
+    box(863,129,16,3,0xe5cea3);
+    box(863,135,16,8,0x65382b);
+    box(869,134,4,5,0xe5cea3);
+    for (int x : {873,1157}) {
+        bevel(x,624,37,27,ink);
+        box(x+3,625,31,20,light);
+        box(x+5,627,27,18,dark);
+        box(x+9,625,19,13,0xa49b83);
+        box(x+9,632,19,7,0x716b58);
+        box(x+11,640,15,3,ink);
     }
     box(898,589,85,2,dark+0x171410);
     box(1087,589,85,2,dark+0x171410);

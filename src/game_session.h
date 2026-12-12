@@ -42,6 +42,7 @@ enum class DeveloperLightingPreset;
 #include "raid_intelligence_domain.h"
 #include "raid_settlement.h"
 #include "save_repository.h"
+#include "raid_search.h"
 #include "base_defense_checkpoint_writer.h"
 #include "stash.h"
 #include "maintenance_domain.h"
@@ -452,6 +453,19 @@ public:
     grantDeveloperWarehouseCatalog();
     [[nodiscard]] bool developerWarehouseCatalogGranted() const noexcept;
 
+    void beginRaidSearch(AssetInstanceId id);
+    void endRaidSearch();
+    void advanceRaidSearch(float seconds);
+    [[nodiscard]] bool raidSearchKnown(AssetInstanceId item) const;
+    [[nodiscard]] bool raidSearchComplete(AssetInstanceId container) const;
+    [[nodiscard]] AssetInstanceId raidSearchCurrent() const;
+    [[nodiscard]] float raidSearchElapsed() const;
+    [[nodiscard]] bool isRaidPickBox(AssetInstanceId id) const noexcept;
+    [[nodiscard]] bool raidLockpickCarried() const;
+    [[nodiscard]] std::vector<AssetInstanceId> raidSearchTargets() const;
+    void focusRaidSearch(AssetInstanceId id);
+    [[nodiscard]] AssetInstanceId raidSearchFocus() const { return freightUnlock_.focus; }
+    [[nodiscard]] float raidPickFailureSeconds() const { return freightUnlock_.failureSeconds; }
     [[nodiscard]] std::optional<AssetInstanceId> nearbyRaidSceneContainer() const;
     [[nodiscard]] bool raidSceneContainerAvailable(AssetInstanceId id) const;
     [[nodiscard]] bool canOpenRaidSceneContainer(AssetInstanceId id) const;
@@ -751,10 +765,15 @@ private:
     std::uint64_t weaponFaultSequence_{};
     float raidElapsedSeconds_{};
     float selfRecoveryInteractionSeconds_{};
+    RaidSearch raidSearch_;
+    [[nodiscard]] bool raidSearchPermits(AssetInstanceId id, const InventoryCommand &command) const;
+    void raidSearchTransferred(AssetInstanceId id);
     struct RaidFreightUnlockRuntime
     {
         std::optional<AssetInstanceId> target;
         std::optional<AssetInstanceId> opened;
+        AssetInstanceId focus{};
+        float failureSeconds{};
         float elapsedSeconds{};
         bool consumesInteraction{};
     } freightUnlock_;

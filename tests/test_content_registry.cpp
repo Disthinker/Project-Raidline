@@ -278,7 +278,7 @@ TEST(ContentRegistryTest, PublishedRegistryPreservesCurrentContentContract)
     EXPECT_EQ(comfort.category, BaseSupplyCategory::Recreation);
     EXPECT_EQ(comfort.requiredContribution, 14U);
     EXPECT_FALSE(comfort.sourceHint.empty());
-    ASSERT_EQ(registry.items().size(), 101U);
+    ASSERT_EQ(registry.items().size(), 102U);
     EXPECT_EQ(std::count_if(registry.items().begin(),registry.items().end(),
         [](const auto &item){ return item.compatibilityOnly; }),12U);
     EXPECT_EQ(std::count_if(registry.items().begin(),registry.items().end(),
@@ -1994,6 +1994,23 @@ TEST(ContentRegistryTest, SmokeCanisterIsPurchasedAndHasOneBoundedVisualEffect)
     EXPECT_THROW(ContentRegistry::fromJson(catalog.dump()), ContentRegistryError);
 }
 
+TEST(ContentRegistryTest, LockpickHasDedicatedSingleCellDefinition)
+{
+    const auto &registry = publishedContentRegistry();
+    const auto &tool = registry.item(kRaidLockpickId);
+    EXPECT_EQ(tool.displayName, "Lockpick");
+    EXPECT_EQ(tool.category, ItemCategory::Loot);
+    EXPECT_EQ(tool.inventoryWidthCells, 1);
+    EXPECT_EQ(tool.inventoryHeightCells, 1);
+    EXPECT_EQ(tool.maxStackSize, 1U);
+    EXPECT_EQ(tool.unitWeightGrams, 100U);
+    EXPECT_EQ(tool.marketBuyPrice, 12U);
+    EXPECT_EQ(tool.marketRecyclePrice, 3U);
+    const auto &offers = registry.fixedSupplyItemIds();
+    EXPECT_EQ(std::count(offers.begin(), offers.end(), kRaidLockpickId), 1);
+    EXPECT_EQ(std::count(offers.begin(), offers.end(), kFreightCrateKeyId), 0);
+}
+
 TEST(ContentRegistryTest,
      FixedSupplyIsDerivedFromPurchasableDefinitionsAndExcludesHighTierItems)
 {
@@ -2116,6 +2133,7 @@ TEST(ContentRegistryTest, EveryPublishedItemHasARealSourceAndConsumer)
             item.nightVision.has_value() ||
             item.definitionId == kFreightCrateKeyId ||
             item.definitionId == kFreightBreachWedgesId ||
+            item.definitionId == kRaidLockpickId ||
             item.definitionId == kRaidFuelCanId ||
             item.definitionId == kArmorRepairBlueprintId ||
             item.baseContribution.has_value() ||

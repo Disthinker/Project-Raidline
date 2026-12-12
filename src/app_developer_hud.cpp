@@ -202,19 +202,6 @@ void App::renderDebugText()
         p.actionActive=true;p.actionFraction=world.credentialInvestigationProgress();
         p.action=fmt::format("{} {:.0f}%",tr("调查通行资料","INVESTIGATING TRANSIT DOCUMENTS"),p.actionFraction*100);
     }
-    if (const auto freight = gameSession_.raidFreightUnlock(); freight && !highOptic)
-    {
-        if (freight->progress > 0.0F)
-        {
-            p.actionActive = true;
-            p.actionFraction = freight->progress;
-            p.action = fmt::format("{} {:.0f}%", tr("开锁中", "UNLOCKING FREIGHT CRATE"),
-                                  p.actionFraction * 100.0F);
-        }
-        else if (p.action.empty())
-            p.action = freight->hasKey ? "HOLD F TO UNLOCK SEALED CRATE"
-                                       : "SEALED CRATE | CARRY THE KEY";
-    }
     if (p.action.empty() && !highOptic)
     {
         if (const auto breach = gameSession_.raidFreightBreach())

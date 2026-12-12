@@ -177,7 +177,8 @@ bool App::handleProfilePresentationEvent(
                 profile, point, includeStash, !raid && !external, offset,
                 source ? std::optional<AssetInstanceId>{source->instanceId}
                        : std::nullopt,
-                external, &profilePresentation_, activeProfileCanvas()));
+                external, &profilePresentation_, activeProfileCanvas(),
+                raid && external ? &gameSession_ : nullptr));
     };
     if (press && !profileInventoryInteraction_.pointerGestureActive())
     {
@@ -576,6 +577,7 @@ bool App::profileContextMenuValid(bool inRaid) const {
     const auto *asset = gameSession_.profileForInventoryPresentation().assets.find(menu.instanceId);
     return menu.inRaid == inRaid &&
         asset && asset->orientation == menu.source.orientation &&
+        (!inRaid || gameSession_.raidSearchKnown(menu.instanceId)) &&
         menu.profileId == gameSession_.profileForInventoryPresentation().profileId &&
         menu.language == uiTextRenderer_.language() &&
         profileDragSourceMatches(gameSession_.profileForInventoryPresentation(), menu.source) &&
@@ -619,7 +621,8 @@ void App::handleProfileContextMenuClick(MousePosition position, bool inRaid) {
     const auto external = inRaid ? openedRaidSceneContainerId_ : openedBaseGroundContainerId_;
     const bool stash = !inRaid && profileStashInteractive();
     const auto hit = profileAssetHitAt(gameSession_.profileForInventoryPresentation(), sourcePoint, stash,
-                                     external, &profilePresentation_, activeProfileCanvas());
+                                     external, &profilePresentation_, activeProfileCanvas(),
+                                     inRaid && external ? &gameSession_ : nullptr);
     const auto actions = availableProfileItemActions(id, inRaid);
     const bool stillAvailable = hit && hit->asset && hit->asset->instanceId == id &&
         std::any_of(actions.begin(), actions.end(),
@@ -742,7 +745,8 @@ void App::updateProfileItemContext(float seconds) {
         // Hit-test only on actual pointer/content/view changes. A stationary
         // hover does not rescan the warehouse or rebuild its information.
         const auto hit = profileAssetHitAt(profile, {point.x, point.y}, stash,
-                                          external, &profilePresentation_, activeProfileCanvas());
+                                          external, &profilePresentation_, activeProfileCanvas(),
+                                          raid && external ? &gameSession_ : nullptr);
         const auto id = hit && hit->asset ? hit->asset->instanceId : 0;
         if (id != profileItemHover_.instanceId ||
             (profileItemHoverSource_ && !profileDragSourceMatches(profile, *profileItemHoverSource_))) {
@@ -764,7 +768,7 @@ void App::renderProfileItemCard(bool includeStash, bool inRaid) {
         !profileDragSourceMatches(gameSession_.profileForInventoryPresentation(), *profileItemHoverSource_)) return;
     const auto &profile = gameSession_.profileForInventoryPresentation();
     const auto *asset = profile.assets.find(profileItemHover_.instanceId);
-    if (!asset) return;
+    if (!asset || (inRaid && !gameSession_.raidSearchKnown(asset->instanceId))) return;
     if (!profileItemCardValid_ || profileItemCardRevision_ != profile.revision ||
         profileItemCardWeaponSlot_ != gameSession_.activeAlphaWeaponSlot()) {
         const auto &content = publishedContentRegistry();

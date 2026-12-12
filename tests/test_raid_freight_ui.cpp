@@ -143,7 +143,7 @@ protected:
         ASSERT_NE(room, pending.interiors.end());
         for (const auto &[id, asset] : session().profile().assets.records()) {
             const auto *location = std::get_if<RaidSceneContainerAssetLocation>(&asset.location);
-            if (id != crate && location && location->spaceId == room->id) original = id;
+            if (id != crate && location && location->spaceId == room->id && !session().isRaidPickBox(id)) original = id;
         }
         ASSERT_NE(original, 0U);
         const auto entrance = room->exteriorEntrance;
@@ -159,6 +159,11 @@ protected:
     }
     void tick(int count = 1) {
         for (int step = 0; step < count; ++step) Access::frame(*app, 0.1F);
+    }
+    void finishFreightSearch() {
+        ASSERT_EQ(Access::external(*app), crate);
+        for (int step = 0; step < 20 && !session().raidSearchComplete(crate); ++step) tick();
+        ASSERT_TRUE(session().raidSearchComplete(crate));
     }
     void tap(SDL_Scancode scancode) {
         key(scancode, true);
@@ -247,6 +252,7 @@ TEST_F(RaidFreightUiTest, ReleaseAndMapResetProgressThenHoldOpensExactCrateAndTr
     EXPECT_EQ(Access::external(*app), crate);
     EXPECT_FALSE(Access::capture(*app));
     EXPECT_TRUE(session().profile().pendingRaid->sealedFreightCrate->unlocked);
+    ASSERT_NO_FATAL_FAILURE(finishFreightSearch());
     ASSERT_NO_FATAL_FAILURE(capture(1920, 1080, "freight-open-1920-zh.bmp"));
 
     const auto compartment = ProfileContainerId::compartment(crate, 0);
@@ -283,6 +289,7 @@ TEST_F(RaidFreightUiTest, RaidFieldKitShowsOnlyUnlockedFreightAndDragsSupplyInto
     Access::frame(*app);
     ASSERT_TRUE(Access::kitActive(*app));
     ASSERT_EQ(Access::external(*app), crate);
+    ASSERT_NO_FATAL_FAILURE(finishFreightSearch());
     Access::render(*app);
     ASSERT_TRUE(SDL_RenderPresent(renderer));
     const auto &page = Access::projection(*app);

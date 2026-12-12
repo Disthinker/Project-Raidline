@@ -154,6 +154,7 @@ TEST(ProfileStateTest, NewPublishedProfileCreatesLegacyCatalogAndExcludesPurchas
             definition.definitionId == ItemDefinitionId{"item.medical.bandage_roll_basic"} ||
             definition.definitionId == kExpanding545AmmunitionId ||
             definition.definitionId == kFreightCrateKeyId ||
+            definition.definitionId == kRaidLockpickId ||
             definition.definitionId == kRaidFuelCanId ||
             definition.definitionId == kArmorRepairBlueprintId ||
             definition.definitionId == kHospitalFloorplanItemId ||
@@ -202,6 +203,26 @@ TEST(ProfileStateTest, SuppressorIsNeverGrantedByNewOrCompatibilityWarehouseCata
     EXPECT_TRUE(repeated.alreadyGranted);
     EXPECT_EQ(profileStateFingerprint(developer), after);
     EXPECT_EQ(count(developer), 0);
+}
+
+TEST(ProfileStateTest, LockpickIsNotBackfilledByLegacyOrDeveloperGrants)
+{
+    const auto &content = publishedContentRegistry();
+    const auto hasLockpick = [](const ProfileState &profile)
+    {
+        const auto &records = profile.assets.records();
+        return std::any_of(records.begin(), records.end(),
+            [](const auto &entry) { return entry.second.definitionId == kRaidLockpickId; });
+    };
+    auto legacy = makeNewPublishedProfile("lockpick-legacy", content);
+    legacy.committedTransactions.erase("bootstrap.warehouse_catalog.content_54");
+    const auto grant = grantPublishedWarehouseCatalog(legacy, content);
+    ASSERT_TRUE(grant.succeeded) << grant.message;
+    EXPECT_EQ(grant.addedDefinitionCount, 0U);
+    EXPECT_FALSE(hasLockpick(legacy));
+    auto developer = makeNewAlphaProfile("lockpick-developer", content);
+    ASSERT_TRUE(grantDeveloperWarehouseCatalog(developer, content).succeeded);
+    EXPECT_FALSE(hasLockpick(developer));
 }
 
 TEST(ProfileStateTest, ContentBetaLoadoutWeightSeparatesLightAndHeavyExtraction)

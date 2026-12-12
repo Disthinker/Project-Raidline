@@ -621,6 +621,7 @@ void GameSession::completePreparedPlayerTransition(const std::shared_ptr<Prepare
     if(!prepared)return;
     if(prepared->kind==PreparedPlayerTransition::Kind::Deploy) {
     freightUnlock_ = {};
+    raidSearch_.reset();
     freightBreach_ = {};
     if (basePlayerWorld_)
         basePlayerWorld_->commitThrownIllumination({});
@@ -663,6 +664,7 @@ void GameSession::completePreparedPlayerTransition(const std::shared_ptr<Prepare
     if(prepared->requirePhysicalRelease)cancelPlayerControlIntent();
     } else if(prepared->kind==PreparedPlayerTransition::Kind::RaidSettlement) {
     freightUnlock_ = {};
+    raidSearch_.reset();
     freightBreach_ = {};
     cancelWeaponLightInput();
     world_->commitNoiseDecoy({});

@@ -661,9 +661,9 @@ public:
     [[nodiscard]] std::optional<GrenadeLanding> previewGrenade(Vec2, const GrenadeUseDefinition &) const;
     void commitGrenade(RaidGrenadeRuntime prepared) noexcept;
     [[nodiscard]] std::span<const RaidVolatileBarrelView> volatileBarrels() const noexcept
-    { return inOutdoorRaidSpace() ? std::span<const RaidVolatileBarrelView>{volatileBarrels_} : std::span<const RaidVolatileBarrelView>{}; }
+    { return inVolatileBarrelSpace() ? std::span<const RaidVolatileBarrelView>{volatileBarrels_} : std::span<const RaidVolatileBarrelView>{}; }
     [[nodiscard]] bool hasPendingRaidExplosion() const noexcept
-    { return grenade_.pendingExplosion().has_value() || (!pendingBarrelIds_.empty() && inOutdoorRaidSpace()); }
+    { return grenade_.pendingExplosion().has_value() || (!pendingBarrelIds_.empty() && inVolatileBarrelSpace()); }
     [[nodiscard]] std::optional<GrenadeExplosionPlan> prepareGrenadeExplosion() const;
     [[nodiscard]] bool validatePreparedGrenadeExplosion(const GrenadeExplosionPlan &) const;
     [[nodiscard]] bool commitPreparedGrenadeExplosion(const GrenadeExplosionPlan &);
@@ -1046,6 +1046,7 @@ private:
     void collectFireDamage(Vec2 point, CombatTargetId, double &credit, double from, double until, std::size_t firstPulse);
     [[nodiscard]] bool validateAreaDamageTargets(std::span<const GrenadeEnemyDamage>) const;
     void applyAreaDamageTargets(std::span<const GrenadeEnemyDamage>);
+    [[nodiscard]] bool inVolatileBarrelSpace() const noexcept;
     std::vector<RaidVolatileBarrelView> volatileBarrels_;
     std::vector<BallisticBlocker> intactBarrelTargets_;
     std::vector<std::uint32_t> pendingBarrelIds_;

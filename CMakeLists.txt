@@ -528,6 +528,8 @@ add_library(raidline_services STATIC
     src/game_flow.h
     src/game_session.cpp
     src/game_session_raid_interactions.cpp
+    src/raid_search.h
+    src/raid_search.cpp
     src/game_session_player_equipment.cpp
     src/game_session_persistence.cpp
     src/game_session_developer_tuning.cpp
@@ -568,6 +570,8 @@ add_library(raidline_sdl_client STATIC
     src/hybrid_ground_fire.cpp
     src/vfx_ignition.cpp
     src/vfx_fire_bottle.cpp
+    src/vfx_fire_light.cpp
+    src/vfx_flare.cpp
     src/smoke_screen_vfx.cpp
     src/field_pixel_effects.cpp
     src/app_throwable.cpp
@@ -585,6 +589,7 @@ add_library(raidline_sdl_client STATIC
     src/app_tactical_map.cpp
     src/app_raid_visibility.cpp
     src/app_raid_scene.cpp
+    src/app_raid_search.cpp
     src/app_profile_render.cpp
     src/app_navigation.cpp
     src/app_item_details.cpp
@@ -712,6 +717,9 @@ add_library(raidline_sdl_client STATIC
     src/ui_pixel_font.cpp
     src/ui_text_renderer.cpp
     src/ui_text_renderer.h
+    src/ui_raid_search.cpp
+    src/ui_raid_search_marks.cpp
+    src/ui_raid_search.h
     src/ui_field_canvas.cpp
     src/ui_field_canvas.h
     src/ui_field_ledger.h

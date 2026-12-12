@@ -743,6 +743,13 @@ void hashRaidIdentity(std::uint64_t &hash, const ProfileState &profile) noexcept
         hashBytes(hash, "freight-key-loot-v1");
         hashBytes(hash, *raid.freightKeyLootSlotId);
     }
+    if (raid.pickBox)
+    {
+        hashBytes(hash, "office-lockbox-v1");
+        hashInteger(hash, raid.pickBox->containerAssetId);
+        hashInteger(hash, raid.pickBox->unlocked ? 1U : 0U);
+        hashInteger(hash, raid.pickBox->attempts);
+    }
     if (raid.sealedFreightCrate)
     {
         hashBytes(hash, "sealed-freight-crate-v1");

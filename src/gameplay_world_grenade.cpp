@@ -1,5 +1,8 @@
 #include "gameplay_world.h"
 #include "grenade_damage.h"
+#ifndef NDEBUG
+#include "developer_test_range.h"
+#endif
 #include <algorithm>
 #include <cmath>
 
@@ -88,6 +91,17 @@ void GameplayWorld::commitGrenade(RaidGrenadeRuntime prepared) noexcept
         raidSession_.update(0,false,false,false,false,false);
     }
 }
+bool GameplayWorld::inVolatileBarrelSpace() const noexcept
+{
+#ifndef NDEBUG
+    // Only this isolated room owns an indoor barrel. Never expose it in
+    // the entry space or move a production barrel inside a building.
+    if (developerRange_ && interiors_.size() == 1 && interiors_.front().id.value() == kDeveloperLightEffectRoomId)
+        return activeInteriorIndex_ == 0;
+#endif
+    return inOutdoorRaidSpace();
+}
+
 bool GameplayWorld::queueDeveloperBarrelExplosion()
 {
 #ifdef NDEBUG
@@ -95,7 +109,7 @@ bool GameplayWorld::queueDeveloperBarrelExplosion()
 #else
     // Only the isolated, single-barrel range may stand in for a hit. The usual
     // prepare/validate/commit path still owns damage, removal and presentation.
-    if (!developerRange_ || !raidSession_.isActive() || !inOutdoorRaidSpace() ||
+    if (!developerRange_ || !raidSession_.isActive() || !inVolatileBarrelSpace() ||
         volatileBarrels_.size() != 1 || volatileBarrels_.front().spent || !pendingBarrelIds_.empty())
         return false;
     pendingBarrelIds_.push_back(volatileBarrels_.front().id);
@@ -111,7 +125,7 @@ std::optional<GrenadeExplosionPlan> GameplayWorld::prepareGrenadeExplosion() con
         plan.explosion = *grenade_.pendingExplosion();
     else
     {
-        if (!inOutdoorRaidSpace() || pendingBarrelIds_.empty()) return std::nullopt;
+        if (!inVolatileBarrelSpace() || pendingBarrelIds_.empty()) return std::nullopt;
         plan.barrelId = pendingBarrelIds_.front();
         const auto barrel = std::ranges::find(volatileBarrels_, plan.barrelId, &RaidVolatileBarrelSpawn::id);
         if (barrel == volatileBarrels_.end() || barrel->spent) return std::nullopt;
@@ -166,7 +180,7 @@ bool GameplayWorld::validatePreparedGrenadeExplosion(const GrenadeExplosionPlan 
        !samePoint(player_.position(),plan.playerPosition) || player_.health()!=plan.playerHealth)return false;
     if (plan.barrelId)
     {
-        if (!inOutdoorRaidSpace() || pendingBarrelIds_.empty() || pendingBarrelIds_.front() != plan.barrelId ||
+        if (!inVolatileBarrelSpace() || pendingBarrelIds_.empty() || pendingBarrelIds_.front() != plan.barrelId ||
             plan.explosion.id != barrelExplosionId(plan.barrelId)) return false;
         const auto barrel = std::ranges::find(volatileBarrels_, plan.barrelId, &RaidVolatileBarrelSpawn::id);
         if (barrel == volatileBarrels_.end() || barrel->spent || !samePoint(barrel->center, plan.explosion.landing.point) ||

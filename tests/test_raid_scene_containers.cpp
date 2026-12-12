@@ -37,7 +37,9 @@ protected:
         owned = p.assets.create(content.item(alpha_content::medkit), StoredAssetLocation{ProfileContainerId::compartment(bag,0),{0,0}});
         baseline = assetHash(p.assets);
         ASSERT_TRUE(executeDeploy(p, content, {"scene-raid","scene-settle",9917,frontier},{p.revision,"scene-deploy"}).succeeded);
-        const auto ids = boxes(p); ASSERT_EQ(ids.size(),3U); box=ids.front();
+        const auto ids = boxes(p); ASSERT_EQ(ids.size(),4U); box=ids.front();
+        ASSERT_TRUE(p.pendingRaid->pickBox);
+        EXPECT_EQ(ids.back(), p.pendingRaid->pickBox->containerAssetId);
         const auto scene=std::get<RaidSceneContainerAssetLocation>(p.assets.find(box)->location);
         access = {box, scene.spaceId, scene.position};
         access.observation=observeFrozenRaidInterior(p,scene.spaceId,scene.position);

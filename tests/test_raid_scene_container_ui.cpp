@@ -1,5 +1,6 @@
 #include "test_software_render_target.h"
 #include "app.h"
+#include "raid_camera.h"
 #include "raid_lifecycle.h"
 #include "profile_ui_test_wait.h"
 #include "test_temp_directory.h"
@@ -15,10 +16,26 @@
 struct RaidSceneContainerUiTestAccess {
     static GameFlow &flow(App &a) { return a.gameFlow_; }
     static void frame(App &a, float dt=0) { a.windowHasInputFocus_=true; a.processEvents(); a.update(dt); a.input_.endFrame(); }
+    static void anchor(App &a) {
+        a.worldAimPointerAnchor_ = raidWorldToScreen(
+            a.gameSession_.world().weaponAimWorldPosition(), a.raidWorldCameraOffset());
+    }
     static bool capture(App &a) { return a.shouldCaptureWorldPointer(); }
     static bool open(App &a) { return a.inventoryOverlayState_.isOpen(); }
     static auto external(App &a) { return a.openedRaidSceneContainerId_; }
     static bool drag(App &a) { return a.profileInventoryInteraction_.pointerGestureActive(); }
+    static AssetInstanceId hover(App &a, MousePosition point) {
+        a.windowHasInputFocus_ = a.uiPointerInside_ = true;
+        a.pointerWorldPosition_ = Vec2{point.x, point.y};
+        a.updateProfileItemContext(.5F);
+        return a.profileItemHover_.instanceId;
+    }
+    static void expectNoContext(App &a, MousePosition point) {
+        const auto before = a.uiMessage_;
+        a.handleProfileRightClick(point, true);
+        EXPECT_FALSE(a.profileContextMenu_);
+        EXPECT_EQ(a.uiMessage_, before);
+    }
     static void dragFrom(App &a, AssetInstanceId id) {
         const auto &p=a.gameSession_.profile(); const auto *asset=p.assets.find(id);
         const auto pos=std::get<StoredAssetLocation>(asset->location).origin;
@@ -49,6 +66,11 @@ struct RaidSceneContainerUiTestAccess {
 };
 namespace {
 using A=RaidSceneContainerUiTestAccess;
+void finishSearch(GameSession &session, AssetInstanceId root) {
+    for (int step = 0; step < 1024 && !session.raidSearchComplete(root); ++step)
+        session.advanceRaidSearch(.1F);
+    ASSERT_TRUE(session.raidSearchComplete(root));
+}
 void key(SDL_Scancode code) {
     SDL_Event e{}; e.type=SDL_EVENT_KEY_DOWN; e.key.scancode=code; e.key.down=true; ASSERT_TRUE(SDL_PushEvent(&e));
     e.type=SDL_EVENT_KEY_UP; e.key.down=false; ASSERT_TRUE(SDL_PushEvent(&e));
@@ -125,6 +147,12 @@ TEST(RaidLostWeaponPursuitUiTest, RealCorpsePanelRendersAndDragsOriginalGun)
     ASSERT_EQ(A::external(app), pursuit.corpseAssetId);
     ASSERT_TRUE(A::open(app));
     EXPECT_FALSE(A::capture(app));
+    EXPECT_FALSE(session.raidSearchKnown(gun));
+    A::pointer(app, InventoryPointerEventType::LeftButtonDown, {817, 137});
+    EXPECT_FALSE(A::drag(app));
+    A::pointer(app, InventoryPointerEventType::LeftButtonUp, {817, 137});
+    ASSERT_NO_FATAL_FAILURE(finishSearch(session, pursuit.corpseAssetId));
+    ASSERT_TRUE(session.raidSearchKnown(gun));
 
     const auto *review = std::getenv("RAIDLINE_PURSUIT_UI_REVIEW_DIR");
     for (const auto size : kUiWindowSizes)
@@ -216,11 +244,15 @@ protected:
         ASSERT_TRUE(const_cast<Player&>(session().world().player()).setPosition({center.x-half,center.y-half}));
     }
     Vec2 boxPosition() { return std::get<RaidSceneContainerAssetLocation>(session().profile().assets.find(box)->location).position; }
-    void SetUp() override {
+    void SetUp() override { enterScene(false); }
+    void enterScene(bool bringLockpick) {
         ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
         const auto &content=publishedContentRegistry();
         auto p=makeNewAlphaProfile("scene-ui",content);
         bag=p.assets.create(content.item(ItemDefinitionId{"item.container.backpack_expedition"}),EquippedAssetLocation{EquipmentSlotKind::Backpack});
+        if (bringLockpick)
+            static_cast<void>(p.assets.create(content.item(kRaidLockpickId),
+                StoredAssetLocation{ProfileContainerId::compartment(bag, 0), {0, 0}}));
         ASSERT_TRUE(SaveRepository{path}.save(p,content.contentVersion()).succeeded);
         app=std::make_unique<App>(); A::flow(*app).configurePersistence(path); ASSERT_TRUE(A::flow(*app).continueGame());
         ASSERT_TRUE(A::flow(*app).deploy(MapDefinitionId{"map.raid.frontier_exchange"}));
@@ -229,7 +261,7 @@ protected:
         GameplayInput enter; enter.interactJustPressed=true; A::flow(*app).update(enter,0);
         ASSERT_EQ(session().world().activeRaidSpaceId(),interior.id);
         for (const auto &[id,a]:session().profile().assets.records())
-            if (const auto *loc=std::get_if<RaidSceneContainerAssetLocation>(&a.location);loc && loc->spaceId==interior.id) box=id;
+            if (const auto *loc=std::get_if<RaidSceneContainerAssetLocation>(&a.location);loc && loc->spaceId==interior.id && !session().isRaidPickBox(id)) box=id;
         ASSERT_NE(box,0U); position(boxPosition()); A::frame(*app);
     }
     void TearDown() override {
@@ -257,6 +289,120 @@ protected:
         ASSERT_NE(box,0U); A::frame(*app);
     }
 };
+class RaidSceneLockUiTest : public RaidSceneContainerUiTest {
+protected:
+    void SetUp() override { enterScene(true); }
+    void wheel(float delta) {
+        SDL_Event event{};
+        event.type = SDL_EVENT_MOUSE_WHEEL;
+        event.wheel.y = delta;
+        ASSERT_TRUE(SDL_PushEvent(&event));
+        A::frame(*app);
+    }
+    void interact(bool down) {
+        SDL_Event event{};
+        event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        event.key.scancode = SDL_SCANCODE_F;
+        event.key.down = down;
+        ASSERT_TRUE(SDL_PushEvent(&event));
+        A::frame(*app);
+    }
+};
+
+TEST_F(RaidSceneLockUiTest, WorldWheelRoutesTapAndHoldToSeparateOfficeContainers) {
+    ASSERT_EQ(session().world().activeRaidSpaceId(), kRaidPickBoxOffice);
+    ASSERT_TRUE(session().profile().pendingRaid->pickBox);
+    const auto lock = session().profile().pendingRaid->pickBox->containerAssetId;
+    ASSERT_TRUE(session().raidLockpickCarried());
+    // Stand in the overlap. The unlocked desk is closer than the new box.
+    auto &world = const_cast<GameplayWorld &>(session().world());
+    for (const auto &enemy : world.enemies())
+        static_cast<void>(const_cast<Enemy &>(enemy).takeDamage(enemy.maxHealth()));
+    A::frame(*app, .01F);
+    position({360, 148});
+    GameplayInput aim;
+    const Vec2 target{410, 146};
+    aim.aimWorldPosition = target;
+    aim.aimWorldBounds = Rect{{}, world.raidSpaceWorldSize()};
+    world.update(aim, 0);
+    const auto previous = world.weaponAimWorldPosition();
+    aim.aimMotionDelta = Vec2{target.x - previous.x, target.y - previous.y};
+    world.update(aim, 0);
+    A::anchor(*app);
+    A::frame(*app);
+    ASSERT_EQ(session().raidSearchTargets(), (std::vector<AssetInstanceId>{box, lock}));
+    ASSERT_EQ(session().nearbyRaidSceneContainer(), box);
+
+    wheel(-1);
+    ASSERT_EQ(session().raidSearchFocus(), lock);
+    ASSERT_TRUE(session().raidFreightUnlock());
+    ASSERT_TRUE(session().raidFreightUnlock()->hasKey);
+    interact(true);
+    for (int step = 0; step < 10; ++step) A::frame(*app, .1F);
+    ASSERT_TRUE(session().raidFreightUnlock());
+    EXPECT_NEAR(session().raidFreightUnlock()->progress, .25F, 1e-4F);
+    interact(false);
+    EXPECT_FALSE(A::open(*app));
+    EXPECT_EQ(session().profile().pendingRaid->pickBox->attempts, 0U);
+
+    ASSERT_EQ(session().raidSearchTargets(), (std::vector<AssetInstanceId>{box, lock}))
+        << world.weaponAimWorldPosition().x << "," << world.weaponAimWorldPosition().y;
+    wheel(1);
+    ASSERT_EQ(session().raidSearchFocus(), box);
+    ASSERT_NO_FATAL_FAILURE(open());
+    key(SDL_SCANCODE_ESCAPE);
+    A::frame(*app);
+    ASSERT_FALSE(A::open(*app));
+    wheel(-1);
+    ASSERT_EQ(session().raidSearchFocus(), lock);
+    // A failed attempt needs a fresh press, never a second roll while held.
+    for (unsigned attempt = 1; attempt <= 16 && !A::open(*app); ++attempt) {
+        interact(true);
+        for (int step = 0; step < 39; ++step) A::frame(*app, .1F);
+        ASSERT_FALSE(A::open(*app));
+        ASSERT_EQ(session().profile().pendingRaid->pickBox->attempts, attempt - 1);
+        A::frame(*app, .1F);
+        A::frame(*app, .1F);
+        ASSERT_EQ(session().profile().pendingRaid->pickBox->attempts, attempt);
+        if (!A::open(*app)) EXPECT_GT(session().raidPickFailureSeconds(), 0.F);
+        interact(false);
+    }
+    ASSERT_EQ(A::external(*app), lock);
+    EXPECT_TRUE(session().profile().pendingRaid->pickBox->unlocked);
+    EXPECT_FALSE(session().profile().pendingRaid->sealedFreightCrate->unlocked);
+    EXPECT_TRUE(session().raidLockpickCarried());
+    EXPECT_NE(session().raidSearchCurrent(), 0U);
+}
+
+TEST_F(RaidSceneContainerUiTest, StationaryPointerRevealsItemAndReopeningRestartsOnlyUnfinishedItem) {
+    ASSERT_NO_FATAL_FAILURE(open());
+    const auto first = session().raidSearchCurrent();
+    ASSERT_NE(first, 0U);
+    const auto cell = std::get<StoredAssetLocation>(session().profile().assets.find(first)->location).origin;
+    const MousePosition point{808 + cell.x * 56.f + 8, 128 + cell.y * 56.f + 8};
+    ASSERT_EQ(A::hover(*app, point), 0U);
+    const auto revision = session().profile().revision;
+    for (int step = 0; step < 26 && !session().raidSearchKnown(first); ++step) A::frame(*app, .05F);
+    ASSERT_TRUE(session().raidSearchKnown(first));
+    EXPECT_EQ(session().profile().revision, revision);
+    EXPECT_EQ(A::hover(*app, point), first);
+    const auto second = session().raidSearchCurrent();
+    ASSERT_NE(second, 0U);
+    A::frame(*app, .1F);
+    ASSERT_GT(session().raidSearchElapsed(), 0.F);
+    key(SDL_SCANCODE_ESCAPE);
+    A::frame(*app);
+    ASSERT_FALSE(A::open(*app));
+    EXPECT_EQ(session().raidSearchCurrent(), 0U);
+    A::frame(*app, .1F);
+    ASSERT_NO_FATAL_FAILURE(open());
+    EXPECT_TRUE(session().raidSearchKnown(first));
+    EXPECT_FALSE(session().raidSearchKnown(second));
+    EXPECT_EQ(session().raidSearchCurrent(), second);
+    EXPECT_FLOAT_EQ(session().raidSearchElapsed(), 0.F);
+    EXPECT_EQ(A::hover(*app, point), first);
+}
+
 TEST_F(RaidSceneContainerUiTest, CorpseActualFEntryReleasesPointerAndReopensWithoutReroll)
 {
     corpse(); ASSERT_TRUE(session().world().pendingCorpseDeaths().empty());
@@ -267,6 +413,7 @@ TEST_F(RaidSceneContainerUiTest, CorpseActualFEntryReleasesPointerAndReopensWith
 TEST_F(RaidSceneContainerUiTest, CorpseActualQuickTransferDepositAndBilingualTitleKeepTheRoot)
 {
     corpse();open();
+    ASSERT_NO_FATAL_FAILURE(finishSearch(session(), box));
     const auto item=assetsInContainer(session().profile(),ProfileContainerId::compartment(box,0)).front()->instanceId;
     const auto initial=std::get<StoredAssetLocation>(session().profile().assets.find(item)->location).origin;
     A::quick(*app,{808+initial.x*56.0F+4,128+initial.y*56.0F+4}); ASSERT_TRUE(assetIsCarried(session().profile(),item));
@@ -328,6 +475,7 @@ TEST_F(RaidSceneContainerUiTest, CorpseChineseGridTitleMatchesReadableReferenceW
 TEST_F(RaidSceneContainerUiTest, CorpseControlRevokesPanelAndQueuedDragWithoutMutation)
 {
     corpse();open();const auto item=assetsInContainer(session().profile(),ProfileContainerId::compartment(box,0)).front()->instanceId;
+    ASSERT_NO_FATAL_FAILURE(finishSearch(session(), box));
     A::dragFrom(*app,item);ASSERT_TRUE(A::drag(*app));const auto hash=profileStateFingerprint(session().profile());
     static_cast<void>(const_cast<Player&>(session().world().player()).applyControl(1));
     SDL_Event e{};e.type=SDL_EVENT_MOUSE_BUTTON_UP;e.button.button=SDL_BUTTON_LEFT;e.button.x=400;e.button.y=400;ASSERT_TRUE(SDL_PushEvent(&e));A::frame(*app);
@@ -345,6 +493,7 @@ TEST_F(RaidSceneContainerUiTest, CorpseSpaceRoundTripClosesDragAndKeepsFinalPosi
 {
     corpse();open();const auto location=std::get<RaidCorpseContainerAssetLocation>(session().profile().assets.find(box)->location);
     const auto item=assetsInContainer(session().profile(),ProfileContainerId::compartment(box,0)).front()->instanceId;
+    ASSERT_NO_FATAL_FAILURE(finishSearch(session(), box));
     A::dragFrom(*app,item);const auto interior=session().profile().pendingRaid->interiors.front();
     position({interior.exteriorEntrance.position.x+interior.exteriorEntrance.size.x/2,interior.exteriorEntrance.position.y+interior.exteriorEntrance.size.y/2});
     GameplayInput transition;transition.interactJustPressed=true;A::flow(*app).update(transition,0);A::frame(*app);
@@ -366,18 +515,49 @@ TEST_F(RaidSceneContainerUiTest, RealFEntryReleasesPointerAndEscapeReopensWithou
 }
 TEST_F(RaidSceneContainerUiTest, LeavingRangeRevokesActualPanelAndDragBeforeQueuedRelease) {
     open(); const auto item=assetsInContainer(session().profile(),ProfileContainerId::compartment(box,0)).front()->instanceId;
+    ASSERT_NO_FATAL_FAILURE(finishSearch(session(), box));
     A::dragFrom(*app,item); ASSERT_TRUE(A::drag(*app)); const auto hash=profileStateFingerprint(session().profile());
     auto far=boxPosition(); far.x+=100; position(far);
     SDL_Event e{}; e.type=SDL_EVENT_MOUSE_BUTTON_UP; e.button.button=SDL_BUTTON_LEFT; e.button.x=400; e.button.y=400; ASSERT_TRUE(SDL_PushEvent(&e));
     A::frame(*app); EXPECT_FALSE(A::open(*app)); EXPECT_FALSE(A::external(*app)); EXPECT_FALSE(A::drag(*app));
     EXPECT_EQ(profileStateFingerprint(session().profile()),hash); EXPECT_TRUE(A::capture(*app));
 }
+TEST_F(RaidSceneContainerUiTest, UnknownFootprintBlocksEveryPointerActionUntilRevealed) {
+    ASSERT_NO_FATAL_FAILURE(open());
+    const auto item = session().raidSearchCurrent();
+    ASSERT_NE(item, 0U);
+    ASSERT_FALSE(session().raidSearchKnown(item));
+    const auto &location = std::get<StoredAssetLocation>(session().profile().assets.find(item)->location);
+    ASSERT_EQ(location.container, ProfileContainerId::compartment(box, 0));
+    const MousePosition point{808 + location.origin.x * 56.f + 3, 128 + location.origin.y * 56.f + 3};
+    const auto before = profileStateFingerprint(session().profile());
+    ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, 1280, 720)) << SDL_GetError();
+    ASSERT_TRUE(A::renderer(*app, renderer));
+    A::paint(*app, UiLanguage::SimplifiedChinese);
+    ASSERT_TRUE(SDL_RenderPresent(renderer));
+    Uint8 r{}, g{}, b{}, alpha{};
+    ASSERT_TRUE(SDL_ReadSurfacePixel(surface, int(point.x), int(point.y), &r, &g, &b, &alpha));
+    EXPECT_EQ(SDL_MapSurfaceRGBA(surface,r,g,b,alpha), SDL_MapSurfaceRGBA(surface,232,192,137,255));
+    EXPECT_EQ(A::hover(*app, point), 0U);
+    A::expectNoContext(*app, point);
+    A::pointer(*app, InventoryPointerEventType::LeftButtonDown, point);
+    A::pointer(*app, InventoryPointerEventType::Motion, {301, 180});
+    EXPECT_FALSE(A::drag(*app));
+    A::pointer(*app, InventoryPointerEventType::LeftButtonUp, {301, 180});
+    A::quick(*app, point);
+    EXPECT_EQ(profileStateFingerprint(session().profile()), before);
+    ASSERT_NO_FATAL_FAILURE(finishSearch(session(), box));
+    EXPECT_EQ(A::hover(*app, point), item);
+    EXPECT_EQ(profileStateFingerprint(session().profile()), before);
+}
+
 TEST_F(RaidSceneContainerUiTest, QuickTransferUsesTheActualExternalGridAndSupportsPutBack) {
     open(); const auto item=assetsInContainer(session().profile(),ProfileContainerId::compartment(box,0)).front()->instanceId;
     const auto *asset=session().profile().assets.find(item); const auto origin=std::get<StoredAssetLocation>(asset->location).origin;
     const auto definition=asset->definitionId;
     const auto boxedQuantity=[&] { std::uint32_t total{}; for (const auto *a:assetsInContainer(session().profile(),ProfileContainerId::compartment(box,0))) if (a->definitionId==definition) total+=a->quantity; return total; };
     const auto originalQuantity=boxedQuantity();
+    ASSERT_NO_FATAL_FAILURE(finishSearch(session(), box));
     A::quick(*app,{808+origin.x*56.0F+4,128+origin.y*56.0F+4});
     EXPECT_TRUE(assetIsCarried(session().profile(),item));
     const auto *after=session().profile().assets.find(item); ASSERT_NE(after,nullptr);
@@ -387,6 +567,7 @@ TEST_F(RaidSceneContainerUiTest, QuickTransferUsesTheActualExternalGridAndSuppor
     A::bagTab(*app); A::quick(*app,{282+stored.origin.x*56.0F+4,152+stored.origin.y*56.0F+4});
     EXPECT_FALSE(assetIsCarried(session().profile(),item));
     EXPECT_EQ(boxedQuantity(),originalQuantity);
+    EXPECT_TRUE(session().raidSearchComplete(box));
     if (session().profile().assets.find(item)) EXPECT_EQ(raidSceneContainerRoot(session().profile(),item),box);
     EXPECT_TRUE(validateProfileState(session().profile(),publishedContentRegistry()).valid);
 }

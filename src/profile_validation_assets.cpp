@@ -218,7 +218,12 @@ ProfileValidationResult validateOwnership(
             if (isSealed && (map.id != kFreightCrateMapId || scene->spaceId != kFreightCrateSpaceId ||
                 interior->lootSlots.size() < 4U || interior->lootSlots[3].id != kFreightCrateSlotId))
                 return {false, "sealed freight crate placement is invalid"};
-            const Vec2 origin = interior->lootSlots[isSealed ? 3U : 0U].position;
+            const auto &pickBox = profile.pendingRaid->pickBox;
+            const bool isPickBox = pickBox && pickBox->containerAssetId == id;
+            if (isPickBox && (isSealed || scene->spaceId != kRaidPickBoxOffice || map.id != kFreightCrateMapId ||
+                !sealed || (pickBox->unlocked && !pickBox->attempts)))
+                return {false, "office lockbox placement is invalid"};
+            const Vec2 origin = isPickBox ? kRaidPickBoxPosition : interior->lootSlots[isSealed ? 3U : 0U].position;
             if (scene->position.x != origin.x || scene->position.y != origin.y)
                 return {false, "Raid scene container frozen placement is invalid"};
             continue;

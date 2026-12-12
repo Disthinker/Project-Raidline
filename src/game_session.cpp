@@ -418,6 +418,7 @@ void GameSession::updateAlphaRaid(
     if (!developerRange_ && !profile_.pendingRaid.has_value())
     {
         freightUnlock_ = {};
+        raidSearch_.reset();
         freightBreach_ = {};
         alphaRaidActive_ = false;
         outpostRestorationObjectiveSecured_ = false;

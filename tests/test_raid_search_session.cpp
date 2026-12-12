@@ -1,0 +1,199 @@
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <string>
+
+#include "alpha_content_ids.h"
+#include "game_session.h"
+
+namespace
+{
+TEST(RaidSearchSessionTest, DurationUsesFiveTiersWithoutPricingQuestKeysAsJunk)
+{
+    const auto &content = publishedContentRegistry();
+    EXPECT_FLOAT_EQ(RaidSearch::itemSeconds(content.item(alpha_content::bandage)), .30F);
+    EXPECT_FLOAT_EQ(RaidSearch::itemSeconds(content.item(alpha_content::lootCola)), .45F);
+    EXPECT_FLOAT_EQ(RaidSearch::itemSeconds(content.item(ItemDefinitionId{"item.loot.cleaning_supplies"})), .60F);
+    EXPECT_FLOAT_EQ(RaidSearch::itemSeconds(content.item(alpha_content::lootElectronics)), .85F);
+    EXPECT_FLOAT_EQ(RaidSearch::itemSeconds(content.item(kFreightCrateKeyId)), .85F);
+    EXPECT_FLOAT_EQ(RaidSearch::itemSeconds(content.item(kFreightCrateSupplyId)), 1.20F);
+}
+
+class RaidSearchOfficeTest : public testing::Test
+{
+protected:
+    GameSession session;
+    AssetInstanceId box{}, locked{}, bag{}, first{}, second{};
+    static constexpr Vec2 desk{410, 190};
+
+    void stand(Vec2 center)
+    {
+        auto &player = const_cast<Player &>(session.world().player());
+        const float half = player.size() * .5F;
+        ASSERT_TRUE(player.setPosition({center.x - half, center.y - half}));
+        session.update({}, 0.F);
+    }
+
+    void SetUp() override
+    {
+        ASSERT_TRUE(session.startNewProfile("rummage"));
+        auto &profile = const_cast<ProfileState &>(session.profile());
+        bag = profile.assets.create(publishedContentRegistry().item(ItemDefinitionId{"item.container.backpack_expedition"}),
+                                    EquippedAssetLocation{EquipmentSlotKind::Backpack});
+        ASSERT_TRUE(session.deployAlpha(9917, MapDefinitionId{"map.raid.frontier_exchange"}));
+        ASSERT_TRUE(profile.pendingRaid);
+        ASSERT_TRUE(profile.pendingRaid->pickBox);
+        locked = profile.pendingRaid->pickBox->containerAssetId;
+        const auto &rooms = profile.pendingRaid->interiors;
+        const auto office = std::ranges::find_if(rooms, [](const auto &room) { return room.id == kRaidPickBoxOffice; });
+        ASSERT_NE(office, rooms.end());
+        const auto door = office->exteriorEntrance;
+        ASSERT_NO_FATAL_FAILURE(stand({door.position.x + door.size.x * .5F, door.position.y + door.size.y * .5F}));
+        GameplayInput enter;
+        enter.interactJustPressed = true;
+        session.update(enter, 0.F);
+        ASSERT_EQ(session.world().activeRaidSpaceId(), kRaidPickBoxOffice);
+        ASSERT_NO_FATAL_FAILURE(stand(desk));
+        for (const auto &[id, asset] : profile.assets.records())
+            if (const auto *loc = std::get_if<RaidSceneContainerAssetLocation>(&asset.location);
+                loc && loc->spaceId == kRaidPickBoxOffice && loc->position.x == desk.x && loc->position.y == desk.y)
+                box = id;
+        ASSERT_NE(box, 0U);
+        ASSERT_NE(box, locked);
+        ASSERT_TRUE(session.raidSceneContainerAvailable(box));
+        const auto grid = ProfileContainerId::compartment(box, 0);
+        const auto items = assetsInContainer(profile, grid);
+        ASSERT_EQ(items.size(), 2U);
+        const auto topLeft = profileAssetAtCell(profile, publishedContentRegistry(), grid, {0, 0});
+        ASSERT_TRUE(topLeft);
+        first = *topLeft;
+        second = items.front()->instanceId == first ? items.back()->instanceId : items.front()->instanceId;
+    }
+
+    float duration(AssetInstanceId id) const
+    {
+        return RaidSearch::itemSeconds(publishedContentRegistry().item(session.profile().assets.find(id)->definitionId));
+    }
+};
+
+TEST_F(RaidSearchOfficeTest, CarriesExtraTimeButDiscardsOnlyActiveProgressWhenInterrupted)
+{
+    const auto fingerprint = profileStateFingerprint(session.profile());
+    session.beginRaidSearch(box);
+    EXPECT_EQ(session.raidSearchCurrent(), first);
+    EXPECT_TRUE(session.raidSearchKnown(bag));
+    EXPECT_FALSE(session.raidSearchKnown(second));
+    session.advanceRaidSearch(duration(first) + .1F);
+    EXPECT_TRUE(session.raidSearchKnown(first));
+    EXPECT_EQ(session.raidSearchCurrent(), second);
+    EXPECT_NEAR(session.raidSearchElapsed(), .1F, 1e-5F);
+    session.endRaidSearch();
+    session.advanceRaidSearch(5.F);
+    session.beginRaidSearch(box);
+    EXPECT_EQ(session.raidSearchCurrent(), second);
+    EXPECT_FLOAT_EQ(session.raidSearchElapsed(), 0.F);
+    session.advanceRaidSearch(.2F);
+    ASSERT_NO_FATAL_FAILURE(stand({desk.x - 160.F, desk.y}));
+    session.advanceRaidSearch(5.F);
+    EXPECT_EQ(session.raidSearchCurrent(), 0U);
+    EXPECT_FALSE(session.raidSearchKnown(second));
+    ASSERT_NO_FATAL_FAILURE(stand(kRaidPickBoxPosition));
+    session.beginRaidSearch(locked);
+    session.advanceRaidSearch(5.F);
+    EXPECT_FALSE(session.raidSearchComplete(locked));
+    ASSERT_NO_FATAL_FAILURE(stand(desk));
+    session.beginRaidSearch(box);
+    EXPECT_EQ(session.raidSearchCurrent(), second);
+    session.advanceRaidSearch(duration(second));
+    EXPECT_TRUE(session.raidSearchComplete(box));
+    EXPECT_EQ(profileStateFingerprint(session.profile()), fingerprint);
+}
+
+TEST_F(RaidSearchOfficeTest, RejectsUnopenedAndClosedRootsEvenWhenWithinReach)
+{
+    const auto &profile = session.profile();
+    const auto initial = profileStateFingerprint(profile);
+    const InventoryMoveCommand take{first, 0, {ProfileContainerId::compartment(bag, 0), {0, 0}},
+                                    profile.assets.find(first)->orientation};
+    EXPECT_FALSE(session.queryRaidSceneContainerInventory(box, take).canCommit);
+    EXPECT_FALSE(session.executeRaidSceneContainerInventory(box, take, "unopened").succeeded);
+    EXPECT_EQ(profileStateFingerprint(profile), initial);
+
+    session.beginRaidSearch(box);
+    session.advanceRaidSearch(duration(first));
+    ASSERT_TRUE(session.queryRaidSceneContainerInventory(box, take).canCommit);
+    session.endRaidSearch();
+    ASSERT_TRUE(session.raidSceneContainerAvailable(box));
+    ASSERT_TRUE(session.raidSearchKnown(first));
+    EXPECT_FALSE(session.queryRaidSceneContainerInventory(box, take).canCommit);
+    EXPECT_FALSE(session.executeRaidSceneContainerInventory(box, take, "closed").succeeded);
+    EXPECT_EQ(profileStateFingerprint(profile), initial);
+    session.beginRaidSearch(box);
+    EXPECT_TRUE(session.queryRaidSceneContainerInventory(box, take).canCommit);
+}
+
+TEST_F(RaidSearchOfficeTest, DeniesUnknownPreviewAndCommitThenAllowsTakeAndDepositDuringSearch)
+{
+    session.beginRaidSearch(box);
+    const auto &profile = session.profile();
+    const auto original = std::get<StoredAssetLocation>(profile.assets.find(first)->location);
+    const auto orientation = profile.assets.find(first)->orientation;
+    const InventoryMoveCommand take{first, 0, {ProfileContainerId::compartment(bag, 0), {0, 0}}, orientation};
+    const auto revision = profile.revision;
+    EXPECT_FALSE(session.queryRaidSceneContainerInventory(box, take).canCommit);
+    EXPECT_FALSE(session.executeRaidSceneContainerInventory(box, take, "early").succeeded);
+    EXPECT_EQ(profile.revision, revision);
+    session.advanceRaidSearch(duration(first) + .1F);
+    EXPECT_TRUE(session.queryRaidSceneContainerInventory(box, take).canCommit);
+    ASSERT_TRUE(session.executeRaidSceneContainerInventory(box, take, "take").succeeded);
+    const auto unseen = std::get<StoredAssetLocation>(profile.assets.find(second)->location);
+    const InventoryMoveCommand overlap{first, 0, unseen, orientation};
+    const auto beforeOverlap = profileStateFingerprint(profile);
+    EXPECT_FALSE(session.queryRaidSceneContainerInventory(box, overlap).canCommit);
+    EXPECT_FALSE(session.executeRaidSceneContainerInventory(box, overlap, "overlap").succeeded);
+    EXPECT_EQ(profileStateFingerprint(profile), beforeOverlap);
+
+    const InventoryMoveCommand deposit{first, 0, original, orientation};
+    ASSERT_TRUE(session.executeRaidSceneContainerInventory(box, deposit, "put-back").succeeded);
+    EXPECT_TRUE(session.raidSearchKnown(first));
+    EXPECT_FALSE(session.raidSearchKnown(second));
+    EXPECT_EQ(session.raidSearchCurrent(), second);
+    EXPECT_NEAR(session.raidSearchElapsed(), .1F, 1e-5F);
+    session.endRaidSearch();
+    session.beginRaidSearch(box);
+    EXPECT_EQ(session.raidSearchCurrent(), second);
+}
+
+TEST_F(RaidSearchOfficeTest, EmptyOnFirstOpenIsCompleteAndStaysCompleteAfterDeposit)
+{
+    // Arrange an empty fixture using the same physical access and transaction
+    // checks as ordinary storage, without opening a search in this session.
+    auto &profile = const_cast<ProfileState &>(session.profile());
+    const RaidSceneContainerAccess access{box, kRaidPickBoxOffice, desk,
+        session.world().raidObservation(), session.world().raidObservationKey()};
+    ASSERT_TRUE(raidSceneContainerAccessible(profile, access));
+    const auto &content = publishedContentRegistry();
+    const auto backpack = ProfileContainerId::compartment(bag, 0);
+    for (const auto item : {first, second})
+    {
+        const auto *asset = profile.assets.find(item);
+        ASSERT_NE(asset, nullptr);
+        const auto fit = findFirstProfileFit(profile, content, backpack, content.item(asset->definitionId), asset->orientation);
+        ASSERT_TRUE(fit);
+        const InventoryMoveCommand take{item, 0, {backpack, *fit}, asset->orientation};
+        ASSERT_TRUE(executeInventory(profile, content, take,
+            {profile.revision, "clear-" + std::to_string(item)}, &access).succeeded);
+    }
+    EXPECT_FALSE(session.raidSearchComplete(box));
+    session.beginRaidSearch(box);
+    EXPECT_TRUE(session.raidSearchComplete(box));
+    EXPECT_EQ(session.raidSearchCurrent(), 0U);
+    const InventoryMoveCommand put{first, 0, {ProfileContainerId::compartment(box, 0), {0, 0}},
+                                   profile.assets.find(first)->orientation};
+    ASSERT_TRUE(session.executeRaidSceneContainerInventory(box, put, "deposit").succeeded);
+    session.endRaidSearch();
+    session.beginRaidSearch(box);
+    EXPECT_TRUE(session.raidSearchComplete(box));
+    EXPECT_TRUE(session.raidSearchKnown(first));
+}
+}

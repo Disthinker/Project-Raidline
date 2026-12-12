@@ -42,6 +42,7 @@
 #include "explosion_smoke_c.h"
 #include "hybrid_ground_fire.h"
 #include "vfx_ignition.h"
+#include "vfx_flare.h"
 #include "vfx_fire_bottle.h"
 #include "smoke_screen_vfx.h"
 #include "raid_blood_vfx.h"
@@ -587,6 +588,8 @@ private:
     void renderProfileItemCard(bool includeStash, bool inRaid);
     std::optional<AssetInstanceId> openedBaseGroundContainerId_;
     std::optional<AssetInstanceId> openedRaidSceneContainerId_;
+    bool selectRaidSearchTarget(int steps);
+    void renderRaidSearchMenu(bool visibilityPass);
     std::optional<BasePlacementState> basePlacementState_;
     std::optional<BaseFixedFacilityPlacementState>
         baseFixedFacilityPlacementState_;
@@ -737,6 +740,7 @@ private:
     std::optional<std::array<bool, 3>> savedRangeDeveloperSettings_;
     bool lightingConsoleEnabled_{};
     bool lightingIgnitionMenu_{};
+    bool lightingLightMenu_{};
     bool lightingConsoleObservation_{};
     bool lightingConsoleBlockers_{};
     float lightingConsoleAmbient_{0.25F};
@@ -777,6 +781,7 @@ private:
     PlayerDecorativeSmoke decorativeSmoke_;
     ExplosionSmokeC explosionSmoke_;
     VfxIgnition ignition_;
+    VfxFlare flare_;
     VfxFireBottle fireBottle_;
     HybridGroundFire hybridGroundFire_;
     unsigned developerFireCount_{};
@@ -790,6 +795,9 @@ private:
     std::size_t muzzleWeaponIndex_{};
     std::optional<AuthoredGunSprite> heldPlayerSprite();
     void samplePlayerMuzzle(float dt);
+    [[nodiscard]] const ThrownIlluminationSource *activeFlareSource() const;
+    [[nodiscard]] float flareLightPower() const;
+    void renderFireLighting(Rect visible, float brightness, bool base, const UiRaidVisibilityV6 *view);
     void sampleFieldFootfall(const GameplayInput &,float);
     [[nodiscard]] FootfallSurface footfallSurface(Vec2) const;
     std::span<const BallisticBlocker> muzzleBlockers() const;

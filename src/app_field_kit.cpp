@@ -1,4 +1,5 @@
 #include "app.h"
+#include "ui_raid_search.h"
 #include "content_registry.h"
 
 #include <algorithm>
@@ -449,6 +450,13 @@ void App::renderFieldKitContents(const ProfileState &profile, bool includeStash)
             SDL_RenderRect(renderer_,&rim);
         }
         for(const auto &item:grid.items) {
+            // Identification changes without a profile revision. Keep the cached
+            // layout but resolve the reveal state on every draw.
+            if (page.inRaid && page.external && !grid.carried && !gameSession_.raidSearchKnown(item.id)) {
+                ui_raid_search::drawUnknown(renderer_,item.bounds,c,item.id==gameSession_.raidSearchCurrent(),
+                                            gameSession_.raidSearchElapsed(),fieldKitReducedMotion_);
+                continue;
+            }
             if (const auto *asset=profile.assets.find(item.id)) {
                 const auto b=item.bounds;
                 const SDL_FRect inset{b.x+1,b.y+1,b.w-2,b.h-2};
@@ -514,7 +522,7 @@ void App::renderFieldKitDetail(const ProfileState &profile,float dt) {
         fieldKitDetailId_=0; fieldKitDetailProgress_=0; return;
     }
     const auto *asset=profile.assets.find(fieldKitDetailId_);
-    if (!asset) return;
+    if (!asset || (openedRaidSceneContainerId_ && !gameSession_.raidSearchKnown(fieldKitDetailId_))) return;
     const auto language=uiTextRenderer_.language();
     const bool zh=language==UiLanguage::SimplifiedChinese;
     const auto &def=publishedContentRegistry().item(asset->definitionId);
