@@ -75,6 +75,12 @@ std::vector<ProfileGridView> profileGridViews(
         // Personal grids are continuous and scroll as one module.
         if(panelClip) v.origin={}; else v.clamp();
         const auto c=v.clip();SDL_FRect clip{c.x,c.y,c.width,c.height};
+        if (canvas && externalContainerId && !panelClip) {
+            // The last 10x8 crate page is only two columns wide. Render and
+            // hit-test the same physical cells, leaving the padding inert.
+            clip.w=std::min(clip.w,(v.size.width-v.origin.x)*cell);
+            clip.h=std::min(clip.h,(v.size.height-v.origin.y)*cell);
+        }
         if(panelClip) {
             SDL_FRect intersection{};
             if(!SDL_GetRectIntersectionFloat(&clip,&*panelClip,&intersection))return;

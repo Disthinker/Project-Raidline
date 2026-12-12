@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 
 enum class EquipmentSlotKind;
+enum class FieldLootKind { Storage, Freight, PersonalEffects };
 
 [[nodiscard]] float fieldKitFoldProgress(float current, bool opening, float dt) noexcept;
 
@@ -20,9 +21,10 @@ public:
     UiFieldCanvas(const UiFieldCanvas&) = delete;
     UiFieldCanvas& operator=(const UiFieldCanvas&) = delete;
 
-    [[nodiscard]] bool draw(bool chinese, bool weapon = false, bool warehouse = true);
+    [[nodiscard]] bool draw(bool chinese, bool weapon = false, bool warehouse = true, bool raid = false);
     [[nodiscard]] bool drawSheet(bool chinese, bool warehouse, float progress,
-                                 const std::function<void()> &paintContents);
+                                 const std::function<void()> &paintContents, bool raid = false);
+    void drawLoot(FieldLootKind kind);
     // Extra display samples reuse this tick's world, page and upper HUD only.
     [[nodiscard]] bool beginFoldFrame();
     [[nodiscard]] bool endFoldFrame(float progress);

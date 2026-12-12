@@ -23,6 +23,9 @@ SDL_FRect personalInventoryTabRect(int tab)
 {
     return {42.0F + tab * 192.0F, 94, 184, 32};
 }
+SDL_FRect inventoryCompartmentRect(const UiFieldCanvas *canvas) {
+    return canvas ? canvas->bounds("tab-returns") : SDL_FRect{1004, 64, 136, 24};
+}
 SDL_FRect inventoryPageStatusRect(const UiFieldCanvas *canvas) {
     return canvas ? canvas->bounds("page-status") : SDL_FRect{880,94,188,26};
 }
@@ -197,7 +200,7 @@ bool App::handleProfilePresentationEvent(
             refresh();
             return true;
         }
-        if (external && contains(SDL_FRect{1004, 64, 136, 24}, point))
+        if (external && contains(inventoryCompartmentRect(canvas), point))
             if (const auto *owner = profile.assets.find(*external))
             {
                 const auto count = publishedContentRegistry()
@@ -276,7 +279,7 @@ bool App::handleProfilePresentationEvent(
                 if (v.rightPanel)
                     profilePresentation_.lastTarget = v.container;
     }
-    if (canvas && !includeStash && pageDelta) return true;
+    if (canvas && !includeStash && !external && pageDelta) return true;
     if (canvas && pageDelta)
         for (const auto &view : views)
             if (view.rightPanel) profilePresentation_.lastTarget = view.container;
@@ -341,7 +344,7 @@ void App::updateProfilePresentationHover(float deltaTime)
         !assetsInContainer(gameSession_.profileForInventoryPresentation(), ProfileContainerId::legacyOverflow()).empty())
         tab = 5;
     if (external &&
-        contains(SDL_FRect{1004, 64, 136, 24}, profilePresentationPointer_))
+        contains(inventoryCompartmentRect(canvas), profilePresentationPointer_))
         if (const auto *owner = gameSession_.profileForInventoryPresentation().assets.find(*external);
             owner && publishedContentRegistry()
                              .item(owner->definitionId)
@@ -401,7 +404,7 @@ void App::renderFieldKitToolbar(const ProfileInventoryViewport &view, bool hasRe
     const bool english = uiTextRenderer_.language() == UiLanguage::English;
     const auto button = [&](SDL_FRect rect, std::string_view label, bool enabled = true,
                             bool active = false, bool outline = true) {
-        const bool hover = enabled && profileStashInteractive() && windowHasInputFocus_ &&
+        const bool hover = enabled && (profileStashInteractive() || raidFieldKitOpen()) && windowHasInputFocus_ &&
                            pointerWorldPosition_ && uiPointerInside_ && uiContains(rect,*pointerWorldPosition_);
         if (outline) {
             SDL_SetRenderDrawColor(renderer_,hover || active ? 98 : 56,hover || active ? 73 : 51,hover || active ? 56 : 45,255);
@@ -414,6 +417,11 @@ void App::renderFieldKitToolbar(const ProfileInventoryViewport &view, bool hasRe
         uiTextRenderer_.renderBox(renderer_,{rect.x+2,rect.y+1,rect.w-4,rect.h-1},
                                   label,{size,UiTextAlign::Center,1});
     };
+    const auto &page = fieldKitProjection_;
+    if (page.external && page.compartmentCount > 1)
+        button(inventoryCompartmentRect(canvas),
+               fmt::format(fmt::runtime(english ? "Comp. {} / {}" : "分区 {} / {}"),
+                           page.view.externalCompartment + 1, page.compartmentCount), true, true);
     if (hasReturns)
         button(inventoryReturnsRect(canvas), profilePresentation_.returns
             ? (english ? "Back to stash" : "返回仓储") : (english ? "Unassigned returns" : "待领取返还"),
@@ -471,7 +479,7 @@ void App::renderProfileInventoryToolbar(bool includeStash, bool inRaid,
                                    .item(owner->definitionId)
                                    .containerCompartments.size();
             renderFoundationButton(
-                3111, {1004, 64, 136, 24},
+                3111, inventoryCompartmentRect(nullptr),
                 fmt::format(fmt::runtime(uiTextRenderer_.language()==UiLanguage::English ? "COMP. {}/{}" : "COMPARTMENT {}/{}"),
                             profilePresentation_.externalCompartment + 1,
                             count),

@@ -980,7 +980,7 @@ void App::renderBase()
     renderBaseDefenseHud();
     // The inventory is already closed. This passive tail has no pointer or
     // navigation targets and never projects a warehouse beyond its boundary.
-    if (fieldKit_ && fieldKitOpenProgress_ > 0.f && !inventoryOverlayState_.isOpen() &&
+    if (fieldKit_ && !fieldKitProjection_.inRaid && fieldKitOpenProgress_ > 0.f && !inventoryOverlayState_.isOpen() &&
         !gameFlow_.activeBaseFacility() && !gameSession_.baseDefenseSaveBlocked() &&
         !gameSession_.baseDailySaveBlocked() &&
         fieldKitProjection_.profileId == gameSession_.profile().profileId) {
