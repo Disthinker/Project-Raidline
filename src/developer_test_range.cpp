@@ -1,6 +1,7 @@
 #include "developer_test_range.h"
 #include "game_flow.h"
 #include "alpha_content_ids.h"
+#include "raid_noise_decoy_runtime.h"
 #include <algorithm>
 #include <cmath>
 #include <type_traits>
@@ -84,6 +85,17 @@ bool equipLightingKit(ProfileState &profile, DeveloperLightingPreset preset)
 
 void configureLightingGeometry(RaidWorldConfig &config, DeveloperLightingPreset preset)
 {
+    if (isDeveloperIgnitionPreset(preset)) {
+        config.playerSpawn = kDeveloperLightingSpawn;
+        config.ballisticBlockers.clear();
+        if (preset == DeveloperLightingPreset::IgnitionBarrel)
+            config.volatileBarrels.push_back({1, kDeveloperIgnitionTarget});
+        if (preset == DeveloperLightingPreset::BottleCorner)
+            config.ballisticBlockers = {{101, {{865, 590}, {12, 210}}}, {102, {{715, 578}, {162, 12}}}};
+        if (preset == DeveloperLightingPreset::BottleDoor)
+            config.ballisticBlockers = {{101, {{865, 460}, {10, 161}}}, {102, {{865, 661}, {10, 159}}}};
+        return;
+    }
     if (preset == DeveloperLightingPreset::HybridFireMelee) {
         config.playerSpawn={646,559};
         config.ballisticBlockers={{101,{{922,387},{12,48}}}};
@@ -148,6 +160,9 @@ std::vector<ItemDefinitionId> developerRangeSupplies()
 
 bool GameSession::startDeveloperRange(std::optional<DeveloperLightingPreset> lighting)
 {
+#ifdef NDEBUG
+    if (isDeveloperIgnitionPreset(lighting)) return false;
+#endif
     if (profileUiCommitPending() || saveRepository_ || developerRange_ || profile_.pendingRaid) return false;
     RaidWorldConfig config;
     config.developerRange = true;
@@ -168,11 +183,12 @@ bool GameSession::startDeveloperRange(std::optional<DeveloperLightingPreset> lig
         if (!equipLightingKit(candidate,*lighting)) return false;
         const bool impact = isDeveloperImpactPreset(lighting);
         const bool day = *lighting == DeveloperLightingPreset::Day || *lighting == DeveloperLightingPreset::FourEffects ||
-                         *lighting == DeveloperLightingPreset::HybridFireMelee || impact;
+                         *lighting == DeveloperLightingPreset::HybridFireMelee || impact || isDeveloperIgnitionPreset(lighting);
         candidate.worldClock.elapsedWorldMinutes = (day ? 12 : 22) * kWorldMinutesPerHour;
         candidateWorld->setRaidDaylight(day);
         GameplayInput initial;
         initial.aimWorldPosition = impact ? kDeveloperImpactTargetCenter :
+            isDeveloperIgnitionPreset(lighting) ? kDeveloperIgnitionTarget :
             *lighting == DeveloperLightingPreset::HybridFireMelee ? kDeveloperFireCenters.front() : Vec2{985,640};
         initial.interactJustPressed = *lighting == DeveloperLightingPreset::DarkRoom ||
                                       *lighting == DeveloperLightingPreset::SmokeRoom;
@@ -185,6 +201,10 @@ bool GameSession::startDeveloperRange(std::optional<DeveloperLightingPreset> lig
     alphaRaidActive_ = true;
     state_ = GameSessionState::InRaid;
     developerLightingPreset_ = lighting;
+    if (isDeveloperIgnitionPreset(lighting)) {
+        developerIgnitionDelay_ = lighting == DeveloperLightingPreset::IgnitionBarrel ? 0.6F : 0.3F;
+        developerIgnitionThrowsLeft_ = lighting == DeveloperLightingPreset::BottleOverlap ? 2U : 1U;
+    }
     if (isDeveloperImpactPreset(lighting) || lighting == DeveloperLightingPreset::FourEffects)
         activeWeaponSlot_ = EquipmentSlotKind::SecondaryWeapon;
     if (lighting) synchronizeActiveAlphaWeapon();
@@ -202,7 +222,8 @@ bool GameSession::developerLightingDoorOpen() const noexcept
 bool GameSession::toggleDeveloperLightingDoor()
 {
     if (!developerLightingPreset_) return false;
-    const Rect door = developerLightingPreset_ == DeveloperLightingPreset::SmokeRoom
+    const Rect door = developerLightingPreset_ == DeveloperLightingPreset::SmokeRoom ||
+                      developerLightingPreset_ == DeveloperLightingPreset::BottleDoor
         ? kDeveloperSmokeDoor : kDeveloperLightingDoor;
     return world_->toggleDeveloperLightingDoor(door);
 }
@@ -215,14 +236,57 @@ bool GameSession::triggerDeveloperExplosionSmoke()
     if (!developerRange_ || !developerLightingPreset_ || isDeveloperImpactPreset(developerLightingPreset_) ||
         saveRepository_ || !canSelectThrowable()) return false;
     const auto& grenade=publishedContentRegistry().item(ItemDefinitionId{"item.throwable.frag_grenade_basic"});
-    constexpr Vec2 target{820,640};
-    const auto landing=world_->previewGrenade(target,*grenade.grenadeUse);
+    const auto landing=world_->previewGrenade(kDeveloperIgnitionTarget,*grenade.grenadeUse);
     if (!landing || std::hypot(landing->point.x-landing->origin.x,landing->point.y-landing->origin.y)
                     <= grenade.grenadeUse->radius) return false;
     auto runtime=world_->grenade();
     if (!runtime.start(*landing)) return false;
     world_->commitGrenade(std::move(runtime));
     return true;
+#endif
+}
+
+void GameSession::advanceDeveloperIgnition(float seconds)
+{
+#ifndef NDEBUG
+    if (!developerIgnitionThrowsLeft_ || !developerRange_ || saveRepository_ ||
+        !isDeveloperIgnitionPreset(developerLightingPreset_) || state_ != GameSessionState::InRaid ||
+        !world_->raidSession().isActive() || !std::isfinite(seconds) || seconds <= 0.0F) return;
+    developerIgnitionDelay_ -= seconds;
+    if (developerIgnitionDelay_ > 0.0F) return;
+    if (developerLightingPreset_ == DeveloperLightingPreset::IgnitionBarrel) {
+        // A player may already have hit the barrel during the lead-in.
+        developerIgnitionThrowsLeft_ = 0;
+        static_cast<void>(world_->queueDeveloperBarrelExplosion());
+        return;
+    }
+    if (!canSelectThrowable()) return;
+    if (developerLightingPreset_ == DeveloperLightingPreset::IgnitionGrenade) {
+        if (triggerDeveloperExplosionSmoke()) developerIgnitionThrowsLeft_ = 0;
+        return;
+    }
+
+    // Production inventory throws stay disabled in disposable ranges. Use the
+    // same landing query, active geometry, flight and timed area as a live raid.
+    auto fields = world_->fireZones();
+    if (!fields.canStart()) return;
+    const auto &use = *publishedContentRegistry().item(kRaidFireBottleItemId).fireZoneUse;
+    const auto &player = world_->player();
+    const float half = player.size() * 0.5F;
+    const Vec2 origin{player.position().x + half, player.position().y + half};
+    const bool second = developerLightingPreset_ == DeveloperLightingPreset::BottleOverlap &&
+                        developerIgnitionThrowsLeft_ == 1;
+    NoiseDecoyUseDefinition ray;
+    ray.range = use.maximumRange;
+    ray.flightSeconds = use.flightSeconds;
+    const auto hit = queryNoiseDecoyLanding(origin, second ? kDeveloperIgnitionOverlapTarget : kDeveloperIgnitionTarget,
+        world_->activeRaidSpaceId(), ray, world_->raidPresentationBlockers());
+    if (!hit || !fields.start({hit->origin, hit->point, hit->space, use})) return;
+    world_->commitFireZone(std::move(fields));
+    --developerIgnitionThrowsLeft_;
+    developerIgnitionDelay_ = 0.7F;
+#else
+    static_cast<void>(seconds);
 #endif
 }
 

@@ -29,7 +29,10 @@ inline std::optional<RangePanelAction> rangePanelActionAt(DeveloperPanelPoint po
 }
 
 enum class LightingConsoleAction {
-    Day, Night, DarkRoom, Impact, ImpactLarge, SmokeWind, Reset, Dim, Brighten, Observation, Blockers, Door, MuzzleCross, PreviousGun, NextGun, TipSmoke, ExhaleSmoke, SmokeRing, FourEffects, SmokeScreen, ExplosionSmoke, HybridFireMelee, FireLoad, Exit, Close
+    Day, Night, DarkRoom, Impact, ImpactLarge, SmokeWind, Reset, Dim, Brighten, Observation, Blockers, Door,
+    MuzzleCross, PreviousGun, NextGun, TipSmoke, ExhaleSmoke, SmokeRing, FourEffects, SmokeScreen,
+    ExplosionSmoke, HybridFireMelee, FireLoad, IgnitionMenu, Exit, Close,
+    IgnitionGrenade, IgnitionBarrel, BottleOpen, BottleCorner, BottleDoor, BottleOverlap, IgnitionBack
 };
 
 inline constexpr DeveloperPanelRect lightingConsoleMenuButton{352, 584, 576, 44};
@@ -61,16 +64,33 @@ inline constexpr DeveloperPanelRect lightingConsoleButton(LightingConsoleAction 
     case A::SmokeRing:   return {736, 478, 168, 32};
     case A::HybridFireMelee: return {376, 516, 168, 32};
     case A::FireLoad:          return {556, 516, 168, 32};
+    case A::IgnitionMenu:      return {736, 516, 168, 32};
     case A::Exit:        return {376, 554, 168, 44};
     case A::Reset:       return {556, 554, 168, 44};
     case A::Close:       return {736, 554, 168, 44};
+    case A::IgnitionGrenade: return {376, 205, 256, 44};
+    case A::IgnitionBarrel:  return {648, 205, 256, 44};
+    case A::BottleOpen:      return {376, 320, 256, 44};
+    case A::BottleCorner:    return {648, 320, 256, 44};
+    case A::BottleDoor:      return {376, 376, 256, 44};
+    case A::BottleOverlap:   return {648, 376, 256, 44};
+    case A::IgnitionBack:    return {376, 478, 528, 40};
     }
     return {};
 }
 
-inline std::optional<LightingConsoleAction> lightingConsoleActionAt(DeveloperPanelPoint point)
+inline std::optional<LightingConsoleAction> lightingConsoleActionAt(DeveloperPanelPoint point,
+                                                                   bool ignitionMenu = false)
 {
-    for (int i = 0; i <= static_cast<int>(LightingConsoleAction::Close); ++i) {
+    using A = LightingConsoleAction;
+    if (ignitionMenu) {
+        for (auto action : {A::IgnitionGrenade, A::IgnitionBarrel, A::BottleOpen, A::BottleCorner,
+                            A::BottleDoor, A::BottleOverlap, A::IgnitionBack, A::Exit, A::Reset, A::Close}) {
+            if (developerPanelContains(lightingConsoleButton(action), point)) return action;
+        }
+        return std::nullopt;
+    }
+    for (int i = 0; i <= static_cast<int>(A::Close); ++i) {
         const auto action = static_cast<LightingConsoleAction>(i);
         if (developerPanelContains(lightingConsoleButton(action), point)) return action;
     }

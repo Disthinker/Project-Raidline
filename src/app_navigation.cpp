@@ -43,6 +43,10 @@ bool App::handleScreenConfirm()
         transitioned = gameFlow_.state() == GameFlowState::Base;
         break;
     case GameFlowState::Base:
+        if (deploymentBoardReady_ && gameFlow_.activeBaseFacility() == BaseFacilityKind::RaidGate) {
+            handleDeploymentBoardKey(UiDeploymentBoard::Key::Accept);
+            break;
+        }
         transitioned =
             gameFlow_.activeBaseFacility() == BaseFacilityKind::RaidGate &&
             !lostRaidRecordsOpen_ &&
@@ -158,8 +162,7 @@ bool App::tryDeployFromBase(
             uiMessage_ = completion.message;
             if (!regionalMission && gameFlow_.activeBaseFacility() == BaseFacilityKind::RaidGate &&
                 !lostRaidRecordsOpen_ && !regionalOperationsOpen_) {
-                deploymentFeedback_ = completion.message;
-                deploymentUi_.feedbackScroll = 0;
+                setDeploymentFeedback(completion.message);
             }
             return;
         }

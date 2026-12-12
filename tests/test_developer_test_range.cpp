@@ -172,6 +172,126 @@ TEST(DeveloperRangeTest, DeathReturnsToBaseWithoutAResultAndProductionRaidReject
 }
 
 #ifndef NDEBUG
+namespace {
+void stepIgnitionRange(GameSession &session, unsigned frames = 1)
+{
+    GameplayInput input;
+    input.aimWorldPosition = kDeveloperIgnitionTarget;
+    constexpr float step = 0.05F;
+    for (unsigned i = 0; i < frames; ++i) {
+        session.advanceDeveloperIgnition(step);
+        session.update(input, step);
+    }
+}
+}
+
+TEST(DeveloperLightingRangeTest, IgnitionReplayCommitsOnlyOneExplosionPerSelection)
+{
+    raidline::test::TemporaryDirectory temp;
+    temp.claim("raidline-lighting-", "ignition");
+    GameFlow flow;
+    flow.configurePersistence(temp.path() / "test-profiles" / "lighting-console-v6");
+    for (const auto preset : {DeveloperLightingPreset::IgnitionGrenade, DeveloperLightingPreset::IgnitionBarrel}) {
+        const bool barrel = preset == DeveloperLightingPreset::IgnitionBarrel;
+        for (int replay = 0; replay < 2; ++replay) {
+            ASSERT_TRUE(flow.enterLightingRange(preset));
+            auto &session = flow.gameSession();
+            const auto &world = session.world();
+            ASSERT_EQ(world.volatileBarrels().size(), barrel ? 1U : 0U);
+            if (barrel) EXPECT_FALSE(world.volatileBarrels().front().spent);
+            EXPECT_TRUE(world.explosionsLastUpdate().empty());
+            unsigned count{};
+            bool sawFlight = false, sawFuse = false;
+            for (int frame = 0; frame < 80; ++frame) {
+                stepIgnitionRange(session);
+                sawFlight |= world.grenade().flight().has_value();
+                sawFuse |= world.grenade().fuse().has_value();
+                for (const auto &event : world.explosionsLastUpdate()) {
+                    ++count;
+                    EXPECT_EQ(event.volatileBarrel, barrel);
+                    EXPECT_EQ(event.space, world.activeRaidSpaceId());
+                    EXPECT_FLOAT_EQ(event.point.x, kDeveloperIgnitionTarget.x);
+                    EXPECT_FLOAT_EQ(event.point.y, kDeveloperIgnitionTarget.y);
+                }
+            }
+            EXPECT_EQ(sawFlight, !barrel);
+            EXPECT_EQ(sawFuse, !barrel);
+            EXPECT_EQ(count, 1U);
+            if (barrel) {
+                EXPECT_TRUE(world.volatileBarrels().front().spent);
+                EXPECT_FALSE(session.world().queueDeveloperBarrelExplosion());
+            }
+            EXPECT_FALSE(world.hasPendingRaidExplosion());
+            EXPECT_FALSE(session.profile().pendingRaid);
+            EXPECT_EQ(session.state(), GameSessionState::InRaid);
+        }
+    }
+    ASSERT_TRUE(flow.leaveDeveloperRange());
+    EXPECT_FALSE(flow.gameSession().developerLightingPreset());
+}
+
+TEST(DeveloperLightingRangeTest, BottleFlightUsesLiveCornerAndDoorCoverage)
+{
+    for (const auto preset : {DeveloperLightingPreset::BottleOpen, DeveloperLightingPreset::BottleCorner,
+                              DeveloperLightingPreset::BottleDoor}) {
+        SCOPED_TRACE(static_cast<int>(preset));
+        GameSession session;
+        ASSERT_TRUE(session.startDeveloperRange(preset));
+        const auto &world = session.world();
+        session.advanceDeveloperIgnition(0.0F);
+        EXPECT_FALSE(world.fireZones().flight());
+        stepIgnitionRange(session, 9);
+        ASSERT_TRUE(world.fireZones().flight());
+        EXPECT_TRUE(world.fireZones().zones().empty());
+        stepIgnitionRange(session, 12);
+        ASSERT_EQ(world.fireZones().zones().size(), 1U);
+        const auto &zone = world.fireZones().zones().front();
+        EXPECT_FLOAT_EQ(zone.point.x, kDeveloperIgnitionTarget.x);
+        EXPECT_FLOAT_EQ(zone.point.y, kDeveloperIgnitionTarget.y);
+        EXPECT_FLOAT_EQ(zone.radius, content().item(kRaidFireBottleItemId).fireZoneUse->radius);
+        EXPECT_FALSE(world.previewFireZone(kDeveloperIgnitionTarget, zone.use));
+        auto check = [&](Vec2 probe, bool visible) {
+            EXPECT_EQ(world.fireZoneReaches(zone, probe), visible);
+            const auto shape = world.fireZoneCoverage(zone);
+            ASSERT_TRUE(shape);
+            EXPECT_EQ(shape->queries[0].pointVisible(probe) || shape->queries[1].pointVisible(probe), visible);
+        };
+        check({800, 650}, true);
+        check({895, 640}, preset != DeveloperLightingPreset::BottleCorner);
+        check({820, 566}, preset != DeveloperLightingPreset::BottleCorner);
+        if (preset == DeveloperLightingPreset::BottleDoor) {
+            check({882, 590}, false);
+            ASSERT_TRUE(session.developerLightingDoorOpen());
+            ASSERT_TRUE(session.toggleDeveloperLightingDoor());
+            check({895, 640}, false);
+            ASSERT_TRUE(session.toggleDeveloperLightingDoor());
+            check({895, 640}, true);
+        }
+    }
+}
+
+TEST(DeveloperLightingRangeTest, BottleOverlapRetainsSecondFieldAfterFirstExpires)
+{
+    GameSession session;
+    ASSERT_TRUE(session.startDeveloperRange(DeveloperLightingPreset::BottleOverlap));
+    const auto &world = session.world();
+    stepIgnitionRange(session, 24);
+    ASSERT_EQ(world.fireZones().zones().size(), 1U);
+    ASSERT_TRUE(world.fireZones().flight());
+    stepIgnitionRange(session, 11);
+    const auto pair = world.fireZones().zones();
+    ASSERT_EQ(pair.size(), 2U);
+    EXPECT_LT(pair.front().remainingSeconds, pair.back().remainingSeconds);
+    for (const auto &zone : pair) EXPECT_TRUE(world.fireZoneReaches(zone, {860, 650}));
+    stepIgnitionRange(session, 105);
+    ASSERT_EQ(world.fireZones().zones().size(), 1U);
+    EXPECT_FLOAT_EQ(world.fireZones().zones().front().point.x, kDeveloperIgnitionOverlapTarget.x);
+    stepIgnitionRange(session, 30);
+    EXPECT_TRUE(world.fireZones().zones().empty());
+    EXPECT_FALSE(world.fireZones().flight());
+    EXPECT_EQ(session.state(), GameSessionState::InRaid);
+}
+
 TEST(DeveloperLightingRangeTest, PresetsRestoreRealLoadoutClockGeometryAndEffectsWithoutSaving)
 {
     raidline::test::TemporaryDirectory temp;

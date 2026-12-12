@@ -149,6 +149,32 @@ toInventoryUiEvent(
 } // namespace
 
 // Process SDL events, set running_ to false if quit event is received
+bool App::queueDeploymentKey(const SDL_Event &event)
+{
+    if (!deploymentBoardReady_ || event.type != SDL_EVENT_KEY_DOWN || deploymentUi_.squadOpen ||
+        !deploymentInputAllowed()) return false;
+    using Key = UiDeploymentBoard::Key;
+    const auto code = event.key.scancode;
+    DeploymentKeyPress press{};
+    switch (code) {
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: press.key = Key::Accept; break;
+    case SDL_SCANCODE_ESCAPE: press.key = Key::Back; break;
+    case SDL_SCANCODE_LEFT: press.key = Key::Previous; break;
+    case SDL_SCANCODE_RIGHT: press.key = Key::Next; break;
+    case SDL_SCANCODE_UP: press.key = Key::FocusPrevious; break;
+    case SDL_SCANCODE_DOWN: press.key = Key::FocusNext; break;
+    case SDL_SCANCODE_B: press.key = Key::Brief; break;
+    case SDL_SCANCODE_M: press.key = Key::Travel; break;
+    default:
+        if (code < SDL_SCANCODE_1 || code > SDL_SCANCODE_0) return false;
+        press = {Key::MapIndex, static_cast<std::size_t>(code - SDL_SCANCODE_1)};
+        break;
+    }
+    // A repeat or a second binding in this frame must never confirm the next page.
+    if (!event.key.repeat && !pendingDeploymentKey_) pendingDeploymentKey_ = press;
+    return true;
+}
+
 void App::processEvents()
 {
     syncRaidChalkRoutes();
@@ -157,6 +183,7 @@ void App::processEvents()
     pendingLostRecoveryEvents_.clear();
     pendingRegionalEvents_.clear();
     pendingDeploymentEvents_.clear();
+    pendingDeploymentKey_.reset();
     siegeWarningBlocksGameplayThisFrame_ = baseSiegeWarningVisible();
     pendingInventoryUiEvents_.clear();
     pendingProfileRightClicks_.clear();
@@ -226,6 +253,8 @@ void App::processEvents()
             lostRecoveryUi_.confirmationKey.reset();
             pendingLostRecoveryEvents_.clear();
             deploymentUi_.press.reset();
+            deploymentBoard_.cancelPointer();
+            pendingDeploymentKey_.reset();
             pendingDeploymentEvents_.clear();
             deploymentUi_.confirmAfterInventorySave = false;
             if (deploymentUi_.confirmationKey) deploymentWarningArmed_ = false;
@@ -244,7 +273,12 @@ void App::processEvents()
             } else fieldKitReducedMotion_ = !fieldKitReducedMotion_;
             continue;
         }
-        if (routeSquadDeploymentShortcut(event)) continue;
+        if (routeSquadDeploymentShortcut(event)) {
+            deploymentBoard_.cancelPointer();
+            pendingDeploymentKey_.reset();
+            continue;
+        }
+        if (queueDeploymentKey(event)) continue;
         input_.handleEvent(event);
         if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
              event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&

@@ -211,6 +211,7 @@ public:
     [[nodiscard]] bool developerLightingDoorOpen() const noexcept;
     [[nodiscard]] bool toggleDeveloperLightingDoor();
     [[nodiscard]] bool triggerDeveloperExplosionSmoke();
+    void advanceDeveloperIgnition(float seconds);
     [[nodiscard]] bool developerRangeActive() const noexcept { return developerRange_; }
     [[nodiscard]] bool developerRangeAtConsole() const noexcept;
     [[nodiscard]] bool grantDeveloperRangeLoadout(const ItemDefinitionId &weapon,
@@ -695,6 +696,8 @@ private:
     bool replaceRangeLoadout(const ItemDefinitionId&,const ItemDefinitionId&,const std::optional<ItemDefinitionId>&, bool calibration);
     bool developerRange_{};
     std::optional<DeveloperLightingPreset> developerLightingPreset_;
+    float developerIgnitionDelay_{};
+    unsigned developerIgnitionThrowsLeft_{};
     ProfileState profile_;
     std::shared_ptr<ProfileInventoryPersistenceState> inventoryPersistence_;
     std::shared_ptr<ProfileUiPersistenceState> profileUiPersistence_;

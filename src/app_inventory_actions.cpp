@@ -560,6 +560,50 @@ void App::handleProfileRightClick(MousePosition position, bool inRaid)
     profileContextMenu_ = std::move(menu);
 }
 
+bool App::moveDeploymentKit(const InventoryMoveCommand &command)
+{
+    if (!deploymentInputAllowed() || !deploymentBoardReady_ ||
+        deploymentBoard_.page() != UiDeploymentBoard::Page::Kit || deploymentUi_.squadOpen ||
+        openedBaseGroundContainerId_) return false;
+
+    const auto reject = [this](std::string message) {
+        setDeploymentFeedback(std::move(message));
+        gameAudio_.play(SoundEventId::UiDeny);
+        refreshBaseDeploymentUi(true);
+        return false;
+    };
+
+    const auto &profile = gameSession_.profileForInventoryPresentation();
+    const auto &content = publishedContentRegistry();
+    const auto current = projectUiDeploymentKit(profile, content, uiTextRenderer_.language());
+    if (current.contextKey != deploymentKit_.contextKey)
+        return reject("INVENTORY CHANGED - TRY AGAIN");
+
+    // Inventory permits swaps and merges. The deployment board only moves
+    // unchanged stacks between vacant cells in the two equipped containers.
+    const auto inKit = [&](ProfileContainerId container) {
+        return std::any_of(current.grids.begin(), current.grids.end(), [&](const auto &grid) {
+            return grid.id && container == ProfileContainerId::compartment(grid.id, 0);
+        });
+    };
+    const auto *item = profile.assets.find(command.instanceId);
+    const auto *source = item ? std::get_if<StoredAssetLocation>(&item->location) : nullptr;
+    const auto &to = command.destination;
+    if (!source || !inKit(source->container) || !inKit(to.container) || *source == to ||
+        command.quantity != 0 || command.destinationOrientation != item->orientation ||
+        !profilePlacementFits(profile, content, to.container, to.origin,
+                              content.item(item->definitionId), item->orientation, item->instanceId))
+        return reject("MOVE | BLOCKED");
+
+    const auto plan = queryInventory(profile, content, command);
+    if (!plan.canCommit) return reject(plan.message);
+    const bool accepted = submitInventoryUi(command, nextProfileTransactionId("deployment-move"),
+        false, "CARRIED INVENTORY UPDATED", SoundEventId::InventoryMoveOrPlace);
+    setDeploymentFeedback(uiMessage_);
+    refreshBaseDeploymentUi(true);
+    return accepted;
+}
+
 bool App::submitInventoryUi(const InventoryCommand &command, std::string transactionId,
     bool inRaid, std::string successMessage, SoundEventId sound)
 {
@@ -578,8 +622,11 @@ bool App::submitInventoryUi(const InventoryCommand &command, std::string transac
         uiMessage_=submission.receipt.message;gameAudio_.play(SoundEventId::UiDeny);return false;
     }
     if(submission.pending) {
+        const bool deployment = !inRaid && deploymentBoardReady_ && !inventoryOverlayState_.isOpen() &&
+            gameFlow_.activeBaseFacility() == BaseFacilityKind::RaidGate &&
+            deploymentBoard_.page() == UiDeploymentBoard::Page::Kit;
         pendingInventoryUiFeedback_.insert_or_assign(submission.requestId,
-            PendingInventoryUiFeedback{std::move(successMessage),sound,item});
+            PendingInventoryUiFeedback{std::move(successMessage),sound,item,deployment});
         uiMessage_="SAVING INVENTORY";
     } else {
         if (fieldKitActive()) { fieldKitReceiptId_ = item; fieldKitReceiptSucceeded_ = true; fieldKitReceiptTick_ = SDL_GetTicks(); }
@@ -611,6 +658,7 @@ void App::updateInventoryUiPersistence(float deltaTime)
 {
     gameSession_.updateInventoryPersistence(deltaTime);
     consumeProfileUiCompletions();
+    std::optional<std::string> deploymentReceipt;
     for(const auto &completion:gameSession_.takeInventoryUiCompletions()) {
         const auto found=pendingInventoryUiFeedback_.find(completion.requestId);
         if (found != pendingInventoryUiFeedback_.end() && fieldKitActive()) {
@@ -627,7 +675,17 @@ void App::updateInventoryUiPersistence(float deltaTime)
         } else if(found!=pendingInventoryUiFeedback_.end()) {
             uiMessage_=found->second.message;gameAudio_.play(found->second.sound);
         }
-        if(found!=pendingInventoryUiFeedback_.end())pendingInventoryUiFeedback_.erase(found);
+        if (found != pendingInventoryUiFeedback_.end()) {
+            if (found->second.deployment) deploymentReceipt = uiMessage_;
+            pendingInventoryUiFeedback_.erase(found);
+        }
+    }
+    if (deploymentReceipt && deploymentBoardReady_ &&
+        gameFlow_.activeBaseFacility() == BaseFacilityKind::RaidGate) {
+        if (!gameSession_.inventoryPersistencePending() && deploymentBoard_.page() == UiDeploymentBoard::Page::Kit)
+            setDeploymentFeedback(std::move(*deploymentReceipt));
+        // A failed save discards the queued preview without a new durable revision.
+        refreshBaseDeploymentUi(true);
     }
     if(pendingInventoryBarrierAction_) {
         const auto status=gameSession_.baseDefenseActive()?gameSession_.baseDefenseCheckpointStatus():gameSession_.baseDailyCheckpointStatus();

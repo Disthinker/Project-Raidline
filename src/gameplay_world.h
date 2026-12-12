@@ -292,6 +292,7 @@ public:
     void acknowledgeTrainingCorpseDeaths() noexcept { trainingCorpseDeaths_.clear(); }
     GameplayWorld();
     [[nodiscard]] bool toggleDeveloperLightingDoor(Rect doorBounds);
+    [[nodiscard]] bool queueDeveloperBarrelExplosion();
     [[nodiscard]] bool resetDeveloperRangeEnemies(const EnemyCombatDefinition &definition,
         std::size_t pad, std::size_t count);
 

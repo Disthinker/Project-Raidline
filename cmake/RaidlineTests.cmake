@@ -24,6 +24,8 @@ raidline_add_tests(AuthoredWeaponLayerTest raidline::sdl_client SOURCES
     tests/test_authored_weapon_layer.cpp
     tests/test_player_decorative_smoke.cpp
     tests/test_explosion_smoke_c.cpp
+    tests/test_vfx_ignition.cpp
+    tests/test_vfx_fire_bottle.cpp
     tests/test_smoke_screen_vfx.cpp)
 
 raidline_add_tests(BaseDailyCheckpointTest raidline::services TIMED SOURCES tests/test_base_daily_checkpoint.cpp)
@@ -297,6 +299,7 @@ raidline_add_tests(SessionServiceTests raidline::services TIMED SOURCES
 raidline_add_tests(TemporaryDirectoryTest raidline::domain SOURCES tests/test_temp_directory.cpp)
 
 raidline_add_tests(UiBaseDeploymentTest raidline::sdl_client SOURCES tests/test_ui_base_deployment.cpp)
+raidline_add_tests(UiDeploymentBoardTest raidline::sdl_client SOURCES tests/test_ui_deployment_board.cpp)
 
 raidline_add_tests(UiWeaponComponentsTest raidline::sdl_client SOURCES tests/test_ui_weapon_components.cpp)
 
@@ -317,6 +320,7 @@ add_dependencies(UiWeaponComponentsTest Project_Raidline)
 if(MSVC)
     target_compile_options(SaveRepositoryTest PRIVATE /bigobj)
     target_compile_options(UiBaseDeploymentTest PRIVATE /bigobj)
+    target_compile_options(UiDeploymentBoardTest PRIVATE /bigobj)
 endif()
 
 # Run wall-clock cases alone without serialising their functional neighbours.

@@ -88,6 +88,21 @@ void GameplayWorld::commitGrenade(RaidGrenadeRuntime prepared) noexcept
         raidSession_.update(0,false,false,false,false,false);
     }
 }
+bool GameplayWorld::queueDeveloperBarrelExplosion()
+{
+#ifdef NDEBUG
+    return false;
+#else
+    // Only the isolated, single-barrel range may stand in for a hit. The usual
+    // prepare/validate/commit path still owns damage, removal and presentation.
+    if (!developerRange_ || !raidSession_.isActive() || !inOutdoorRaidSpace() ||
+        volatileBarrels_.size() != 1 || volatileBarrels_.front().spent || !pendingBarrelIds_.empty())
+        return false;
+    pendingBarrelIds_.push_back(volatileBarrels_.front().id);
+    return true;
+#endif
+}
+
 std::optional<GrenadeExplosionPlan> GameplayWorld::prepareGrenadeExplosion() const
 {
     if(!raidSession_.isActive()) return std::nullopt;
