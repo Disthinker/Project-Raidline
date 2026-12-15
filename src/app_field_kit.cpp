@@ -1,6 +1,7 @@
 #include "app.h"
 #include "ui_raid_search.h"
 #include "content_registry.h"
+#include "frontier_scene_projection.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +20,27 @@ void fill(SDL_Renderer *renderer, SDL_FRect box, SDL_Color c) {
     color(renderer,c);
     SDL_RenderFillRect(renderer,&box);
 }
+
+std::string fieldItemName(const ItemDefinition &def, UiLanguage lang, bool inRaid) {
+    if (inRaid && def.category==ItemCategory::Loot) {
+        const bool zh=lang==UiLanguage::SimplifiedChinese;
+        if (def.definitionId.value()=="item.loot.sealed_water") return zh?"饮用水":"Water";
+        if (def.definitionId.value()=="item.loot.toilet_paper") return zh?"卫生纸":"Paper";
+        if (!zh && def.definitionId==kFreightCrateSupplyId) return "Components";
+        if (!zh && def.definitionId.value()=="item.loot.scrap_parts") return "Scrap";
+    }
+    return compactUiItemName(def,lang);
+}
+
+void emptySearchGrid(SDL_Renderer *renderer, SDL_FRect grid) {
+    const auto x=std::round(grid.x+grid.w*.5F), y=std::round(grid.y+grid.h*.5F);
+    constexpr SDL_Color edge{148,134,111,255};
+    fill(renderer,{x-10,y-6,20,14},edge);
+    fill(renderer,{x-8,y-4,16,10},{53,47,37,255});
+    fill(renderer,{x-10,y-1,20,2},edge);
+    fill(renderer,{x-2,y-3,4,6},edge);
+}
+
 void capacityLine(SDL_Renderer *r, SDL_FRect line, int occupied, int capacity) {
     if (capacity<=0) return;
     fill(r,line,{89,76,62,255});
@@ -223,15 +245,7 @@ void App::renderFieldKitItem(const AssetRecord &asset, SDL_FRect bounds, bool sh
         supplyMark(renderer_,art,def.definitionId.value());
     }
     if (compactLabel) {
-        const auto lang=uiTextRenderer_.language();
-        auto name=compactUiItemName(def,lang);
-        if (fieldKitProjection_.inRaid && def.category==ItemCategory::Loot) {
-            const bool zh=lang==UiLanguage::SimplifiedChinese;
-            if (def.definitionId.value()=="item.loot.sealed_water") name=zh?"饮用水":"Water";
-            else if (def.definitionId.value()=="item.loot.toilet_paper") name=zh?"卫生纸":"Paper";
-            else if (!zh && def.definitionId==kFreightCrateSupplyId) name="Components";
-            else if (!zh && def.definitionId.value()=="item.loot.scrap_parts") name="Scrap";
-        }
+        const auto name=fieldItemName(def,uiTextRenderer_.language(),fieldKitProjection_.inRaid);
         const SDL_FRect strip{bounds.x,bounds.y+bounds.h-16,bounds.w,16};
         label(renderer_,uiTextRenderer_,strip,name,11,brightText,UiTextAlign::Center);
     }
@@ -373,6 +387,8 @@ void App::renderFieldKitContents(const ProfileState &profile, bool includeStash)
         text({drop.x,drop.y+8,drop.w,25},"DROP TO BASE GROUND",15,brightText,UiTextAlign::Center);
     }
     const auto personal=bounds("carried-clip");
+    const auto searchBox=page.inRaid && page.external ?
+        raidline::frontier::box(gameSession_,*page.external) : std::nullopt;
     bool carried=false;
     for (const auto &grid : page.grids) {
         if (!grid.carried && !includeStash && !page.external) continue;
@@ -410,16 +426,29 @@ void App::renderFieldKitContents(const ProfileState &profile, bool includeStash)
             }
         } else {
             std::string_view title=grid.heading;
-            if (page.external && page.lootKind==FieldLootKind::PersonalEffects) {
+            if (searchBox) {
+                using enum raidline::frontier::BoxKind;
+                switch (searchBox->kind) {
+                case Storage: title=zh?"储物箱":"Storage"; break;
+                case Lockbox: title=zh?"普通锁箱":"Lockbox"; break;
+                case SealedFreight: title=zh?"封存货箱":"Sealed crate"; break;
+                }
+            } else if (page.external && page.lootKind==FieldLootKind::PersonalEffects) {
                 if (title=="SCAVENGER CORPSE") title=zh?"枪手遗物袋":"SCAVENGER KIT";
                 else if (title=="TEAMMATE CORPSE") title=zh?"队友遗物袋":"TEAMMATE KIT";
                 else title=zh?"遗物袋":"PERSONAL EFFECTS";
             }
             text(bounds("stash-title"),title,page.external && !zh ? 16 : 24,mainText);
             const int capacity=v.size.width*v.size.height;
-            text(bounds("stash-count"),fmt::format("{} / {}{}",grid.occupied,capacity,zh?" 格":""),
-                 14,secondaryText,UiTextAlign::Right);
-            if (!page.hasReturns && !page.hasLegacy && capacity>0) {
+            if (searchBox) {
+                if (searchBox->state==raidline::frontier::SearchState::Empty &&
+                    gameSession_.raidSearchEmptiedByTransfer(*page.external))
+                    text(bounds("stash-count"),zh?"空":"Empty",16,{212,197,169,255},UiTextAlign::Right);
+            } else {
+                text(bounds("stash-count"),fmt::format("{} / {}{}",grid.occupied,capacity,zh?" 格":""),
+                     14,secondaryText,UiTextAlign::Right);
+            }
+            if (!searchBox && !page.hasReturns && !page.hasLegacy && capacity>0) {
                 const auto area=bounds("stash-grid");
                 const float indent=page.compartmentCount>1 ? 170.f : 0.f;
                 capacityLine(renderer_,{area.x+indent,area.y-20,area.w-indent,3},grid.occupied,capacity);
@@ -448,7 +477,8 @@ void App::renderFieldKitContents(const ProfileState &profile, bool includeStash)
             const SDL_FRect rim{v.x,v.y,v.size.width*step,v.size.height*step};
             color(renderer_,rule);
             SDL_RenderRect(renderer_,&rim);
-        }
+        } else if (searchBox && searchBox->state==raidline::frontier::SearchState::Empty)
+            emptySearchGrid(renderer_,c);
         for(const auto &item:grid.items) {
             // Identification changes without a profile revision. Keep the cached
             // layout but resolve the reveal state on every draw.
@@ -459,9 +489,17 @@ void App::renderFieldKitContents(const ProfileState &profile, bool includeStash)
             }
             if (const auto *asset=profile.assets.find(item.id)) {
                 const auto b=item.bounds;
-                const SDL_FRect inset{b.x+1,b.y+1,b.w-2,b.h-2};
+                SDL_FRect inset{b.x+1,b.y+1,b.w-2,b.h-2};
                 const bool listed=showList && grid.items.size()<=static_cast<std::size_t>(std::max(1,int(v.size.height*v.cellSize/24)));
-                renderFieldKitItem(*asset,inset,!listed,true);
+                const bool searchLabel=searchBox && !grid.carried && inset.h>=32;
+                if (searchLabel) {
+                    const auto name=fieldItemName(content.item(asset->definitionId),uiTextRenderer_.language(),true);
+                    // A 12 px line needs at least 17 px in UiTextRenderer.
+                    text({b.x+3,b.y,b.w-5,17},name,12,{238,228,207,255});
+                    inset.y+=16;
+                    inset.h-=16;
+                }
+                renderFieldKitItem(*asset,inset,!listed && !searchLabel,true);
                 if (!grid.carried && page.external) {
                     SDL_FRect visible{};
                     if (SDL_GetRectIntersectionFloat(&b,&c,&visible) && (visible.w<b.w || visible.h<b.h)) {

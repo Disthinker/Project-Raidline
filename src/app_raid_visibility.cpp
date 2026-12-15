@@ -76,6 +76,7 @@ void App::renderRaidTerrainLighting(Rect visible, bool fieldPrepared)
             p.y<visible.position.y || p.y>=visible.position.y+visible.size.y) return false;
         return v6 ? raidVisibilityV6_.visiblePoint(p) : world.raidBoundsObservable({p,{1,1}});
     },world.raidPresentationBlockers());
+    if (world.inOutdoorRaidSpace()) drawRaidEnvironment(visible, v6, false);
     if (v6) raidBloodVfx_.drawSettledInfected(renderer_,raidVisibilityV6_);
     hybridGroundFire_.drawGround(renderer_,world.raidPresentationBlockers(),[&](Vec2 point) {
         if (point.x<visible.position.x-64.F || point.x>visible.position.x+visible.size.x+64.F ||
@@ -87,6 +88,7 @@ void App::renderRaidTerrainLighting(Rect visible, bool fieldPrepared)
     {
         weaponFlashlight_.draw(renderer_, center, world.weaponAimWorldPosition(), player.facingDirection(),
                               world.weaponLightReach(), world.weaponLightWalls());
+        if (!world.inOutdoorRaidSpace()) drawRaidEnvironment(visible, v6, true);
     }
     drawUiThrownIllumination(renderer_, world.thrownIlluminationBackgroundObservations(), visible,
                              world.thrownIlluminationGlareSeconds(), flareLightPower());

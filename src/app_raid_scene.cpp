@@ -1,4 +1,5 @@
 #include "app.h"
+#include "frontier_scene_projection.h"
 #include "ui_raid_search.h"
 #include "inventory_domain.h"
 #include "app_view_support.h"
@@ -1158,6 +1159,26 @@ void App::renderAlphaRaidLoot(bool visibilityPass)
                 const auto body = footprint(*pursuit->deathPosition,{52,20});
                 const bool full = draw(body,[&](const SDL_FRect &r) { corpseBody(r,{244,230,180,255}); });
                 mark(body,full);
+                continue;
+            }
+            if (const auto current = raidline::frontier::box(gameSession_, id))
+            {
+                // Keep exposure at the original center. A symmetric mask has room
+                // for the raised lid, including on the partial-exposure target.
+                const auto sample = footprint(scene->position, {64, 80});
+                const auto paintBox = [&](const SDL_FRect &r) {
+                    const SDL_FRect cell{r.x, r.y, r.w, r.h * .8F};
+                    if (!searchBoxArt_.draw(renderer_, current->kind, current->lidOpen(), cell))
+                        box({r.x + 8, r.y + 22, 48, 36},
+                            current->state == raidline::frontier::SearchState::Locked);
+                };
+                if (visibilityPass)
+                    mark(current->bounds, raidVisibilityV6_.drawItem(renderer_, sample, paintBox));
+                else if (world.raidBoundsObservable(current->bounds))
+                {
+                    paintBox({sample.position.x, sample.position.y, sample.size.x, sample.size.y});
+                    mark(current->bounds, true);
+                }
                 continue;
             }
             const bool locked = raidSceneContainerLocked(profile,id);

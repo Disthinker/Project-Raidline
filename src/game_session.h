@@ -458,6 +458,7 @@ public:
     void advanceRaidSearch(float seconds);
     [[nodiscard]] bool raidSearchKnown(AssetInstanceId item) const;
     [[nodiscard]] bool raidSearchComplete(AssetInstanceId container) const;
+    [[nodiscard]] bool raidSearchEmptiedByTransfer(AssetInstanceId container) const;
     [[nodiscard]] AssetInstanceId raidSearchCurrent() const;
     [[nodiscard]] float raidSearchElapsed() const;
     [[nodiscard]] bool isRaidPickBox(AssetInstanceId id) const noexcept;
@@ -767,7 +768,8 @@ private:
     float selfRecoveryInteractionSeconds_{};
     RaidSearch raidSearch_;
     [[nodiscard]] bool raidSearchPermits(AssetInstanceId id, const InventoryCommand &command) const;
-    void raidSearchTransferred(AssetInstanceId id);
+    void refreshRaidSearch(AssetInstanceId id, bool transferred);
+    void raidSearchTransferred(AssetInstanceId id) { refreshRaidSearch(id, true); }
     struct RaidFreightUnlockRuntime
     {
         std::optional<AssetInstanceId> target;

@@ -262,6 +262,7 @@ void App::handleLightingConsoleClick(MousePosition position)
             hybridGroundFire_.clear();
             developerFireCount_=0;
             fieldPixelEffects_.clear();
+            clearRaidEnvironment();
             clearRaidSmokePresentation();
             raidBloodVfx_.clear();
             lightingConsoleSmokeWind_.reset();
@@ -319,6 +320,7 @@ void App::handleLightingConsoleClick(MousePosition position)
     hybridGroundFire_.clear();
     developerFireCount_=0;
     fieldPixelEffects_.clear();
+    clearRaidEnvironment();
     clearRaidSmokePresentation();
     raidBloodVfx_.clear();
     gunsmithArt_.invalidateProfileCache();

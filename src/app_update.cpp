@@ -44,6 +44,7 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         fireBottle_.clear();
         hybridGroundFire_.clear();
         fieldPixelEffects_.clear();
+        clearRaidEnvironment();
         clearRaidSmokePresentation();
         currentMuzzle_.reset();
         muzzleSpace_.clear();

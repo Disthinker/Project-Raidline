@@ -90,6 +90,7 @@ bool App::loadTextures()
         "assets/";
 
     frontierSurfaceArt_.load(renderer_, assetRoot); // Optional pack for new Frontier sorties.
+    searchBoxArt_.load(renderer_, std::filesystem::u8path(assetRoot));
     if (!frontierRoadArt_.load(renderer_, assetRoot))
         return false;
     const std::string backgroundPath =
@@ -605,6 +606,8 @@ void App::releaseRenderResources()
     flare_.clear();
     fireBottle_.clear();
     hybridGroundFire_ = {};
+    clearRaidEnvironment();
+    searchBoxArt_ = {};
     fieldPixelEffects_ = {};
     clearRaidSmokePresentation();
     catalogWeaponIcons_.clear();

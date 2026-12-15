@@ -568,6 +568,10 @@ add_library(raidline_sdl_client STATIC
     src/player_decorative_smoke.cpp
     src/explosion_smoke_c.cpp
     src/hybrid_ground_fire.cpp
+    src/search_box_art.cpp
+    src/app_environment.cpp
+    src/vfx_wind.cpp
+    src/vfx_motes.cpp
     src/vfx_ignition.cpp
     src/vfx_fire_bottle.cpp
     src/vfx_fire_light.cpp
