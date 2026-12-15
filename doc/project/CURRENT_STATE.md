@@ -1,3 +1,7 @@
+# 交付效率专项 · 独立验证
+
+2026-12-15。基线为 #244 合并后主线 `b3b14566f610`，任务分支 `codex/ci-delivery-acceleration-v1`。授权范围包括本地验证通过后在独立分支和草稿 PR 测量双平台 CI。未授权合并。沿用 #244 桌面入口与试玩进度，所有游戏和存档规则保持原样。[专项记录](../exec-plans/active/ci-delivery-acceleration-v1.md) · [构建与复核](../engineering/BUILD_AND_TEST.md)
+
 # 三类箱体、搜索提示 U1.2 与 B4 环境特效 · 联合验收通过
 
 2026-12-15。基线 #243 `b3f1e8ebf369`，独立分支 `codex/world-search-environment-v1`。用户已在桌面 **Project Raidline Debug** 联合验收 `9d624bdc01fa`，授权双平台 CI 通过后合入主线。Windows 定向 978/978，封装复查 24/24。原医院性能超限记录保留。B3 r3 和商店 v5 继续独立保留，已核对联合版与回滚版最新主备档。[实施和复验记录](../exec-plans/active/world-search-environment-v1.md)

@@ -15,6 +15,7 @@ function(raidline_add_tests target module)
     raidline_configure_executable(${target})
     target_link_libraries(${target} PRIVATE GTest::gtest_main ${module})
     gtest_discover_tests(${target})
+    set_property(DIRECTORY APPEND PROPERTY RAIDLINE_ALL_LISTS "${target}_TESTS")
     if(TEST_TIMED)
         set_property(DIRECTORY APPEND PROPERTY RAIDLINE_TIMED_LISTS "${target}_TESTS")
     endif()
@@ -335,6 +336,7 @@ endif()
 
 # Run wall-clock cases alone without serialising their functional neighbours.
 get_property(raidline_timed_lists DIRECTORY PROPERTY RAIDLINE_TIMED_LISTS)
+get_property(raidline_all_lists DIRECTORY PROPERTY RAIDLINE_ALL_LISTS)
 configure_file("${CMAKE_CURRENT_LIST_DIR}/GameplayTimingTests.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/RaidlineTiming.cmake" @ONLY)
 set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES
