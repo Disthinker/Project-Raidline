@@ -223,4 +223,174 @@ TEST_F(RaidSearchPaint, OneTrayAcrossAllContainerSources) {
         EXPECT_EQ(region(819,92,450,570),baseline);
     }
 }
+
+TEST_F(RaidSearchPaint, SearchStateChangesOnlyThePromptAndKeepsActionIdentity) {
+    auto item=box;
+    auto draw=[&] {
+        clear();
+        const std::array group{item};
+        EXPECT_EQ(ui_raid_search::select(group,box.choice),box.choice);
+        drawWorld(r,text,group,box.choice,view);
+        // Normalize all visible glyphs so differences in tint do not count.
+        auto pixels=region(100,100,400,96);
+        for (auto& pixel:pixels) pixel=(pixel!=bg);
+        return pixels;
+    };
+    const auto v4=draw();
+    item.state=SearchState::Unsearched;
+    EXPECT_EQ(draw(),v4);
+    item.state=SearchState::Incomplete;
+    const auto unfinished=draw();
+    EXPECT_EQ(unfinished,v4); // Same glyphs even when the first item is interrupted.
+    EXPECT_GT(count(0xb1b1ab),0);
+    EXPECT_EQ(count(0xf7d595),0);
+    item.state=SearchState::Remaining;
+    const auto left=draw();
+    EXPECT_EQ(left,unfinished);
+    EXPECT_EQ(left,v4);
+    EXPECT_GT(count(0xb1b1ab),0);
+    item.state=SearchState::Empty;
+    EXPECT_EQ(draw(),left); // Opening an already empty container is not a withdrawal.
+    item.emptiedByTransfer=true;
+    const auto empty=draw();
+    EXPECT_NE(empty,left);
+    EXPECT_NE(empty,unfinished);
+    EXPECT_NE(empty,v4);
+    EXPECT_GT(count(0xb1b1ab),0);
+    item.searched=true;
+    item.state.reset();
+    EXPECT_EQ(draw(),v4); // Legacy complete does not assert empty or remaining.
+    EXPECT_GT(count(0xb1b1ab),0);
+}
+
+TEST_F(RaidSearchPaint, OpenedActionMatchesSearchForAllProgressAndBothLanguages) {
+    for (auto language : {UiLanguage::SimplifiedChinese, UiLanguage::English}) {
+        text.setLanguage(language);
+        for (const auto& viewport : {view,SDL_FRect{215,75,140,260}}) {
+            auto row=box;
+            row.searched=true;
+            auto actionPixels=[&] {
+                clear();
+                const auto m=layout(text,std::array{row},row.choice,viewport);
+                EXPECT_EQ(m.count,1);
+                drawWorld(r,text,std::array{row},row.choice,viewport);
+                const int x=int(std::round(m.bounds.x+m.keyWidth+12)), y=int(std::round(m.bounds.y));
+                EXPECT_GT(count(0xb1b1ab,x,y,int(m.actionWidth),29),0);
+                return region(x,y,int(m.actionWidth),29);
+            };
+            const auto graySearch=actionPixels();
+            row.searched=false;
+            for (const auto state : {SearchState::Incomplete,SearchState::Remaining,SearchState::Empty}) {
+                row.state=state;
+                row.emptiedByTransfer=(state==SearchState::Empty);
+                EXPECT_EQ(actionPixels(),graySearch);
+            }
+        }
+    }
+}
+
+TEST_F(RaidSearchPaint, LockActionAlwaysSuppressesContentsAndOldCompletion) {
+    for (Row locked : {pick,key}) for (bool missing : {false,true}) {
+        auto draw=[&] {
+            clear();
+            drawWorld(r,text,std::array{locked},locked.choice,view);
+            return region(0,0,640,420);
+        };
+        locked.missingTool=missing;
+        const auto original=draw();
+        locked.searched=true;
+        locked.emptiedByTransfer=true;
+        for (auto state : {SearchState::Remaining,SearchState::Empty,SearchState::Incomplete}) {
+            locked.state=state;
+            EXPECT_EQ(draw(),original);
+        }
+    }
+}
+
+TEST_F(RaidSearchPaint, AlignedStatusColumnIsStableAcrossSelectionAndLanguage) {
+    std::array<Row,3> list{box,key,bag};
+    list[0].state=SearchState::Incomplete;
+    list[1].choice.action=Action::Search;
+    list[1].state=SearchState::Remaining;
+    list[2].state=SearchState::Empty;
+    list[2].emptiedByTransfer=true;
+    for (auto language : {UiLanguage::SimplifiedChinese,UiLanguage::English}) {
+        text.setLanguage(language);
+        if (language==UiLanguage::English) {
+            list[0].name="Storage";
+            list[1].name="Lockbox";
+            list[2].name="Sealed crate";
+        }
+        const auto base=layout(text,list,list.front().choice,view);
+        ASSERT_FALSE(base.compact);
+        ASSERT_TRUE(base.showNames);
+        ASSERT_GT(base.noteWidth,0);
+        const int x=int(base.bounds.x+base.bounds.w-base.noteWidth);
+        const int y=int(base.bounds.y);
+        const int w=int(base.noteWidth);
+        for (const auto& row : list) {
+            clear();
+            const auto current=layout(text,list,row.choice,view);
+            EXPECT_FLOAT_EQ(base.bounds.x,current.bounds.x);
+            EXPECT_FLOAT_EQ(base.bounds.y,current.bounds.y);
+            EXPECT_FLOAT_EQ(base.noteWidth,current.noteWidth);
+            drawWorld(r,text,list,row.choice,view);
+            EXPECT_EQ(count(bg,x,y,w,28),w*28);
+            EXPECT_EQ(count(bg,x,y+29,w,28),w*28);
+            EXPECT_GT(count(0xb1b1ab,x,y+58,w,28),0);
+            EXPECT_EQ(count(bg,x-6,y,3,87),3*87);
+        }
+    }
+}
+
+TEST_F(RaidSearchPaint, OnlyLastWithdrawalShowsAnEmptyNoteAndRefillClearsIt) {
+    auto row=box;
+    for(auto language : {UiLanguage::SimplifiedChinese,UiLanguage::English}) {
+        text.setLanguage(language);
+        auto width=[&] { return layout(text,std::array{row},row.choice,view).noteWidth; };
+        row.emptiedByTransfer=true; // stale evidence never wins over the current state
+        for(auto state : {SearchState::Unsearched,SearchState::Incomplete,SearchState::Remaining}) {
+            row.state=state;
+            EXPECT_FLOAT_EQ(width(),0);
+        }
+        row.state=SearchState::Empty;
+        EXPECT_GT(width(),0);
+        row.emptiedByTransfer=false;
+        EXPECT_FLOAT_EQ(width(),0);
+        row.state=SearchState::Remaining;
+        EXPECT_FLOAT_EQ(width(),0);
+    }
+}
+
+TEST_F(RaidSearchPaint, NarrowViewportRetainsDistinctStatusWithoutTruncatingAction) {
+    auto item=box;
+    const SDL_FRect small{215,75,140,260};
+    for (auto language : {UiLanguage::SimplifiedChinese,UiLanguage::English}) {
+        text.setLanguage(language);
+        auto draw=[&] {
+            clear();
+            const auto m=layout(text,std::array{item},item.choice,small);
+            EXPECT_EQ(m.count,1);
+            if(item.state==SearchState::Empty && item.emptiedByTransfer) {
+                EXPECT_TRUE(m.compact || m.noteWidth>0.f);
+                if(m.compact) EXPECT_FLOAT_EQ(m.bounds.h,58.f);
+            } else {
+                EXPECT_FALSE(m.compact);
+                EXPECT_FLOAT_EQ(m.noteWidth,0.f);
+            }
+            EXPECT_GE(m.bounds.x,small.x);
+            EXPECT_LE(m.bounds.x+m.bounds.w,small.x+small.w);
+            drawWorld(r,text,std::array{item},item.choice,small);
+            EXPECT_GT(count(0xb1b1ab),0);
+            return region(215,75,140,120);
+        };
+        item.state=SearchState::Remaining;
+        const auto left=draw();
+        item.emptiedByTransfer=true;
+        item.state=SearchState::Empty;
+        EXPECT_NE(draw(),left);
+        item.emptiedByTransfer=false;
+        EXPECT_EQ(draw(),left);
+    }
+}
 } // namespace

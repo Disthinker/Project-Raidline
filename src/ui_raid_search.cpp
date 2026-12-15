@@ -26,13 +26,19 @@ bool valid(SDL_FRect r) {
            std::isfinite(r.w) && std::isfinite(r.h);
 }
 
-std::string_view actionName(Action action, bool zh) {
-    switch (action) {
-    case Action::Pick: return zh ? "撬锁" : "Pick lock";
-    case Action::Unlock: return zh ? "开锁" : "Unlock";
-    case Action::Search: return zh ? "搜索" : "Search";
-    }
-    return {};
+struct Prompt {
+    std::string_view action, note;
+    bool opened;
+};
+
+Prompt prompt(const Row& row, bool zh) {
+    if (row.choice.action == Action::Pick) return {zh ? "撬锁" : "Pick lock", {}, false};
+    if (row.choice.action == Action::Unlock) return {zh ? "开锁" : "Unlock", {}, false};
+    const bool opened = row.state ? *row.state != SearchState::Unsearched : row.searched;
+    std::string_view note;
+    if (row.state == SearchState::Empty && row.emptiedByTransfer)
+        note = zh ? "空" : "Empty";
+    return {zh ? "搜索" : "Search", note, opened};
 }
 
 std::string_view keyName(const Row& row, bool zh) {
@@ -108,21 +114,38 @@ Menu layout(UiTextRenderer& text, std::span<const Row> rows,
         group.h = bottom-group.y;
         result.showNames |= row.choice.target != selected.target;
         result.keyWidth = std::max(result.keyWidth,text.measure(keyName(row,zh),fontSize));
-        result.actionWidth = std::max(result.actionWidth,text.measure(actionName(row.choice.action,zh),fontSize));
+        const auto label = prompt(row,zh);
+        result.actionWidth = std::max(result.actionWidth,text.measure(label.action,fontSize));
+        if (!label.note.empty())
+            result.noteWidth = std::max(result.noteWidth,text.measure(label.note,fontSize));
         names = std::max(names,text.measure(row.name,fontSize));
     }
     result.keyWidth = std::ceil(result.keyWidth)+2;
     result.actionWidth = std::ceil(result.actionWidth)+2;
-    const float base = result.keyWidth + gap + result.actionWidth;
+    const float nameMin = gap + 2*fontSize;
+    float base = result.keyWidth + gap + result.actionWidth;
+    if (result.noteWidth > 0) {
+        result.noteWidth = std::ceil(result.noteWidth)+2;
+        const float full = base + gap + result.noteWidth;
+        if (full + 2*edge + (result.showNames ? nameMin : 0.f) <= viewport.w) {
+            base = full;
+        } else {
+            result.compact = true;
+            result.noteWidth = 0;
+            // Keep the action visible. Only the stock note moves to the next line.
+            result.count = std::min(result.count, static_cast<int>((viewport.h-2*edge)/(2*line)));
+            if (result.count < 1) return {};
+        }
+    }
     if (viewport.w < base+2*edge) return {};
-    result.showNames &= viewport.w >= base + 2*edge + gap + 2*fontSize;
+    result.showNames &= viewport.w >= base + 2*edge + nameMin;
     const float w = result.showNames ? std::min(viewport.w-2*edge,base+gap+std::min(248.f,std::ceil(names)+2)) : base;
     // Tight interior viewports can force the group below the top edge.
     // Scroll the visible rows before allowing a label to cross an object or its floor mark.
     SDL_FRect protectedArea = group;
     protectedArea.h += 18;
     for (; result.count>0; --result.count) {
-        result.bounds = place(group,viewport,avatar,w,line*result.count);
+        result.bounds = place(group,viewport,avatar,w,line*result.count*(result.compact ? 2.f : 1.f));
         if (!valid(result.bounds)) continue;
         if (!SDL_HasRectIntersectionFloat(&result.bounds,&protectedArea) &&
             (!valid(avatar) || !SDL_HasRectIntersectionFloat(&result.bounds,&avatar))) break;
@@ -161,18 +184,26 @@ void drawWorld(SDL_Renderer* r, UiTextRenderer& text, std::span<const Row> rows,
         for (int n=0; n<menu.count; ++n) {
             const Row& row = rows[menu.first+n];
             const bool active = row.choice == selected;
-            const SDL_Color color = row.searched ? searched : !active ? ready :
+            const auto label = prompt(row,zh);
+            const SDL_Color color = label.opened ? searched : !active ? ready :
                 row.missingTool ? unavailable : focused;
-            const float y = std::round(menu.bounds.y + n*line + (line-fontSize)*.5f);
+            const float y = std::round(menu.bounds.y + n*line*(menu.compact ? 2.f : 1.f) + (line-fontSize)*.5f);
             float x = menu.bounds.x;
             const float key = menu.keyWidth, action = menu.actionWidth;
             if (active)
                 caption(r,text,{x,y,key,line},keyName(row,zh),color,UiTextAlign::Right);
             x += key + gap;
-            caption(r,text,{x,y,action,line},actionName(row.choice.action,zh),color);
+            caption(r,text,{x,y,action,line},label.action,color);
             x += action + gap;
+            const float end = menu.bounds.x+menu.bounds.w;
             if (menu.showNames)
-                caption(r,text,{x,y,menu.bounds.x+menu.bounds.w-x,line},row.name,color);
+                caption(r,text,{x,y,end-x-(menu.noteWidth>0 ? gap+menu.noteWidth : 0.f),line},row.name,color);
+            if (!label.note.empty()) {
+                const SDL_FRect note = menu.compact
+                    ? SDL_FRect{menu.bounds.x,y+line,menu.bounds.w,line}
+                    : SDL_FRect{end-menu.noteWidth,y,menu.noteWidth,line};
+                caption(r,text,note,label.note,color,menu.compact ? UiTextAlign::Right : UiTextAlign::Left);
+            }
         }
     }
     SDL_SetRenderDrawColorFloat(r,old.r,old.g,old.b,old.a);

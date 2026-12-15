@@ -88,6 +88,25 @@ production_packages:
     inventory_images: 23
     texture_count: 113
 
+  - id: searchable_world_a1
+    status: gameplay_accepted
+    acceptance_report: doc/exec-plans/active/world-search-environment-v1.md
+    scope: ordinary_frontier_exchange_office_and_sealed_freight_only
+    publication_owner: main_controller
+    plan: RL-ART-SEARCHABLE-WORLD-v1
+    root: assets/maps/search_boxes/v1
+    source_package_sha256: a287ce3895f97e19473f6845c50d77d5845c089a26306448bf1e09548bdb352f
+    cell_size: [64, 64]
+    bottom_anchor: [32, 58]
+    columns: [CT06, CT22, CT23]
+    rows: [closed, open]
+    visual_only: true
+    sha256:
+      atlas.png: 44b6d662193facb54b7e5db6e966889b537cc4b2f45c4938d9444afe85990fcf
+      shadows/CT06_shadow.png: 1bcd39a9ed66bd4a09fb3c666b9aeb7c15e048d86b11cb76da8870509a8a4441
+      shadows/CT22_shadow.png: 6e55dbe84939af2265aa6024ac7eda3b7e4d34fa8dbadcad2f60bbbb7dc31716
+      shadows/CT23_shadow.png: 0c3407fb9b58791fb8b0a5f1983b7674983cb703dcdf80ac843b6fb553bc4e86
+
   - id: frontier_outdoor_surfaces_v1
     status: local_candidate_pending_gameplay_acceptance
     scope: frontier_exchange_ordinary_new_deployments_only

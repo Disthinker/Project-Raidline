@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "alpha_content_ids.h"
+#include "frontier_scene_projection.h"
 #include "game_session.h"
 #include "save_repository.h"
 
@@ -113,6 +114,74 @@ protected:
     }
 };
 
+namespace frontier = raidline::frontier;
+
+TEST_F(RaidSearchLockTest, OfficeIdentityAndLidFollowFirstSearchNotTheUnlockTimer)
+{
+    ASSERT_NO_FATAL_FAILURE(deploy(&kRaidLockpickId));
+    auto body = frontier::box(session, box);
+    ASSERT_TRUE(body);
+    EXPECT_EQ(body->kind, frontier::BoxKind::Lockbox);
+    EXPECT_FALSE(body->lidOpen());
+    const auto hint = frontier::SearchTargets{session}.prompt(box, true);
+    ASSERT_TRUE(hint);
+    EXPECT_EQ(hint->requirement, frontier::Requirement::Lockpick);
+    EXPECT_FALSE(hint->missing);
+    EXPECT_EQ(hint->state, frontier::SearchState::Locked);
+    for (unsigned attempt = 0; attempt < 12 && !pick().unlocked; ++attempt)
+    {
+        session.update(aim, 0.F);
+        hold(31);
+        body = frontier::box(session, box);
+        ASSERT_TRUE(body);
+        EXPECT_FALSE(body->lidOpen());
+        hold(1, false);
+    }
+    ASSERT_TRUE(pick().unlocked);
+    EXPECT_EQ(session.takeOpenedRaidFreightCrate(), box);
+    body = frontier::box(session, box);
+    ASSERT_TRUE(body);
+    EXPECT_EQ(body->kind, frontier::BoxKind::Lockbox);
+    EXPECT_EQ(body->state, frontier::SearchState::Unsearched);
+    EXPECT_FALSE(body->lidOpen());
+    session.beginRaidSearch(box);
+    body = frontier::box(session, box);
+    ASSERT_TRUE(body);
+    EXPECT_TRUE(body->lidOpen());
+    EXPECT_TRUE(body->searching);
+    session.advanceRaidSearch(2.F);
+    body = frontier::box(session, box);
+    ASSERT_TRUE(body);
+    EXPECT_EQ(body->kind, frontier::BoxKind::Lockbox);
+    EXPECT_EQ(body->state, frontier::SearchState::Remaining);
+    EXPECT_TRUE(assetIsCarried(session.profile(), tool));
+    ASSERT_NO_FATAL_FAILURE(checkStoredState());
+}
+
+TEST_F(RaidSearchLockTest, SealedIdentitySurvivesOpeningWithACarriedKey)
+{
+    ASSERT_NO_FATAL_FAILURE(deploy(&kFreightCrateKeyId, 9917, kFreightCrateSpaceId));
+    auto hint = frontier::SearchTargets{session}.prompt(freight, true);
+    ASSERT_TRUE(hint);
+    EXPECT_EQ(hint->state, frontier::SearchState::Locked);
+    EXPECT_EQ(hint->requirement, frontier::Requirement::FreightKey);
+    EXPECT_FALSE(hint->missing);
+    hold(15);
+    EXPECT_FALSE(session.canOpenRaidSceneContainer(freight));
+    hold(1, false);
+    ASSERT_EQ(session.takeOpenedRaidFreightCrate(), freight);
+    ASSERT_TRUE(session.canOpenRaidSceneContainer(freight));
+    session.beginRaidSearch(freight);
+    session.advanceRaidSearch(2.F);
+    auto body = frontier::box(session, freight);
+    ASSERT_TRUE(body);
+    EXPECT_EQ(body->kind, frontier::BoxKind::SealedFreight);
+    EXPECT_EQ(body->state, frontier::SearchState::Remaining);
+    EXPECT_TRUE(body->lidOpen());
+    EXPECT_TRUE(raidFreightCrateKeyCarried(session.profile()));
+    ASSERT_NO_FATAL_FAILURE(checkStoredState());
+}
+
 TEST_F(RaidSearchLockTest, OfficeTargetsStayDistanceOrderedWhileFocusSelectsTheFurtherBox)
 {
     ASSERT_NO_FATAL_FAILURE(deploy());
@@ -124,6 +193,17 @@ TEST_F(RaidSearchLockTest, OfficeTargetsStayDistanceOrderedWhileFocusSelectsTheF
     ASSERT_EQ(targets.size(), 2U);
     const auto desk = targets.front();
     EXPECT_EQ(targets.back(), box);
+    const frontier::SearchTargets visible{session};
+    EXPECT_EQ(visible.ids, targets);
+    EXPECT_FALSE(visible.prompt(box, false));
+    EXPECT_FALSE(visible.prompt(desk, false));
+    const auto lower = visible.prompt(desk, true);
+    const auto upper = visible.prompt(box, true);
+    ASSERT_TRUE(lower && upper);
+    EXPECT_EQ(lower->state, frontier::SearchState::Unsearched);
+    EXPECT_EQ(upper->state, frontier::SearchState::Locked);
+    EXPECT_EQ(lower->requirement, frontier::Requirement::None);
+    EXPECT_TRUE(upper->missing);
     EXPECT_TRUE(session.isRaidPickBox(box));
     EXPECT_FALSE(session.isRaidPickBox(desk));
     session.focusRaidSearch(desk);
@@ -146,6 +226,10 @@ TEST_F(RaidSearchLockTest, FreightKeyCannotPickOfficeBox)
     ASSERT_NO_FATAL_FAILURE(deploy(&kFreightCrateKeyId));
     EXPECT_TRUE(raidFreightCrateKeyCarried(session.profile()));
     EXPECT_FALSE(session.raidLockpickCarried());
+    const auto hint = frontier::SearchTargets{session}.prompt(box, true);
+    ASSERT_TRUE(hint);
+    EXPECT_EQ(hint->requirement, frontier::Requirement::Lockpick);
+    EXPECT_TRUE(hint->missing);
     hold(32);
     EXPECT_FALSE(pick().unlocked);
     EXPECT_EQ(pick().attempts, 0U);
@@ -158,6 +242,10 @@ TEST_F(RaidSearchLockTest, LockpickCannotOpenTheSealedFreightCrate)
     ASSERT_NO_FATAL_FAILURE(deploy(&kRaidLockpickId, 9917, kFreightCrateSpaceId));
     EXPECT_TRUE(session.raidLockpickCarried());
     EXPECT_FALSE(raidFreightCrateKeyCarried(session.profile()));
+    const auto hint = frontier::SearchTargets{session}.prompt(freight, true);
+    ASSERT_TRUE(hint);
+    EXPECT_EQ(hint->requirement, frontier::Requirement::FreightKey);
+    EXPECT_TRUE(hint->missing);
     hold(32);
     EXPECT_FALSE(session.profile().pendingRaid->sealedFreightCrate->unlocked);
     EXPECT_FALSE(session.canOpenRaidSceneContainer(freight));

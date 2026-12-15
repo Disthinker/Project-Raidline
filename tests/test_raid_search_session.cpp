@@ -4,6 +4,7 @@
 #include <string>
 
 #include "alpha_content_ids.h"
+#include "frontier_scene_projection.h"
 #include "game_session.h"
 
 namespace
@@ -75,6 +76,175 @@ protected:
         return RaidSearch::itemSeconds(publishedContentRegistry().item(session.profile().assets.find(id)->definitionId));
     }
 };
+
+namespace frontier = raidline::frontier;
+
+TEST(RaidSearchSessionTest, ExchangeEnvironmentDoesNotApplyAtBaseOrOnOtherMaps)
+{
+    GameSession session;
+    ASSERT_TRUE(session.startNewProfile("exchange-scope"));
+    EXPECT_FALSE(frontier::environment(session, 15.F));
+    ASSERT_TRUE(session.deployAlpha(9917, MapDefinitionId{"map.raid.hospital_district"}));
+    ASSERT_TRUE(session.world().inOutdoorRaidSpace());
+    EXPECT_FALSE(frontier::environment(session, 15.F));
+}
+
+TEST_F(RaidSearchOfficeTest, LidSurvivesInterruptionAndContentsFollowCommittedMoves)
+{
+    using enum frontier::SearchState;
+    const auto before = profileStateFingerprint(session.profile());
+    auto view = frontier::box(session, box);
+    ASSERT_TRUE(view);
+    EXPECT_EQ(view->kind, frontier::BoxKind::Storage);
+    EXPECT_FLOAT_EQ(view->bounds.position.x + view->bounds.size.x * .5F, desk.x);
+    EXPECT_FLOAT_EQ(view->bounds.position.y + view->bounds.size.y * .5F, desk.y);
+    EXPECT_FLOAT_EQ(view->bounds.size.x, 48.F);
+    EXPECT_FLOAT_EQ(view->bounds.size.y, 36.F);
+    EXPECT_FALSE(view->lidOpen());
+    EXPECT_EQ(view->state, Unsearched);
+    EXPECT_FALSE(frontier::box(session, first));
+    EXPECT_FALSE(frontier::box(session, bag));
+    EXPECT_FALSE(frontier::box(session, 0));
+    session.beginRaidSearch(box);
+    view = frontier::box(session, box);
+    ASSERT_TRUE(view);
+    EXPECT_TRUE(view->lidOpen());
+    EXPECT_TRUE(view->searching);
+    EXPECT_EQ(view->state, Incomplete);
+    session.advanceRaidSearch(duration(first) + .1F);
+    session.endRaidSearch();
+    view = frontier::box(session, box);
+    ASSERT_TRUE(view);
+    EXPECT_TRUE(view->lidOpen());
+    EXPECT_FALSE(view->searching);
+    EXPECT_EQ(view->state, Incomplete);
+    const auto interrupted = frontier::SearchTargets{session}.prompt(box, true);
+    ASSERT_TRUE(interrupted);
+    EXPECT_EQ(interrupted->state, Incomplete);
+    EXPECT_EQ(before, profileStateFingerprint(session.profile()));
+
+    session.beginRaidSearch(box);
+    EXPECT_EQ(session.raidSearchCurrent(), second);
+    EXPECT_FLOAT_EQ(session.raidSearchElapsed(), 0.F);
+    EXPECT_TRUE(session.raidSearchKnown(first));
+    EXPECT_FALSE(session.raidSearchKnown(second));
+    session.advanceRaidSearch(duration(second));
+    view = frontier::box(session, box);
+    ASSERT_TRUE(view);
+    EXPECT_EQ(view->state, Remaining);
+    EXPECT_FALSE(view->searching);
+
+    const auto &profile = session.profile();
+    const auto original = std::get<StoredAssetLocation>(profile.assets.find(first)->location);
+    const auto backpack = ProfileContainerId::compartment(bag, 0);
+    const auto &content = publishedContentRegistry();
+    for (const auto item : {first, second})
+    {
+        const auto &asset = *profile.assets.find(item);
+        const auto fit = findFirstProfileFit(profile, content, backpack, content.item(asset.definitionId), asset.orientation);
+        ASSERT_TRUE(fit);
+        const InventoryMoveCommand take{item, 0, {backpack, *fit}, asset.orientation};
+        ASSERT_TRUE(session.executeRaidSceneContainerInventory(box, take, "loot-" + std::to_string(item)).succeeded);
+        view = frontier::box(session, box);
+        ASSERT_TRUE(view);
+        EXPECT_TRUE(view->lidOpen());
+        EXPECT_EQ(view->state, item == first ? Remaining : Empty);
+    }
+    session.endRaidSearch();
+    auto hint = frontier::SearchTargets{session}.prompt(box, true);
+    ASSERT_TRUE(hint);
+    EXPECT_EQ(hint->state, Empty);
+    EXPECT_FALSE(frontier::SearchTargets{session}.prompt(box, false));
+    const InventoryMoveCommand deposit{first, 0, original, profile.assets.find(first)->orientation};
+    EXPECT_FALSE(session.executeRaidSceneContainerInventory(box, deposit, "not-open").succeeded);
+    hint = frontier::SearchTargets{session}.prompt(box, true);
+    ASSERT_TRUE(hint);
+    EXPECT_EQ(hint->state, Empty);
+    session.beginRaidSearch(box);
+    ASSERT_TRUE(session.executeRaidSceneContainerInventory(box, deposit, "put-back").succeeded);
+    session.endRaidSearch();
+    hint = frontier::SearchTargets{session}.prompt(box, true);
+    ASSERT_TRUE(hint);
+    EXPECT_EQ(hint->state, Remaining);
+    EXPECT_TRUE(session.raidSearchKnown(first));
+    EXPECT_TRUE(session.raidSearchComplete(box));
+}
+
+TEST_F(RaidSearchOfficeTest, StreetOfficeAndBayUseTheirOwnWallsAndNeverShareSearchTargets)
+{
+    const auto &rooms = session.profile().pendingRaid->interiors;
+    const auto portal = [&](const RaidSpaceDefinitionId &roomId, bool enter) {
+        const auto found = std::ranges::find_if(rooms, [&](const auto &r) { return r.id == roomId; });
+        ASSERT_NE(found, rooms.end());
+        const auto doorway = enter ? found->exteriorEntrance : found->interiorExit;
+        ASSERT_NO_FATAL_FAILURE(stand({doorway.position.x + doorway.size.x * .5F,
+                                      doorway.position.y + doorway.size.y * .5F}));
+        GameplayInput input;
+        input.interactJustPressed = true;
+        session.update(input, 0.F);
+        ASSERT_EQ(session.world().inOutdoorRaidSpace(), !enter);
+        if (enter) ASSERT_EQ(session.world().activeRaidSpaceId(), roomId);
+    };
+    ASSERT_TRUE(session.profile().pendingRaid->sealedFreightCrate);
+    const auto freight = session.profile().pendingRaid->sealedFreightCrate->containerAssetId;
+    const auto office = frontier::environment(session, 15.F);
+    ASSERT_TRUE(office);
+    EXPECT_FALSE(office->outdoors);
+    EXPECT_FLOAT_EQ(office->wind, 0.F);
+    EXPECT_EQ(office->space, kRaidPickBoxOffice.value());
+    EXPECT_EQ(office->light, session.world().spaceLightEnvironment());
+    EXPECT_EQ(&office->walls, &session.world().raidPresentationBlockers());
+    EXPECT_FALSE(office->walls.hasLineOfSight({210,190}, desk));
+    EXPECT_TRUE(office->walls.hasLineOfSight({360,190}, desk));
+    EXPECT_FALSE(frontier::box(session, freight));
+    session.beginRaidSearch(box);
+    session.advanceRaidSearch(duration(first));
+    session.endRaidSearch();
+    ASSERT_NO_FATAL_FAILURE(stand({210,190}));
+    const auto hidden = frontier::box(session, box);
+    ASSERT_TRUE(hidden);
+    EXPECT_FALSE(session.world().raidBoundsObservable(hidden->bounds));
+    EXPECT_FALSE(frontier::SearchTargets{session}.prompt(box, true));
+    EXPECT_FALSE(session.canOpenRaidSceneContainer(box));
+    ASSERT_NO_FATAL_FAILURE(portal(kRaidPickBoxOffice, false));
+    const auto street = frontier::environment(session, 15.F);
+    ASSERT_TRUE(street);
+    EXPECT_TRUE(street->outdoors);
+    EXPECT_FLOAT_EQ(street->wind, 15.F);
+    EXPECT_EQ(street->space, outdoorRaidSpaceId().value());
+    EXPECT_EQ(&street->walls, &session.world().raidPresentationBlockers());
+    EXPECT_FALSE(frontier::box(session, box));
+    EXPECT_FALSE(frontier::box(session, locked));
+    EXPECT_FALSE(frontier::box(session, freight));
+    ASSERT_NO_FATAL_FAILURE(portal(kFreightCrateSpaceId, true));
+    const auto bay = frontier::environment(session, 15.F);
+    ASSERT_TRUE(bay);
+    EXPECT_FALSE(bay->outdoors);
+    EXPECT_FLOAT_EQ(bay->wind, 0.F);
+    EXPECT_EQ(bay->space, kFreightCrateSpaceId.value());
+    EXPECT_EQ(&bay->walls, &session.world().raidPresentationBlockers());
+    EXPECT_FALSE(bay->walls.hasLineOfSight({220,100},{650,100}));
+    EXPECT_FALSE(frontier::box(session, box));
+    EXPECT_FALSE(frontier::SearchTargets{session}.prompt(freight, true));
+    unsigned bayContainers = 0;
+    for (const auto &[id, asset] : session.profile().assets.records())
+    {
+        const auto *root = std::get_if<RaidSceneContainerAssetLocation>(&asset.location);
+        if (!root || root->spaceId != kFreightCrateSpaceId) continue;
+        ++bayContainers;
+        EXPECT_EQ(frontier::box(session, id).has_value(), id == freight);
+    }
+    EXPECT_EQ(bayContainers, 2U);
+    ASSERT_NO_FATAL_FAILURE(portal(kFreightCrateSpaceId, false));
+    ASSERT_NO_FATAL_FAILURE(portal(kRaidPickBoxOffice, true));
+    ASSERT_NO_FATAL_FAILURE(stand(desk));
+    const auto view = frontier::box(session, box);
+    ASSERT_TRUE(view);
+    EXPECT_EQ(view->state, frontier::SearchState::Incomplete);
+    EXPECT_TRUE(view->lidOpen());
+    session.beginRaidSearch(box);
+    EXPECT_EQ(session.raidSearchCurrent(), second);
+}
 
 TEST_F(RaidSearchOfficeTest, CarriesExtraTimeButDiscardsOnlyActiveProgressWhenInterrupted)
 {
@@ -185,8 +355,14 @@ TEST_F(RaidSearchOfficeTest, EmptyOnFirstOpenIsCompleteAndStaysCompleteAfterDepo
             {profile.revision, "clear-" + std::to_string(item)}, &access).succeeded);
     }
     EXPECT_FALSE(session.raidSearchComplete(box));
+    const auto unseen = frontier::SearchTargets{session}.prompt(box, true);
+    ASSERT_TRUE(unseen);
+    EXPECT_EQ(unseen->state, frontier::SearchState::Unsearched);
     session.beginRaidSearch(box);
     EXPECT_TRUE(session.raidSearchComplete(box));
+    const auto opened = frontier::SearchTargets{session}.prompt(box, true);
+    ASSERT_TRUE(opened);
+    EXPECT_EQ(opened->state, frontier::SearchState::Empty);
     EXPECT_EQ(session.raidSearchCurrent(), 0U);
     const InventoryMoveCommand put{first, 0, {ProfileContainerId::compartment(box, 0), {0, 0}},
                                    profile.assets.find(first)->orientation};

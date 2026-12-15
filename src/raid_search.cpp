@@ -4,6 +4,7 @@
 #include <cmath>
 #include <functional>
 #include <tuple>
+#include <utility>
 #include <variant>
 
 #include "alpha_content_ids.h"
@@ -26,13 +27,18 @@ float RaidSearch::itemSeconds(const ItemDefinition &item) noexcept
 
 namespace
 {
+bool inSearchRoot(const AssetRecord &asset, AssetInstanceId root)
+{
+    const auto *slot = std::get_if<StoredAssetLocation>(&asset.location);
+    return slot && slot->container.kind == ProfileContainerKind::AssetCompartment &&
+           slot->container.ownerAssetId == root;
+}
+
 std::vector<AssetInstanceId> unseenSlots(const ProfileState &profile, AssetInstanceId root)
 {
     std::vector<AssetInstanceId> ids;
     for (const auto &[id, asset] : profile.assets.records())
-        if (const auto *slot = std::get_if<StoredAssetLocation>(&asset.location);
-            slot && slot->container.kind == ProfileContainerKind::AssetCompartment &&
-            slot->container.ownerAssetId == root)
+        if (inSearchRoot(asset, root))
             ids.push_back(id);
     std::ranges::sort(ids, std::greater{}, [&](AssetInstanceId id) {
         const auto &slot = std::get<StoredAssetLocation>(profile.assets.find(id)->location);
@@ -50,10 +56,14 @@ void GameSession::beginRaidSearch(AssetInstanceId id)
     endRaidSearch();
     if (!raidSceneContainerAvailable(id)) return;
     raidSearch_.active_ = id;
-    if (!raidSearch_.pending_.contains(id))
-        raidSearch_.pending_.emplace(id, unseenSlots(profile_, id));
+    if (!raidSearch_.roots_.contains(id))
+    {
+        auto slots = unseenSlots(profile_, id);
+        const auto contents = slots.empty() ? RaidSearch::Contents::InitiallyEmpty : RaidSearch::Contents::Occupied;
+        raidSearch_.roots_.emplace(id, RaidSearch::Root{std::move(slots), contents});
+    }
     else
-        raidSearchTransferred(id);
+        refreshRaidSearch(id, false);
 }
 
 void GameSession::endRaidSearch()
@@ -70,7 +80,7 @@ void GameSession::advanceRaidSearch(float seconds)
         endRaidSearch();
         return;
     }
-    auto &queue = raidSearch_.pending_.at(raidSearch_.active_);
+    auto &queue = raidSearch_.roots_.at(raidSearch_.active_).pending;
     while (!queue.empty())
     {
         const auto *item = profile_.assets.find(queue.back());
@@ -92,21 +102,28 @@ void GameSession::advanceRaidSearch(float seconds)
 
 bool GameSession::raidSearchKnown(AssetInstanceId item) const
 {
-    for (const auto &[root, ids] : raidSearch_.pending_)
-        if (std::ranges::find(ids, item) != ids.end()) return false;
+    for (const auto &[id, root] : raidSearch_.roots_)
+        if (std::ranges::find(root.pending, item) != root.pending.end()) return false;
     return true;
 }
 
 bool GameSession::raidSearchComplete(AssetInstanceId id) const
 {
-    const auto it = raidSearch_.pending_.find(id);
-    return it != raidSearch_.pending_.end() && it->second.empty();
+    const auto it = raidSearch_.roots_.find(id);
+    return it != raidSearch_.roots_.end() && it->second.pending.empty();
+}
+
+bool GameSession::raidSearchEmptiedByTransfer(AssetInstanceId id) const
+{
+    const auto it = raidSearch_.roots_.find(id);
+    return it != raidSearch_.roots_.end() && it->second.pending.empty() &&
+           it->second.contents == RaidSearch::Contents::EmptiedByTransfer;
 }
 
 AssetInstanceId GameSession::raidSearchCurrent() const
 {
-    const auto it = raidSearch_.pending_.find(raidSearch_.active_);
-    return it != raidSearch_.pending_.end() && !it->second.empty() ? it->second.back() : 0;
+    const auto it = raidSearch_.roots_.find(raidSearch_.active_);
+    return it != raidSearch_.roots_.end() && !it->second.pending.empty() ? it->second.pending.back() : 0;
 }
 
 float GameSession::raidSearchElapsed() const
@@ -147,18 +164,27 @@ bool GameSession::raidSearchPermits(AssetInstanceId id, const InventoryCommand &
     return true;
 }
 
-void GameSession::raidSearchTransferred(AssetInstanceId id)
+void GameSession::refreshRaidSearch(AssetInstanceId id, bool transferred)
 {
-    const auto it = raidSearch_.pending_.find(id);
-    if (it == raidSearch_.pending_.end() || it->second.empty()) return;
-    const auto current = it->second.back();
+    const auto it = raidSearch_.roots_.find(id);
+    if (it == raidSearch_.roots_.end()) return;
+    auto &root = it->second;
     const auto *pursuit = raidPursuitCorpseWeapon(profile_, id);
-    std::erase_if(it->second, [&](AssetInstanceId item) {
+    // Check actual ownership after a committed move, including partial stacks
+    // and swaps. Reopening, a rejected move or a replay cannot create a mark.
+    using Contents = RaidSearch::Contents;
+    if (pursuit || std::ranges::any_of(profile_.assets.records(),
+            [id](const auto &entry) { return inSearchRoot(entry.second, id); }))
+        root.contents = Contents::Occupied;
+    else if (root.contents == Contents::Occupied)
+        root.contents = transferred ? Contents::EmptiedByTransfer : Contents::InitiallyEmpty;
+
+    if (root.pending.empty()) return;
+    const auto current = root.pending.back();
+    std::erase_if(root.pending, [&](AssetInstanceId item) {
         if (pursuit && pursuit->instanceId == item) return false;
         const auto *asset = profile_.assets.find(item);
-        const auto *slot = asset ? std::get_if<StoredAssetLocation>(&asset->location) : nullptr;
-        return !slot || slot->container.kind != ProfileContainerKind::AssetCompartment ||
-               slot->container.ownerAssetId != id;
+        return !asset || !inSearchRoot(*asset, id);
     });
     if (id == raidSearch_.active_ && current != raidSearchCurrent())
         raidSearch_.elapsed_ = 0.F;

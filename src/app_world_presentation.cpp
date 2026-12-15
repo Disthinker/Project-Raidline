@@ -270,6 +270,7 @@ void App::samplePlayerMuzzle(float dt)
         fireBottle_.clear();
         hybridGroundFire_.clear();
         fieldPixelEffects_.clear();
+        clearRaidEnvironment();
         muzzleSpace_=space;
     }
     // Base scenes render their outside yard. Raid interiors use still air.
@@ -277,6 +278,7 @@ void App::samplePlayerMuzzle(float dt)
     const float smokeWind = !base && lightingConsoleEnabled_ && gameSession_.developerLightingPreset()
         ? lightingConsoleSmokeWind_.value_or(sceneWind) : sceneWind;
     const auto& smokeGeometry=playerSmokeGeometry();
+    if (!base) advanceRaidEnvironment(dt, smokeWind);
     flare_.sync(activeFlareSource(), dt, smokeWind, smokeGeometry);
     fieldPixelEffects_.advance(dt,smokeGeometry);
     muzzleVfx_.advance(dt,smokeWind,&smokeGeometry);

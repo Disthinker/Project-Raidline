@@ -41,6 +41,9 @@
 #include "player_decorative_smoke.h"
 #include "explosion_smoke_c.h"
 #include "hybrid_ground_fire.h"
+#include "search_box_art.h"
+#include "vfx_wind.h"
+#include "vfx_motes.h"
 #include "vfx_ignition.h"
 #include "vfx_flare.h"
 #include "vfx_fire_bottle.h"
@@ -228,6 +231,8 @@ private:
     friend struct NoiseDecoyUiTestAccess;
     friend struct DeveloperRangeUiTestAccess;
     friend struct RaidSceneContainerUiTestAccess;
+    friend struct WorldSearchIntegrationTestAccess;
+    friend struct WorldEnvironmentTestAccess;
     friend struct RaidFreightUiTestAccess;
     friend struct PointerContinuityUiTestAccess;
     friend struct RaidIndoorVisibilityUiTestAccess;
@@ -784,6 +789,12 @@ private:
     VfxFlare flare_;
     VfxFireBottle fireBottle_;
     HybridGroundFire hybridGroundFire_;
+    SearchBoxArt searchBoxArt_;
+    VfxWind environmentWind_;
+    VfxMotes environmentMotes_;
+    void advanceRaidEnvironment(float dt, float wind);
+    void drawRaidEnvironment(Rect visible, bool v6, bool indoors);
+    void clearRaidEnvironment();
     unsigned developerFireCount_{};
     SmokeScreenVfx smokeScreenVfx_;
     std::string smokeScreenSpace_;

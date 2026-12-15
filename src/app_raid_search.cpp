@@ -1,6 +1,7 @@
 #include "app.h"
 #include "app_view_support.h"
 #include "authored_player_sprite.h"
+#include "frontier_scene_projection.h"
 #include "inventory_domain.h"
 #include "ui_raid_search.h"
 
@@ -11,6 +12,7 @@ using namespace raidline::view;
 
 namespace {
 using namespace ui_raid_search;
+namespace frontier = raidline::frontier;
 
 Choice actionFor(const GameSession &session, AssetInstanceId id)
 {
@@ -40,6 +42,23 @@ Row searchRow(const GameSession &session, AssetInstanceId id, bool zh)
                                 : SDL_FRect{center.x-24, center.y-18, 48, 36};
     return {choice, box, name, session.raidSearchComplete(id), missing};
 }
+
+void applyPrompt(Row &row, const frontier::Prompt &prompt, const GameSession &session)
+{
+    switch (prompt.state) {
+    case frontier::SearchState::Locked:
+        row.choice.action = prompt.requirement == frontier::Requirement::Lockpick ? Action::Pick : Action::Unlock;
+        row.missingTool = prompt.missing;
+        break;
+    case frontier::SearchState::Unsearched: row.state = SearchState::Unsearched; break;
+    case frontier::SearchState::Incomplete: row.state = SearchState::Incomplete; break;
+    case frontier::SearchState::Remaining: row.state = SearchState::Remaining; break;
+    case frontier::SearchState::Empty:
+        row.state = SearchState::Empty;
+        row.emptiedByTransfer = session.raidSearchEmptiedByTransfer(row.choice.target);
+        break;
+    }
+}
 } // namespace
 
 bool App::selectRaidSearchTarget(int steps)
@@ -67,11 +86,14 @@ void App::renderRaidSearchMenu(bool visibilityPass)
 
     const bool zh = uiTextRenderer_.language() == UiLanguage::SimplifiedChinese;
     std::vector<Row> rows;
-    for (auto id : gameSession_.raidSearchTargets()) {
-        const auto row = searchRow(gameSession_,id,zh);
+    const frontier::SearchTargets targets(gameSession_);
+    for (auto id : targets.ids) {
+        auto row = searchRow(gameSession_,id,zh);
         const auto &r = row.bounds;
         if (visibilityPass && raidVisibilityV6_.exposure({r.x+r.w*.5F,r.y+r.h*.5F}).coverage <= 0.F)
             continue;
+        if (const auto prompt = targets.prompt(id, true))
+            applyPrompt(row, *prompt, gameSession_);
         rows.push_back(row);
     }
     const auto selected = select(rows, actionFor(gameSession_,gameSession_.raidSearchFocus()));

@@ -17,7 +17,13 @@ private:
     friend class GameSession;
     AssetInstanceId active_{};
     float elapsed_{};
-    // Back is the next slot. An empty entry distinguishes a searched, empty
-    // container from a container that has never been opened.
-    std::map<AssetInstanceId, std::vector<AssetInstanceId>> pending_;
+    // A root exists from the first successful open, even if interrupted
+    // before the first reveal. An exhausted queue says nothing about stock.
+    enum class Contents { InitiallyEmpty, Occupied, EmptiedByTransfer };
+    struct Root
+    {
+        std::vector<AssetInstanceId> pending; // Back is the next slot.
+        Contents contents;
+    };
+    std::map<AssetInstanceId, Root> roots_;
 };

@@ -28,6 +28,8 @@ raidline_add_tests(AuthoredWeaponLayerTest raidline::sdl_client SOURCES
     tests/test_vfx_fire_bottle.cpp
     tests/test_vfx_fire_light.cpp
     tests/test_vfx_flare.cpp
+    tests/test_vfx_wind.cpp
+    tests/test_vfx_motes.cpp
     tests/test_smoke_screen_vfx.cpp)
 
 raidline_add_tests(BaseDailyCheckpointTest raidline::services TIMED SOURCES tests/test_base_daily_checkpoint.cpp)
@@ -237,6 +239,7 @@ raidline_add_tests(RaidScenarioServiceTests raidline::services SOURCES
     tests/test_raid_field_intelligence_trade.cpp
     tests/test_raid_scene_containers.cpp
     tests/test_raid_search_session.cpp
+    tests/test_raid_search_opened.cpp
     tests/test_raid_search_locks.cpp
     tests/test_raid_freight_domain.cpp
     tests/test_raid_fuel_runtime.cpp
@@ -255,6 +258,8 @@ raidline_add_tests(RaidUiTests raidline::sdl_client SOURCES
     tests/test_raid_light_cone_visibility_ui.cpp
     tests/test_raid_scene_container_ui.cpp
     tests/test_ui_raid_search.cpp
+    tests/test_world_environment.cpp
+    tests/test_world_search_integration.cpp
     tests/test_raid_freight_ui.cpp
     tests/test_pointer_continuity_ui.cpp
     tests/test_night_vision_ui.cpp

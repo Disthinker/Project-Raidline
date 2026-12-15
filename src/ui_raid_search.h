@@ -12,6 +12,9 @@ class UiTextRenderer;
 // The host filters by visibility, space and access before projecting a frame.
 namespace ui_raid_search {
 enum class Action { Search, Unlock, Pick };
+// Only for unlocked search rows. A locked row already carries its exact
+// action (Unlock or Pick) and must never expose a contents hint.
+enum class SearchState { Unsearched, Incomplete, Remaining, Empty };
 struct Choice {
     std::uint64_t target{};
     Action action{};
@@ -23,6 +26,8 @@ struct Row {
     std::string_view name;        // localized, borrowed for this frame
     bool searched{};
     bool missingTool{};           // key for Unlock, tool for Pick
+    std::optional<SearchState> state{}; // absent on legacy rows without a projection
+    bool emptiedByTransfer{}; // Confirmed withdrawal of the last item, reset by a deposit.
 };
 
 enum class Phase { Idle, Holding, Failed };
@@ -43,6 +48,8 @@ struct Menu {
     int first{}, count{};
     float keyWidth{}, actionWidth{};
     bool showNames{};
+    float noteWidth{};
+    bool compact{};
 };
 [[nodiscard]] Menu layout(UiTextRenderer& text, std::span<const Row> rows,
     Choice selected, SDL_FRect viewport, SDL_FRect avatar = {});
