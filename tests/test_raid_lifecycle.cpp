@@ -264,10 +264,11 @@ TEST(RaidLifecycleTest, HospitalRealDeployHasReachableConsumersAcross128Seeds)
     std::set<std::uint32_t> depotSlots;
     std::set<ItemDefinitionId> depotMaterials;
     const auto &map = content.map(kHospitalFloorplanMapId);
+    const auto initial = makeNewAlphaProfile("hospital-seed-contract", content);
     for (std::uint64_t seed=1; seed<=128; ++seed)
     {
         SCOPED_TRACE(seed);
-        auto profile = makeNewAlphaProfile("hospital-seed-contract", content);
+        auto profile = initial;
         const auto receipt = executeDeploy(profile, content,
             DeployCommand{"hospital-raid", "hospital-settlement", seed,
                 MapDefinitionId{"map.raid.hospital_district"}},
@@ -2123,10 +2124,11 @@ TEST(RaidLifecycleTest, SpecialLocationPlacementIsStableAndVariesByRaidSeed)
     EXPECT_EQ(first.pendingRaid->interiors, repeated.pendingRaid->interiors);
 
     std::array<std::set<std::pair<int, int>>, 2> selectedPositions;
+    const auto initial = makeNewAlphaProfile(
+        "special-location-variety", publishedContentRegistry());
     for (std::uint64_t seed = 1U; seed <= 48U; ++seed)
     {
-        ProfileState candidate = makeNewAlphaProfile(
-            "special-location-variety", publishedContentRegistry());
+        ProfileState candidate = initial;
         ASSERT_TRUE(deploy(candidate, seed, mapId).succeeded);
         ASSERT_TRUE(candidate.pendingRaid.has_value());
         ASSERT_EQ(candidate.pendingRaid->interiors.size(), 2U);

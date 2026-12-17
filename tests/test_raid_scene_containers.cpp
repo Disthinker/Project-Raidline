@@ -98,8 +98,10 @@ TEST(RaidSceneContainerContentTest, AmmoLoopPreservesFixedOpticAndPrecisionMater
 TEST_F(RaidSceneContainerTest, FrozenRollsHaveOneOwnerAndNoAdditionalRewardsAcrossSeeds) {
     const auto oldContent=contentBeforeRunner();
     const auto preOptics=contentBeforeOptics();
+    const auto preOpticsStart=makeNewAlphaProfile("stable",preOptics);
+    const auto oldStart=makeNewAlphaProfile("stable",oldContent);
     for (std::uint64_t seed=1; seed<=8; ++seed) {
-        auto a=makeNewAlphaProfile("stable",preOptics), b=a;
+        auto a=preOpticsStart, b=preOpticsStart;
         ASSERT_TRUE(executeDeploy(a,preOptics,{"r","s",seed,frontier},{a.revision,"d"}).succeeded);
         ASSERT_TRUE(executeDeploy(b,preOptics,{"r","s",seed,frontier},{b.revision,"d"}).succeeded);
         EXPECT_EQ(profileStateFingerprint(a),profileStateFingerprint(b));
@@ -112,7 +114,7 @@ TEST_F(RaidSceneContainerTest, FrozenRollsHaveOneOwnerAndNoAdditionalRewardsAcro
             EXPECT_FALSE(loot.collected);
         }
         EXPECT_EQ(moved,4U);
-        auto legacy=makeNewAlphaProfile("stable",oldContent);
+        auto legacy=oldStart;
         ASSERT_TRUE(executeDeploy(legacy,oldContent,{"r","s",seed,frontier},{legacy.revision,"d"}).succeeded);
         EXPECT_EQ(legacy.pendingRaid->loot,a.pendingRaid->loot);
         stripCredentialExtractionForLegacySnapshot(legacy);

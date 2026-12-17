@@ -2,11 +2,9 @@ name: Project Raidline CI
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -15,241 +13,275 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 env:
   VCPKG_BASELINE: 40dd49b0c9c7dbd79dc64cad5e82308eae04f67f
+  VCPKG_FEATURE_FLAGS: manifests,binarycaching
+  VCPKG_DOWNLOADS: ${{ github.workspace }}/.vcpkg-downloads
+  BUILD_TYPE: Debug
+  PYTHONUTF8: '1'
+  SCCACHE_CACHE_SIZE: 2G
+  SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
 
 jobs:
   changes:
     name: Detect C++ CI scope
     runs-on: ubuntu-22.04
-
     outputs:
       cpp: ${{ steps.scope.outputs.cpp }}
-
+      windows: ${{ steps.proof.outputs.windows }}
+      ubuntu: ${{ steps.proof.outputs.ubuntu }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-
+          persist-credentials: false
       - name: Detect non-documentation changes
         id: scope
-        shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
-            echo "cpp=true" >> "$GITHUB_OUTPUT"
-            echo "No usable base SHA; running the full C++ matrix."
-            exit 0
+          # Missing base, manual dispatch and failed diffs all run the full matrix.
+          cpp=true
+          if [[ -n "$BASE_SHA" ]] && git diff --quiet --no-renames "$BASE_SHA" "$GITHUB_SHA" -- . ':!doc/**' ':!*.md'; then
+            cpp=false
           fi
-
-          mapfile -t changed_files < <(git diff --name-only "$BASE_SHA" "$GITHUB_SHA")
-          cpp=false
-
-          for file in "${changed_files[@]}"; do
-            case "$file" in
-              doc/*|*.md)
-                ;;
-              *)
-                cpp=true
-                break
-                ;;
-            esac
-          done
-
           echo "cpp=$cpp" >> "$GITHUB_OUTPUT"
-          printf 'C++ CI required: %s\n' "$cpp"
 
-  windows-cpp:
-    name: Windows C++ build and test
+      - name: Verify both full PR jobs on the exact main tree
+        id: proof
+        if: github.event_name == 'push' && steps.scope.outputs.cpp == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B ci/verify_merge.py
+
+  cpp:
+    name: ${{ matrix.title }} C++ build and test
     needs: changes
-    if: ${{ always() && (needs.changes.result != 'success' || needs.changes.outputs.cpp == 'true') }}
-    runs-on: windows-2022
-
-    env:
-      BUILD_TYPE: Debug
-      VCPKG_FEATURE_FLAGS: manifests,binarycaching
-      VCPKG_DOWNLOADS: ${{ github.workspace }}/.vcpkg-downloads
-
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.cpp != 'false') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - title: Windows
+            platform: windows
+            image: windows-2022
+            triplet: x64-windows
+            installed: build/vcpkg_installed
+          - title: Ubuntu
+            platform: ubuntu
+            image: ubuntu-22.04
+            triplet: x64-linux
+            installed: vcpkg_installed
+    runs-on: ${{ matrix.image }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Test CI safeguards
+        run: |
+          python -B -m unittest ci.test_verify_merge ci.test_raidline_ci tools.test_raidline_preflight
+
+      - name: Install SDL3 system dependencies
+        if: runner.os == 'Linux'
+        run: bash ci/install_ubuntu_sdl3_deps.sh
+
+      - name: Identify runner and tools
+        id: identity
+        shell: pwsh
+        run: |
+          if ($IsWindows) {
+            & (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022\Enterprise\Common7\Tools\Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          }
+          python -B ci/raidline_ci.py fingerprint
+          if ($LASTEXITCODE) { throw "Failed to fingerprint tools" }
+          "SCCACHE_DIR=$env:RUNNER_TEMP/raidline-cache" >> $env:GITHUB_ENV
+
+      - name: Compare this runner with the tested PR environment
+        id: proof
+        if: >-
+          github.event_name == 'push' && needs.changes.result == 'success' &&
+          needs.changes.outputs[matrix.platform] != '' &&
+          needs.changes.outputs[matrix.platform] == steps.identity.outputs.digest
+        shell: bash
+        run: |
+          echo "Reusing the verified ${{ matrix.platform }} PR build, functional and timing tests."
+          echo "reuse=true" >> "$GITHUB_OUTPUT"
+
+      - name: Retrieve timing evidence from this run only
+        id: download
+        if: steps.proof.outputs.reuse != 'true' && github.run_attempt > 1
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: raidline-retry-${{ runner.os }}-${{ steps.identity.outputs.previous }}-${{ github.sha }}-${{ steps.identity.outputs.digest }}
+          path: ci-replay
+
+      - name: Verify previous attempt
+        id: retry
+        if: steps.download.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_ENV_DIGEST: ${{ steps.identity.outputs.digest }}
+        run: python -B ci/raidline_ci.py select
 
       - name: Prepare vcpkg baseline
+        if: steps.proof.outputs.reuse != 'true'
         shell: pwsh
         run: |
           git -C "$env:VCPKG_INSTALLATION_ROOT" cat-file -e "$env:VCPKG_BASELINE^{commit}" 2>$null
-          if ($LASTEXITCODE -ne 0) {
+          if ($LASTEXITCODE) {
             git -C "$env:VCPKG_INSTALLATION_ROOT" fetch --depth=1 origin $env:VCPKG_BASELINE
-            if ($LASTEXITCODE -ne 0) {
-              throw "Failed to fetch vcpkg baseline $env:VCPKG_BASELINE"
-            }
+            if ($LASTEXITCODE) { throw "Failed to fetch the vcpkg baseline" }
           }
-
-          & (Join-Path $env:VCPKG_INSTALLATION_ROOT "vcpkg.exe") version
-          if ($LASTEXITCODE -ne 0) {
-            throw "The runner vcpkg executable is unavailable"
-          }
+          & (Join-Path $env:VCPKG_INSTALLATION_ROOT "vcpkg") version
 
       - name: Restore vcpkg cache
+        if: steps.proof.outputs.reuse != 'true'
         uses: actions/cache@v5
         with:
           path: |
-            build/vcpkg_installed
+            ${{ matrix.installed }}
             .vcpkg-downloads
-          key: raidline-vcpkg-v2-${{ runner.os }}-x64-windows-${{ env.VCPKG_BASELINE }}-${{ hashFiles('vcpkg.json') }}
-          restore-keys: |
-            raidline-vcpkg-${{ runner.os }}-x64-windows-${{ env.VCPKG_BASELINE }}-${{ hashFiles('vcpkg.json') }}
+          key: raidline-vcpkg-v2-${{ runner.os }}-${{ matrix.triplet }}-${{ env.VCPKG_BASELINE }}-${{ hashFiles('vcpkg.json') }}
 
-      - name: Configure CMake
+      - name: Install compiler cache
+        if: steps.proof.outputs.reuse != 'true' && steps.retry.outputs.ready != 'true'
+        id: launcher
+        continue-on-error: true
         shell: pwsh
         run: |
-          $vsDevShell = Join-Path ${env:ProgramFiles} 'Microsoft Visual Studio\2022\Enterprise\Common7\Tools\Launch-VsDevShell.ps1'
-          & $vsDevShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          python -B ci/install_sccache.py "$env:RUNNER_TEMP/cache-tools"
+          if ($LASTEXITCODE) { throw "Cache unavailable; using compiler directly" }
 
-          cmake -S . -B build `
-            -G Ninja `
-            -DCMAKE_BUILD_TYPE="$env:BUILD_TYPE" `
+      - name: Restore compiler objects
+        if: steps.launcher.outcome == 'success'
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: raidline-objects-v1-${{ runner.os }}-${{ steps.identity.outputs.digest }}-${{ github.sha }}
+          restore-keys: |
+            raidline-objects-v1-${{ runner.os }}-${{ steps.identity.outputs.digest }}-
+            raidline-objects-v1-${{ runner.os }}-
+
+      - name: Verify incremental dependencies before enabling cache
+        if: steps.launcher.outcome == 'success'
+        shell: pwsh
+        run: |
+          if ($IsWindows) {
+            & (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022\Enterprise\Common7\Tools\Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          }
+          python -B ci/install_sccache.py --probe
+          if ($LASTEXITCODE) {
+            Write-Output "::warning::Compiler cache probe failed. Using the original compiler."
+            exit 0
+          }
+          "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> $env:GITHUB_ENV
+
+      - name: Configure CMake (Windows)
+        if: runner.os == 'Windows' && steps.proof.outputs.reuse != 'true'
+        shell: pwsh
+        run: |
+          & (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022\Enterprise\Common7\Tools\Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          # Embedded /Z7 avoids sharing /Zi compiler PDBs. Debug and /RTC remain enabled.
+          cmake -S . -B build -G Ninja "-DCMAKE_BUILD_TYPE=$env:BUILD_TYPE" `
+            -DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded `
             -DCMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE=PRE_TEST `
-            -DVCPKG_TARGET_TRIPLET=x64-windows `
-            -DVCPKG_APPLOCAL_DEPS=OFF `
-            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+            -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_APPLOCAL_DEPS=OFF `
+            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          if ($LASTEXITCODE) { throw "CMake configure failed" }
+          "$env:GITHUB_WORKSPACE\build\vcpkg_installed\x64-windows\debug\bin" >> $env:GITHUB_PATH
 
-      - name: Build C++ targets
-        shell: pwsh
-        run: |
-          $vsDevShell = Join-Path ${env:ProgramFiles} 'Microsoft Visual Studio\2022\Enterprise\Common7\Tools\Launch-VsDevShell.ps1'
-          & $vsDevShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          $env:PATH = "${{ github.workspace }}\build\vcpkg_installed\x64-windows\debug\bin;$env:PATH"
-          cmake --build build --parallel
-
-      - name: Run C++ tests
-        shell: pwsh
-        run: |
-          $env:PATH = "${{ github.workspace }}\build\vcpkg_installed\x64-windows\debug\bin;$env:PATH"
-          ctest --test-dir build --output-on-failure --parallel 4
-
-  ubuntu-cpp:
-    name: Ubuntu C++ build and test
-    needs: changes
-    if: ${{ always() && (needs.changes.result != 'success' || needs.changes.outputs.cpp == 'true') }}
-    runs-on: ubuntu-22.04
-
-    env:
-      BUILD_TYPE: Debug
-      VCPKG_FEATURE_FLAGS: manifests,binarycaching
-      VCPKG_DOWNLOADS: ${{ github.workspace }}/.vcpkg-downloads
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install SDL3 system dependencies
-        shell: bash
-        run: bash ci/install_ubuntu_sdl3_deps.sh
-
-      - name: Prepare vcpkg baseline
+      - name: Configure CMake (Ubuntu)
+        if: runner.os == 'Linux' && steps.proof.outputs.reuse != 'true'
         shell: bash
         run: |
-          if ! git -C "$VCPKG_INSTALLATION_ROOT" cat-file -e "${VCPKG_BASELINE}^{commit}" 2>/dev/null; then
-            git -C "$VCPKG_INSTALLATION_ROOT" fetch --depth=1 origin "$VCPKG_BASELINE"
-          fi
-
-          "$VCPKG_INSTALLATION_ROOT/vcpkg" version
-
-      - name: Restore vcpkg cache
-        uses: actions/cache@v5
-        with:
-          path: |
-            vcpkg_installed
-            .vcpkg-downloads
-          key: raidline-vcpkg-v2-${{ runner.os }}-x64-linux-${{ env.VCPKG_BASELINE }}-${{ hashFiles('vcpkg.json') }}
-          restore-keys: |
-            raidline-vcpkg-${{ runner.os }}-x64-linux-${{ env.VCPKG_BASELINE }}-${{ hashFiles('vcpkg.json') }}
-
-      - name: Install vcpkg packages
-        shell: bash
-        run: |
-          mkdir -p ci-logs
-          set +e
-
-          "$VCPKG_INSTALLATION_ROOT/vcpkg" install \
-            --triplet x64-linux \
-            --clean-after-build \
-            > ci-logs/vcpkg-install.log 2>&1
-
-          rc=$?
-          if [ $rc -ne 0 ]; then
-            echo "::error::vcpkg install failed with exit code $rc"
-            echo "----- last 120 lines of ci-logs/vcpkg-install.log -----"
-            tail -n 120 ci-logs/vcpkg-install.log
-            exit $rc
-          fi
-
-      - name: Configure CMake
-        shell: bash
-        run: |
-          mkdir -p ci-logs
-          set +e
-
-          cmake -S . -B build \
-            -G Ninja \
-            -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install --triplet x64-linux --clean-after-build \
+            >ci-logs/vcpkg-install.log 2>&1 || { tail -120 ci-logs/vcpkg-install.log; exit 1; }
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
             "-DCMAKE_CXX_FLAGS_DEBUG=-g -gsplit-dwarf" \
-            -DCMAKE_JOB_POOLS=ci_link=2 \
-            -DCMAKE_JOB_POOL_LINK=ci_link \
-            -DVCPKG_TARGET_TRIPLET=x64-linux \
-            -DVCPKG_MANIFEST_INSTALL=OFF \
+            -DCMAKE_JOB_POOLS=ci_link=2 -DCMAKE_JOB_POOL_LINK=ci_link \
+            -DVCPKG_TARGET_TRIPLET=x64-linux -DVCPKG_MANIFEST_INSTALL=OFF \
             -DVCPKG_INSTALLED_DIR="$PWD/vcpkg_installed" \
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
-            > ci-logs/cmake-configure.log 2>&1
-
-          rc=$?
-          if [ $rc -ne 0 ]; then
-            echo "::error::CMake configure failed with exit code $rc"
-            echo "----- last 120 lines of ci-logs/cmake-configure.log -----"
-            tail -n 120 ci-logs/cmake-configure.log
-            exit $rc
-          fi
+            >ci-logs/cmake-configure.log 2>&1 || { tail -120 ci-logs/cmake-configure.log; exit 1; }
 
       - name: Build C++ targets
-        shell: bash
+        if: steps.proof.outputs.reuse != 'true' && steps.retry.outputs.ready != 'true'
+        shell: pwsh
         run: |
-          # Sample the runner during compilation and linking so interruptions leave resource evidence.
-          (while true; do df -h .; free -h; sleep 90; done) &
-          monitor_pid=$!
-          trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
-          cmake --build build --parallel
+          if ($IsWindows) {
+            & (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022\Enterprise\Common7\Tools\Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+            cmake --build build --parallel
+          } else {
+            bash -eo pipefail -c '(while true; do df -h .; free -h; sleep 90; done) & pid=$!; trap "kill $pid 2>/dev/null || true" EXIT; cmake --build build --parallel'
+          }
+          if ($LASTEXITCODE) { throw "Build failed" }
+
+      - name: Report compiler cache statistics
+        if: steps.launcher.outcome == 'success'
+        continue-on-error: true
+        run: sccache --show-stats
 
       - name: Run C++ tests
-        shell: bash
-        run: ctest --test-dir build --output-on-failure --parallel 4
+        if: steps.proof.outputs.reuse != 'true' && steps.retry.outputs.ready != 'true'
+        run: python -B ci/raidline_ci.py functional
+
+      - name: Run isolated timing checks
+        if: steps.proof.outputs.reuse != 'true' && steps.retry.outputs.ready != 'true'
+        id: timing
+        env:
+          CI_ENV_DIGEST: ${{ steps.identity.outputs.digest }}
+        run: python -B ci/raidline_ci.py timing
+
+      - name: Replay failed timing cases
+        if: steps.retry.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_ENV_DIGEST: ${{ steps.identity.outputs.digest }}
+        run: python -B ci/raidline_ci.py retry
+
+      - name: Publish full CI proof
+        if: github.event_name == 'pull_request' && steps.timing.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: raidline-full-v1-${{ github.event.pull_request.number }}-${{ github.run_attempt }}-${{ matrix.platform }}-${{ github.sha }}-${{ steps.identity.outputs.digest }}
+          path: ci-logs/environment.json
+          if-no-files-found: error
+
+      - name: Upload timing retry
+        if: failure() && steps.timing.outputs.packaged == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: raidline-retry-${{ runner.os }}-${{ github.run_attempt }}-${{ github.sha }}-${{ steps.identity.outputs.digest }}
+          path: ci-replay
+          retention-days: 2
+          if-no-files-found: error
 
       - name: Collect diagnostic logs
-        if: failure()
+        if: failure() && runner.os == 'Linux'
         shell: bash
         run: |
           mkdir -p ci-logs
-
           if [ -d "$VCPKG_INSTALLATION_ROOT/buildtrees" ]; then
             find "$VCPKG_INSTALLATION_ROOT/buildtrees" \
               \( -name "*-err.log" -o -name "stdout-*.log" \) \
-              -type f -size +0 \
-              -exec cp --parents {} ci-logs/ \; 2>/dev/null || true
+              -type f -size +0 -exec cp --parents {} ci-logs/ \; 2>/dev/null || true
           fi
-
-          echo "----- collected log files -----"
-          find ci-logs -type f | sort | sed -n '1,120p'
-
-          echo "----- largest collected logs -----"
           du -ah ci-logs | sort -h | tail -n 30
 
       - name: Upload diagnostic logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ubuntu-ci-logs
+          name: ${{ matrix.platform }}-ci-logs-${{ github.run_attempt }}
           path: ci-logs
           if-no-files-found: ignore

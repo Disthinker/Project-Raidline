@@ -1,3 +1,7 @@
+# 交付效率专项 · 独立验证
+
+2026-12-17。便利店首次补给已通过联合试玩并由 [#246](https://github.com/Disthinker/Project-Raidline/pull/246) 合入主线 b63de6153498。原试玩包 190315a42352 和进度保留。交付效率专项 [#245](https://github.com/Disthinker/Project-Raidline/pull/245) 已同步该主线，在独立分支核验大批次合并、完整测试名单和失败回退。沿用双平台与原计时门槛。[专项记录](../exec-plans/active/ci-delivery-acceleration-v1.md) · [构建与复核](../engineering/BUILD_AND_TEST.md)
+
 # 三类箱体、搜索提示 U1.2 与 B4 环境特效 · 联合验收通过
 
 2026-12-15。基线 #243 `b3f1e8ebf369`，独立分支 `codex/world-search-environment-v1`。用户已在桌面 **Project Raidline Debug** 联合验收 `9d624bdc01fa`，授权双平台 CI 通过后合入主线。Windows 定向 978/978，封装复查 24/24。原医院性能超限记录保留。B3 r3 和商店 v5 继续独立保留，已核对联合版与回滚版最新主备档。[实施和复验记录](../exec-plans/active/world-search-environment-v1.md)

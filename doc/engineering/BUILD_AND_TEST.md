@@ -1,6 +1,6 @@
 # Project Raidline 构建与测试
 
-2026-12-12 更新了测试分组和定向验证说明。
+2026-12-17 更新了候选全量验证、CI 缓存与合并复核说明。
 
 ## Windows 支持环境
 
@@ -39,6 +39,35 @@ ctest --test-dir build/windows-debug -R '^HomeFoundingTest[.]FixedTown' --no-tes
 - 新测试源优先加入同一层、依赖相同的已有程序。各源文件单独编译，每个用例仍由 CTest 单独启动，失败可以独立重跑。
 - 有耗时上限的程序标记 `TIMED`，在 `cmake/GameplayTimingTests.cmake` 核对需要独占运行的用例。普通功能用例继续并行。
 - 调整分组后，在完整构建目录运行 `ctest --test-dir build/windows-debug --show-only=json-v1`，核对 `--gtest_filter` 没有遗漏或重复，计时用例保留 `RUN_SERIAL`。使用自定义预设时，把示例里的预设和构建目录一并换成实际值。
+
+## 验收前跑全量，验收后核对同一份结果
+
+在 Windows 开发环境和对应工作树根目录运行。使用 Python 3.12 以上版本、Ninja Debug 以及同一个配置好的构建目录，证据目录独立于源码、构建和试玩包。将示例变量换成本任务的绝对路径。构建与检查统一用同一路径拼写，避免目录联接导致 Ninja 的相对依赖失效。
+
+```powershell
+$build = 'E:/Raidline/Build/work/<task>/windows-debug'
+$proof = 'E:/Raidline/Build/verification/<task>/preflight'
+python -B -X utf8 tools/raidline_preflight.py run --build $build --evidence $proof -j 8
+python -B -X utf8 tools/raidline_preflight.py verify --build $build --evidence $proof
+```
+
+- 在候选冻结时运行 `run`。有独立试玩包时，两条命令都加 `--candidate $package`，仍按原流程核验实际发布依赖、主备档与快捷方式。工具不会运行游戏或复制存档。
+- 确认远端主线和授权，提交前与推送前各运行一次 `verify`。从当前主线或刚同步当前主线的双亲合并提交重新冻结，仅允许在该冻结点上追加一次候选提交。核查源码、依赖、构建配置、程序、资源、测试名单与结果。仅说明文字可以补录。发现漂移、漏测、失败或中断，重新冻结并全量验证。
+- 正常功能用例按耗时优先级并行。CI 先跑功能组，再单独跑 `raidline_timing`，两组都要与 CTest 发现的完整名单一致。开发机全量仍可使用单次 CTest，计时项保持 `RUN_SERIAL`。
+
+## CI 缓存与复核
+
+双平台使用独立编译缓存。启用前在临时工程检查冷编译、热编译和间接头文件失效。缓存不可用时使用原编译器。服务器的 Debug 构建保留调试信息，MSVC 使用内嵌调试信息，Linux 使用拆分调试信息。不要把含有零条头文件依赖的构建当成有效增量结果。
+
+只有功能组完整通过、独占组完整运行且仅识别到耗时断言失败时，才上传该组失败程序及报告，保留两天。失败如实记录。先诊断，再按授权使用 GitHub 的失败任务重跑。仅紧邻的前次尝试、同一运行、提交、平台和环境可复用，逐个原样运行失败用例。资格不符自动全量，复核仍失败则维持失败。复核结果不产生主线复用证明。
+
+主线沿用范围检查作业的完整检出，比较本次推送前后的 Git 对象，禁用重命名推断，检查迁移前后两条路径。文件数量不再受单页接口限制。只有同仓库、同双亲、同树且两平台在同一轮完成构建、完整功能与计时测试的 PR 才能提供证明。核对 GitHub 元数据一次，不下载或执行 PR 程序。
+
+工作流、依赖或构建逻辑改变，证据不全，或手动派发时，双平台都走全量。仅允许向既有源码列表追加字面量 .cpp 文件，以及在既有测试段添加明确的私有测试源。核对实现见 [verify_merge.py](../../ci/verify_merge.py)。各平台再独立核对运行环境，环境变化的平台执行全量。手动触发可强制全量并补充主线编译缓存。
+
+GoogleTest 列举名单的等待上限为 30 秒。该上限只覆盖启动和列举，不改变测试执行时间限制、性能断言或失败处理。
+
+流程工具自测命令为 `python -B -m unittest ci.test_verify_merge ci.test_raidline_ci tools.test_raidline_preflight`。
 
 ## 历史验证记录
 
