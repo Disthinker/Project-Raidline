@@ -66,6 +66,7 @@ void GameAudioOutput::shutdown() noexcept
         SDL_DestroyAudioStream(stream_);
         stream_ = nullptr;
     }
+    townSupply_.clear();
     std::scoped_lock lock{voicesMutex_};
     voices_.clear();
     ambience_.reset();
@@ -157,7 +158,8 @@ std::shared_ptr<const std::vector<float>> GameAudioOutput::loadWave(
     SDL_AudioSpec sourceSpecification{};
     Uint8 *sourceData{};
     Uint32 sourceLength{};
-    const std::string nativePath = path.string();
+    const auto utf8Path = path.u8string();
+    const std::string nativePath{utf8Path.begin(), utf8Path.end()};
     if (!SDL_LoadWAV(
             nativePath.c_str(),
             &sourceSpecification,
@@ -305,6 +307,7 @@ void GameAudioOutput::audioCallback(
         });
     }
 
+    output.townSupply_.mix(output.mixBuffer_, output.masterGain_);
     for (float &sample : output.mixBuffer_)
     {
         sample = std::clamp(sample, -0.95F, 0.95F);

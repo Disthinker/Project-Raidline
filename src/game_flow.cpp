@@ -240,6 +240,7 @@ void GameFlow::updateBase(
                              baseWorld_.playerPosition().y + baseWorld_.playerSize().y * .5F};
         updateTownAction(effective, deltaTime);
         opened = gameSession_.updateBaseWorld(baseWorld_, effective, deltaTime);
+        syncTownSupplyHits();
         updateTownTow(oldCenter);
         syncTownEnemies();
     } else {
@@ -304,7 +305,12 @@ BaseGroundAccess GameFlow::baseGroundAccess() const noexcept
         drop,
         baseWorld_.canAccessStash(),
         84.0F};
-    if (const auto *room=baseWorld_.townRoom()) access.townRoomId=room->id;
+    if (const auto *room=baseWorld_.townRoom()) {
+        access.townRoomId=room->id;
+        if (room->id=="food" && !townSupplyLineOfSight(playerCenter, drop,
+                gameSession_.profile().homeFounding.town.supply.doorOpen))
+            access.dropPosition=playerCenter;
+    }
     return access;
 }
 
@@ -566,9 +572,18 @@ std::vector<BaseGroundAssetProjection> GameFlow::baseGroundAssets() const
 {
     if (state_ != GameFlowState::Base)
         return {};
-    return projectBaseGroundAssets(
+    auto projected = projectBaseGroundAssets(
         gameSession_.profile(),
         RegionalBaseSiteDefinitionId{baseWorld_.siteDefinitionId()}, baseGroundAccess().townRoomId);
+    if (const auto *room = baseWorld_.townRoom(); room && room->id == "food")
+    {
+        const auto center = baseGroundAccess().playerCenter;
+        const auto open = gameSession_.profile().homeFounding.town.supply.doorOpen;
+        std::erase_if(projected, [&](const auto &asset) {
+            return !townSupplyLineOfSight(center, asset.position, open);
+        });
+    }
+    return projected;
 }
 
 RepositionBaseFacilityCommand GameFlow::baseFacilityRepositionCommand(

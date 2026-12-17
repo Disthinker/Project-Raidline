@@ -18,6 +18,45 @@ pipeline:
   acceptance_report: art/reviews/batch_reports/phase1_week13_16_acceptance.md
 
 production_packages:
+  - id: town_supply_v1
+    status: local_candidate_pending_gameplay_acceptance
+    scope: first_supply_convenience_store_only
+    plan: RL-HOME-TOWN-FIRST-SUPPLY-FORMAL-v1
+    task: town-supply-runtime-art
+    publication_owner: art_controller
+    root: assets/maps/town_supply/v1
+    source: raidline-home-town-first-supply-formal-v1
+    source_inventory_sha256: 82a4953e9341c4834d95ace6fe4cc0394ad3cd97252cdeaa8142c34848559eec
+    specialist_review_sha256: 0a4c93e8b19c9e84682ace3e2e62848d25a37a74a1c6fa7cf4618d480ab1c98f
+    specialist_acceptance_turn: 01a282c9-43ed-7c33-a610-7fc2e9a4597c
+    handoff: doc/exec-plans/active/town-supply-runtime-art.md
+    runtime_files: 323
+    package_tree_sha256: e78efc8e52385dc01b91eb93d5874520dc59c9d5af8e43dec4409bf021e1df6b
+    digest_recipe: "SHA-256 of sorted UTF-8 lines: package-relative POSIX path, space, lowercase file SHA-256, LF. Runtime PNG/WAV/JSON only."
+    art:
+      index: art/index.json
+      sha256: e5be5ec30637f85e8fbce0afc5533b94ebb18570941c09dcd8e0b402f5f1b6df
+      textures: 56
+      room: [334, 273]
+      exterior: [480, 272]
+      exterior_file: art/street.png
+      grid_world: 2
+      search_points: [left, right, coldR, till, boxes, stockRack]
+    enemy:
+      index: enemy/timeline.json
+      sha256: 8daf2d99240f9c8a9d6ecf571373c275771db173ca84d8d44fa66d2a5641ad22
+      timeline_frames: 1080
+      fps: 60
+      size: [56, 48]
+      unique_poses: 240
+      frame_rule: "First timeline index i per pose id; frames/{right if i < 494 else left}/{i:04d}.png"
+    audio:
+      index: audio/events.json
+      sha256: 2da13f84e2270e2d5b13c6baf8275cec9416e52a6a84e32dc08c0561ce202983
+      events: 19
+      clips: 24
+      format: mono PCM16 LE WAV 48000 Hz
+
   - id: explosion_smoke_c_v1
     status: local_candidate_pending_gameplay_acceptance
     scope: explosion_flash_smoke_ground_dust

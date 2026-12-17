@@ -6,6 +6,30 @@
 #include "pause_menu.h"
 #include "raid_pointer_capture.h"
 
+TEST(InputSystemTest, SupplyFEdgeKeepsExistingEInteractionIndependent) {
+    InputSystem input;
+    SDL_Event key{};
+    key.type = SDL_EVENT_KEY_DOWN;
+    key.key.scancode = SDL_SCANCODE_E;
+    input.handleEvent(key);
+    EXPECT_TRUE(input.isActionPressed(GameAction::Interact));
+    EXPECT_FALSE(input.supplyKeyEdge());
+    key.key.scancode = SDL_SCANCODE_F;
+    input.handleEvent(key);
+    EXPECT_TRUE(input.supplyKeyEdge());
+    input.endFrame();
+    EXPECT_TRUE(input.supplyKeyHeld());
+    EXPECT_FALSE(input.supplyKeyEdge());
+    key.key.repeat = true;
+    input.handleEvent(key);
+    EXPECT_FALSE(input.supplyKeyEdge());
+    key.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    input.handleEvent(key);
+    EXPECT_FALSE(input.supplyKeyHeld());
+    EXPECT_FALSE(input.supplyKeyEdge());
+}
+
+
 namespace
 {
     SDL_Event makeKeyEvent(

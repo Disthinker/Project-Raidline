@@ -1,4 +1,5 @@
 #include "base_ground_domain.h"
+#include "home_town_rooms.h"
 
 #include <algorithm>
 #include <array>
@@ -22,6 +23,17 @@ bool finitePoint(Vec2 value) noexcept
 {
     return std::isfinite(value.x) && std::isfinite(value.y) &&
         value.x >= 0.0F && value.y >= 0.0F;
+}
+
+// Both sides of the stockroom threshold use the same space ID. Recheck
+// the current body position on every command, including container transfers
+// from a panel that was opened on the other side of the threshold.
+bool sameGroundArea(const ProfileState &profile, const BaseGroundAccess &access, Vec2 point)
+{
+    if (access.townRoomId != "food") return true;
+    const bool open = profile.homeFounding.town.supply.doorOpen;
+    return townSupplyPositionValid(access.playerCenter, open) &&
+           townSupplyLineOfSight(access.playerCenter, point, open);
 }
 
 bool finiteRect(const ContentRect &value) noexcept
@@ -203,7 +215,8 @@ BaseGroundPlan containerAccessPlan(
         &container->location);
     if (ground == nullptr ||
         ground->townRoomId != access.townRoomId ||
-            ground->baseSiteDefinitionId != access.baseSiteDefinitionId ||
+        ground->baseSiteDefinitionId != access.baseSiteDefinitionId ||
+        !sameGroundArea(profile, access, ground->position) ||
         distanceSquared(ground->position, access.playerCenter) >
             access.interactionRange * access.interactionRange)
     {
@@ -313,6 +326,7 @@ BaseGroundReceipt applyDrop(
     const DropBaseGroundAssetCommand &command)
 {
     if (candidate.pendingRaid.has_value() ||
+        !sameGroundArea(candidate, command.access, command.access.dropPosition) ||
         !accessMatchesActiveBase(candidate, content, command.access))
     {
         return failure(
@@ -437,6 +451,7 @@ BaseGroundReceipt applyPickup(
     if (ground == nullptr ||
         ground->townRoomId != command.access.townRoomId ||
         ground->baseSiteDefinitionId != command.access.baseSiteDefinitionId ||
+        !sameGroundArea(candidate, command.access, ground->position) ||
         (!command.access.managementAccess &&
          distanceSquared(ground->position, command.access.playerCenter) >
              command.access.interactionRange * command.access.interactionRange))
@@ -585,6 +600,8 @@ BaseGroundReceipt applyReposition(
         &asset->location);
     if (ground == nullptr ||
         ground->townRoomId != command.access.townRoomId ||
+        !sameGroundArea(candidate, command.access, ground->position) ||
+        !sameGroundArea(candidate, command.access, command.access.dropPosition) ||
         ground->baseSiteDefinitionId != command.access.baseSiteDefinitionId)
     {
         return failure(
@@ -834,6 +851,9 @@ std::optional<BaseGroundAssetProjection> nearestBaseGroundAsset(
             ground->baseSiteDefinitionId != siteDefinitionId || ground->townRoomId != townRoomId)
             continue;
         const float distance = distanceSquared(point, ground->position);
+        if (townRoomId == "food" && !townSupplyLineOfSight(
+                point, ground->position, profile.homeFounding.town.supply.doorOpen))
+            continue;
         if (distance <= best)
         {
             best = distance;

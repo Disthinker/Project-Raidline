@@ -1,5 +1,8 @@
 #pragma once
 
+#include "town_supply_art.h"
+#include "town_supply_weather.h"
+
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -215,6 +218,7 @@ private:
     friend struct UiRegionalOperationsTestAccess;
     friend struct UiRaidResultTestAccess;
     friend struct UiFoundationTestAccess;
+    friend struct AppTownSupplyTestAccess;
     friend struct UiFinalConsolidationTestAccess;
     friend struct UiFinalContainersTestAccess;
     friend struct UiBaseManagementTestAccess;
@@ -790,6 +794,12 @@ private:
     VfxFireBottle fireBottle_;
     HybridGroundFire hybridGroundFire_;
     SearchBoxArt searchBoxArt_;
+    TownSupplyArt townSupplyArt_;
+    TownSupplyWeather townSupplyWeather_;
+    bool supplySimulated_{};
+    std::uint64_t supplySoundSerial_{};
+    void updateTownSupplyPresentation(float dt, const HomeTownSupply &previous, bool wasShop,
+                                      bool delivered, bool inputFailed);
     VfxWind environmentWind_;
     VfxMotes environmentMotes_;
     void advanceRaidEnvironment(float dt, float wind);

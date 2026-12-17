@@ -411,9 +411,15 @@ void WorldShootingRuntime::prepareOpticAimInput(
     opticWindowIntent_ = clampWindowAim(
         {previousIntent.x + delta.x, previousIntent.y + delta.y}, ordinary.screenSize);
 
-    const auto next = weaponOpticProjection(
+    auto next = weaponOpticProjection(
         weaponOptic_, shooterCenter, worldSize, ordinary.screenSize,
         opticWindowIntent_, transitionWeight);
+    // A negative camera origin is explicit letterboxing of a small room.
+    // Retain that alignment through the optical transition, without shifting
+    // ordinary zero-origin spaces or changing shot positions.
+    const auto extent=next.worldBounds().size;
+    if (ordinary.camera.x<0.F) next.camera.x=std::floor(std::min(0.F,worldSize.x-extent.x)*.5F);
+    if (ordinary.camera.y<0.F) next.camera.y=std::floor(std::min(0.F,worldSize.y-extent.y)*.5F);
     reprojectOpticAim(previous, next);
     weaponAim_.inputWorldPosition_ = next.screenToWorld(previousIntent);
     desired = next.screenToWorld(opticWindowIntent_);
@@ -454,7 +460,11 @@ void WorldShootingRuntime::updateAim(
     {
         // Both activities use the camera after player movement for this shot.
         const auto viewport = *input.aimViewport;
-        const Vec2 camera = raidCameraOffset(shooterCenter, worldSize, viewport.size);
+        Vec2 camera = raidCameraOffset(shooterCenter, worldSize, viewport.size);
+        if (viewport.position.x<0.F && viewport.position.x==std::floor((worldSize.x-viewport.size.x)*.5F))
+            camera.x=viewport.position.x;
+        if (viewport.position.y<0.F && viewport.position.y==std::floor((worldSize.y-viewport.size.y)*.5F))
+            camera.y=viewport.position.y;
         if (allowPointerInput && input.aimWorldPosition)
             desired = raidScreenToWorld(raidWorldToScreen(desired, viewport.position), camera);
         bounds = raidReticleWorldBounds(camera, viewport.size);

@@ -1,4 +1,8 @@
 #include "app.h"
+#include "ui_raid_search.h"
+#include "ui_weapon_flashlight.h"
+#include "home_town_rooms.h"
+#include <array>
 #include "app_view_support.h"
 #include "ui_field_canvas.h"
 #include "ui_pixel_font.h"
@@ -360,6 +364,37 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
         renderProfileAsset(*asset, bounds, cellSize, 255, false, false);
     }
 
+    if (walkingView && world.layout().layoutVersion==kFixedHomeTownLayout &&
+        world.siteDefinitionId()==kFoundingRegion.value()) {
+        const auto *room=world.townRoom();
+        if (!room) {
+            const auto *store=findHomeTownRoom("food");
+            if (store && !store->doors.empty()) {
+                const auto door=store->doors.front().outdoorPoint;
+                environmentWind_.draw(renderer_,visible,geometry,[&](Vec2 p) {
+                    return std::abs(p.x-door.x)<470 && p.y>door.y-390 && p.y<door.y-142 &&
+                           raidVisibilityV6_.visiblePoint(p);
+                });
+            }
+        } else if (room->id=="food") {
+            const auto eye=observation.observer;
+            const bool inStock=townSupplyInStock(eye);
+            const auto observed=[&](Vec2 p) {
+                return (inStock || !townSupplyInStock(p)) && raidVisibilityV6_.visiblePoint(p);
+            };
+            // The light enters on the room side of the north wall. A closed
+            // shutter or an unrevealed stock area never becomes a light source.
+            const float power=brightness*(1.F-.65F*townSupplyWeather_.rain());
+            const std::array<VfxMotes::Aperture,2> windows{{
+                {{362,275},{464,275},{.22F,1.F},166.F,power},
+                {{514,275},{618,275},{.22F,1.F},166.F,power}}};
+            const float reach=world.weaponLightReach();
+            const auto lamp=uiFlashlightAim(eye,world.weaponAimWorldPosition(),
+                world.playerFacingDirection(),reach,world.weaponLightWalls());
+            environmentMotes_.draw(renderer_,visible,geometry,observed,windows,
+                {lamp.origin,lamp.direction,lamp.groundDistance,reach});
+        }
+    }
     if (!world.townRoom()) renderBaseFortifications(walkingView);
     if (walkingView && !world.townRoom()) renderEmptyPlayerCorpses(true);
     if (!terrainOnly) renderBaseWorldActivity(visible, drawAvatar);
@@ -424,8 +459,9 @@ void App::renderBaseWorldActivity(Rect visible, bool drawAvatar)
         }
     }
 
-    if (drawAvatar)
+    if (drawAvatar) {
         renderPlayerAvatar(world.playerPosition(), world.playerSize(), world.playerMotionFrame(),true);
+    }
     renderMeleeSwing(world.melee());
     renderShotPresentations();
     renderShotFeedbackPresentations();
@@ -589,6 +625,47 @@ void App::renderBaseWorldInteractionHud()
     if (visibleWeaponOptic() == WeaponOpticMode::High) return;
     const auto &world = gameFlow_.baseWorld();
 
+    // The same resolved target drives F, world-space markers and the receipt.
+    // TownSupplyTarget checks the sill and line of sight before we read any item.
+    const int supplyTarget=gameFlow_.townSupplyTarget();
+    if (supplyTarget>=0 && !tacticalMapOpen_ && !inventoryOverlayState_.isOpen() &&
+        visibleWeaponOptic()==WeaponOpticMode::None) {
+        using namespace ui_raid_search;
+        // Native visual bounds in the 334 x 273 store. The two fixtures on
+        // either side of an aisle have separate approach points.
+        static constexpr std::array<SDL_FRect,7> bounds{{
+            {73,159,18,61},{134,159,18,61},{69,106,46,48},{219,167,27,58},
+            {22,19,41,47},{121,19,45,44},{132,94,28,43}
+        }};
+        static constexpr std::array<std::string_view,7> labels{
+            "左侧货架","右侧货架","冷柜","收银台","纸箱","仓储架","仓门"};
+        const auto &s=gameSession_.profile().homeFounding.town.supply;
+        const auto i=static_cast<std::size_t>(supplyTarget);
+        const bool door=i==6;
+        const auto origin=baseBuildViewportOrigin(baseWorldCameraOffset(),1.F,raidWorldScreenShakePixels());
+        const auto &b=bounds[i];
+        const auto p=world.playerPosition(), size=world.playerSize();
+        const SDL_FRect avatar{origin.x+p.x,origin.y+p.y-18,size.x,size.y+18};
+        const SDL_FRect viewport{0,0,float(kWindowWidth),float(kWindowHeight)};
+        const Choice choice{i+1,door?Action::Pick:Action::Search};
+        Row row{choice,{origin.x+2*b.x,origin.y+2*b.y,2*b.w,2*b.h},labels[i]};
+        const auto progress=gameFlow_.townSupplyProgress();
+        if (door) row.missingTool=!gameSession_.raidLockpickCarried();
+        else {
+            row.emptiedByTransfer=s.known[i] && s.remaining[i]==0;
+            row.state=!s.opened[i]?SearchState::Unsearched:!s.known[i]?SearchState::Incomplete:
+                row.emptiedByTransfer?SearchState::Empty:SearchState::Remaining;
+        }
+        const auto point=townSupplyPoint(supplyTarget);
+        drawGroundMark(renderer_,{origin.x+point.x,origin.y+point.y+36.F});
+        drawWorld(renderer_,uiTextRenderer_,std::span<const Row>{&row,1},choice,viewport,avatar,
+                  {progress>0.F?Phase::Holding:Phase::Idle,progress,progress*4.F,false});
+        if (!door && progress>0.F) {
+            const SDL_FRect slot{avatar.x+size.x+22,avatar.y,52,52};
+            drawUnknown(renderer_,slot,viewport,true,progress*.7F,false);
+        }
+    }
+
     // One nearby interaction, with the same ground-first target selection and
     // eligibility as before. Population, service and regional ledgers remain
     // in the existing management pages rather than the walking view.
@@ -603,9 +680,12 @@ void App::renderBaseWorldInteractionHud()
             ? fmt::format(fmt::runtime(zh ? "E · 拾取 {} ×{}" : "E · Pick up {} ×{}"), name, ground->quantity)
             : fmt::format(fmt::runtime(zh ? "E · 打开 {}" : "E · Open {}"), name);
     }
-    else if (const auto townPrompt = gameFlow_.townInteractionPrompt(); !townPrompt.empty())
-        prompt = townPrompt;
-    else if (const auto facility = world.interactableFacility())
+    if (const auto townPrompt = gameFlow_.townInteractionPrompt();
+        !townPrompt.empty() && (prompt.empty() || gameFlow_.townSupplyContext()))
+        prompt = supplyTarget>=0 && supplyTarget<6 && gameFlow_.townSupplyProgress()==0.F &&
+            !gameSession_.profile().homeFounding.town.supply.known[supplyTarget] &&
+            visibleWeaponOptic()==WeaponOpticMode::None ? std::string{} : townPrompt;
+    else if (const auto facility = world.interactableFacility(); prompt.empty() && facility)
         prompt = fmt::format(fmt::runtime(zh ? "E · 打开 {}" : "E · Open {}"),
             uiBaseFacilityShortName(*facility, uiTextRenderer_.language()));
     if (!prompt.empty())

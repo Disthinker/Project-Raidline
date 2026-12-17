@@ -1,0 +1,685 @@
+{
+  "request_id": "MAIN-SUPPLY-ART-20261217-01",
+  "task_id": "home-town-first-supply-formal",
+  "version": "RL-HOME-TOWN-FIRST-SUPPLY-FORMAL-v1",
+  "baseline": "b3b14566f6102e85d2d88491f6b273a6c893b0ef",
+  "role": "art-controller",
+  "status": "offline_candidate_pending_joint_review",
+  "runtime_approved": false,
+  "canvas": [
+    334,
+    273
+  ],
+  "base": "base.png",
+  "baseDefinition": "No player. Right glazing intact. Stock concealed. Always draw one door. No state stacks.",
+  "revealedRaw": "indoor.png",
+  "doors": {
+    "closed": "door/closed.png",
+    "open": "door/open.png",
+    "damaged": "door/damaged.png"
+  },
+  "clear": [
+    132,
+    94,
+    28,
+    43
+  ],
+  "threshold": [
+    147,
+    137
+  ],
+  "stock": {
+    "bounds": [
+      12,
+      11,
+      166,
+      63
+    ],
+    "afterCross": "stock/reveal.png",
+    "hideLast": "stock/hide.png"
+  },
+  "rightWindow": {
+    "panes": [
+      [
+        257,
+        92,
+        25,
+        29
+      ],
+      [
+        284,
+        92,
+        25,
+        29
+      ]
+    ],
+    "mask": "window/mask.png",
+    "deltaForRaw": "window/intact.png"
+  },
+  "states": {
+    "left": {
+      "fresh": "left/fresh.png",
+      "opened": "left/opened.png",
+      "empty": "left/empty.png"
+    },
+    "right": {
+      "fresh": "right/fresh.png",
+      "opened": "right/opened.png",
+      "empty": "right/empty.png"
+    },
+    "coldR": {
+      "fresh": "coldR/fresh.png",
+      "opened": "coldR/opened.png",
+      "empty": "coldR/empty.png"
+    },
+    "till": {
+      "fresh": "till/fresh.png",
+      "opened": "till/opened.png",
+      "empty": "till/empty.png"
+    },
+    "boxes": {
+      "fresh": "boxes/fresh.png",
+      "opened": "boxes/opened.png",
+      "empty": "boxes/empty.png"
+    },
+    "stockRack": {
+      "fresh": "stockRack/fresh.png",
+      "opened": "stockRack/opened.png",
+      "empty": "stockRack/empty.png"
+    }
+  },
+  "order": [
+    "base",
+    "one door",
+    "hall states",
+    "if revealed: stock/reveal + boxes + stockRack",
+    "if hidden: stock/hide",
+    "live actor + foreground by depth"
+  ],
+  "environment": "street.png",
+  "outsideCanvas": [
+    480,
+    272
+  ],
+  "exteriorOptional": {
+    "road": "outdoor.png",
+    "privacyRequired": "privacy.png"
+  },
+  "gridWorld": 2,
+  "standingReference": 35,
+  "coordinates": "coordinates.json",
+  "actorFree": true,
+  "rooms": {
+    "hall": [
+      20,
+      137,
+      298,
+      122
+    ],
+    "stock": [
+      20,
+      54,
+      150,
+      40
+    ]
+  },
+  "search": {
+    "boxes": {
+      "room": "stock",
+      "center": [
+        45,
+        80
+      ],
+      "object": "boxes"
+    },
+    "stockRack": {
+      "room": "stock",
+      "center": [
+        141,
+        79
+      ],
+      "object": "stockRack"
+    },
+    "coldR": {
+      "room": "hall",
+      "center": [
+        92,
+        171
+      ],
+      "object": "coldR"
+    },
+    "left": {
+      "room": "hall",
+      "center": [
+        107,
+        203
+      ],
+      "object": "left"
+    },
+    "right": {
+      "room": "hall",
+      "center": [
+        117,
+        211
+      ],
+      "object": "right"
+    },
+    "till": {
+      "room": "hall",
+      "center": [
+        202,
+        202
+      ],
+      "object": "till"
+    }
+  },
+  "door": {
+    "threshold": [
+      147,
+      137
+    ],
+    "aperture": [
+      131,
+      94,
+      32,
+      43
+    ],
+    "clearFloor": [
+      132,
+      94,
+      28,
+      43
+    ],
+    "rightLeaf": [
+      160,
+      91,
+      2,
+      46
+    ],
+    "header": [
+      129,
+      88,
+      35,
+      3
+    ],
+    "front": "door/front.png",
+    "damagedFront": "door/front-damaged.png",
+    "openRender": "Contains right leaf; foreground for inside passage only. Never draw front through an actor on hall side.",
+    "stockConceal": [
+      12,
+      11,
+      166,
+      63
+    ],
+    "frontUse": "Raw trim only. Use passage cap in front of character, not raw lintel, while passing.",
+    "profiles": {
+      "open": {
+        "under": "door/cap-open.png",
+        "cutBeforeActor": "door/cutaway.png",
+        "cutAfterActor": "door/side-open.png"
+      },
+      "damaged": {
+        "under": "door/cap-damaged.png",
+        "cutBeforeActor": "door/cutaway.png",
+        "cutAfterActor": "door/side-damaged.png"
+      }
+    }
+  },
+  "fronts": {
+    "boxes": {
+      "fresh": "front-rgb/boxes/fresh.png",
+      "opened": "front-rgb/boxes/opened.png",
+      "empty": "front-rgb/boxes/empty.png"
+    },
+    "storeBWest": {
+      "static": "front-rgb/storeBWest/static.png"
+    },
+    "stockRack": {
+      "fresh": "front-rgb/stockRack/fresh.png",
+      "opened": "front-rgb/stockRack/opened.png",
+      "empty": "front-rgb/stockRack/empty.png"
+    },
+    "coldL": {
+      "static": "front-rgb/coldL/static.png"
+    },
+    "coldR": {
+      "fresh": "front-rgb/coldR/fresh.png",
+      "opened": "front-rgb/coldR/opened.png",
+      "empty": "front-rgb/coldR/empty.png"
+    },
+    "west": {
+      "static": "front-rgb/west/static.png"
+    },
+    "left": {
+      "fresh": "front-rgb/left/fresh.png",
+      "opened": "front-rgb/left/opened.png",
+      "empty": "front-rgb/left/empty.png"
+    },
+    "right": {
+      "fresh": "front-rgb/right/fresh.png",
+      "opened": "front-rgb/right/opened.png",
+      "empty": "front-rgb/right/empty.png"
+    },
+    "tillBack": {
+      "fresh": "front-rgb/tillBack/fresh.png",
+      "opened": "front-rgb/tillBack/opened.png",
+      "empty": "front-rgb/tillBack/empty.png"
+    },
+    "till": {
+      "fresh": "front-rgb/till/fresh.png",
+      "opened": "front-rgb/till/opened.png",
+      "empty": "front-rgb/till/empty.png"
+    },
+    "basket": {
+      "static": "front-rgb/basket/static.png"
+    },
+    "basket2": {
+      "static": "front-rgb/basket2/static.png"
+    }
+  },
+  "foreground": {
+    "boxes": {
+      "room": "stock",
+      "objectIds": [
+        126,
+        127,
+        128
+      ],
+      "key": "boxes",
+      "mask": "foreground/boxes.png",
+      "visual": [
+        22,
+        19,
+        41,
+        47
+      ],
+      "sortY": 66,
+      "collisionRef": [
+        22,
+        54,
+        42,
+        12
+      ],
+      "legacyWorldCollision": [
+        186,
+        244,
+        84,
+        24
+      ],
+      "interactCenter": [
+        45,
+        80
+      ],
+      "stateMasks": {
+        "fresh": "foreground/boxes-fresh.png",
+        "opened": "foreground/boxes-opened.png",
+        "empty": "foreground/boxes-empty.png"
+      }
+    },
+    "storeBWest": {
+      "room": "stock",
+      "objectIds": [
+        129
+      ],
+      "key": null,
+      "mask": "foreground/storeBWest.png",
+      "visual": [
+        72,
+        19,
+        45,
+        44
+      ],
+      "sortY": 63,
+      "collisionRef": [
+        72,
+        54,
+        46,
+        9
+      ],
+      "legacyWorldCollision": [
+        285,
+        244,
+        92,
+        18
+      ],
+      "interactCenter": null
+    },
+    "stockRack": {
+      "room": "stock",
+      "objectIds": [
+        130
+      ],
+      "key": "stockRack",
+      "mask": "foreground/stockRack.png",
+      "visual": [
+        121,
+        19,
+        45,
+        44
+      ],
+      "sortY": 63,
+      "collisionRef": [
+        121,
+        54,
+        46,
+        9
+      ],
+      "legacyWorldCollision": [
+        383,
+        244,
+        92,
+        18
+      ],
+      "interactCenter": [
+        141,
+        79
+      ]
+    },
+    "coldL": {
+      "room": "hall",
+      "objectIds": [
+        131
+      ],
+      "key": null,
+      "mask": "foreground/coldL.png",
+      "visual": [
+        20,
+        106,
+        46,
+        48
+      ],
+      "sortY": 154,
+      "collisionRef": [
+        20,
+        137,
+        47,
+        18
+      ],
+      "legacyWorldCollision": [
+        182,
+        410,
+        94,
+        36
+      ],
+      "interactCenter": null
+    },
+    "coldR": {
+      "room": "hall",
+      "objectIds": [
+        132
+      ],
+      "key": "coldR",
+      "mask": "foreground/coldR.png",
+      "visual": [
+        69,
+        106,
+        46,
+        48
+      ],
+      "sortY": 154,
+      "collisionRef": [
+        69,
+        137,
+        47,
+        18
+      ],
+      "legacyWorldCollision": [
+        279,
+        410,
+        94,
+        36
+      ],
+      "interactCenter": [
+        92,
+        171
+      ]
+    },
+    "west": {
+      "room": "hall",
+      "objectIds": [
+        134,
+        136
+      ],
+      "key": null,
+      "mask": "foreground/west.png",
+      "visual": [
+        20,
+        160,
+        16,
+        91
+      ],
+      "sortY": 251,
+      "collisionRef": [
+        20,
+        173,
+        16,
+        79
+      ],
+      "legacyWorldCollision": [
+        182,
+        481,
+        32,
+        158
+      ],
+      "interactCenter": null
+    },
+    "left": {
+      "room": "hall",
+      "objectIds": [
+        138,
+        140
+      ],
+      "key": "left",
+      "mask": "foreground/left.png",
+      "visual": [
+        73,
+        159,
+        18,
+        61
+      ],
+      "sortY": 220,
+      "collisionRef": [
+        73,
+        189,
+        18,
+        33
+      ],
+      "legacyWorldCollision": [
+        288,
+        513,
+        36,
+        65
+      ],
+      "interactCenter": [
+        107,
+        203
+      ]
+    },
+    "right": {
+      "room": "hall",
+      "objectIds": [
+        142,
+        175
+      ],
+      "key": "right",
+      "mask": "foreground/right.png",
+      "visual": [
+        134,
+        159,
+        18,
+        61
+      ],
+      "sortY": 220,
+      "collisionRef": [
+        134,
+        189,
+        18,
+        33
+      ],
+      "legacyWorldCollision": [
+        410,
+        513,
+        36,
+        65
+      ],
+      "interactCenter": [
+        117,
+        211
+      ]
+    },
+    "tillBack": {
+      "room": "hall",
+      "objectIds": [
+        207
+      ],
+      "key": "till",
+      "mask": "foreground/tillBack.png",
+      "visual": [
+        246,
+        148,
+        72,
+        43
+      ],
+      "sortY": 191,
+      "collisionRef": [
+        246,
+        171,
+        72,
+        21
+      ],
+      "legacyWorldCollision": [
+        634,
+        478,
+        144,
+        41
+      ],
+      "interactCenter": null,
+      "stateMasks": {
+        "fresh": "foreground/tillBack-fresh.png",
+        "opened": "foreground/tillBack-opened.png",
+        "empty": "foreground/tillBack-empty.png"
+      }
+    },
+    "till": {
+      "room": "hall",
+      "objectIds": [
+        208
+      ],
+      "key": "till",
+      "mask": "foreground/till.png",
+      "visual": [
+        219,
+        167,
+        27,
+        58
+      ],
+      "sortY": 225,
+      "collisionRef": [
+        220,
+        173,
+        27,
+        52
+      ],
+      "legacyWorldCollision": [
+        581,
+        481,
+        53,
+        104
+      ],
+      "interactCenter": [
+        202,
+        202
+      ]
+    },
+    "basket": {
+      "room": "hall",
+      "objectIds": [
+        209
+      ],
+      "key": null,
+      "mask": "foreground/basket.png",
+      "visual": [
+        87,
+        243,
+        15,
+        16
+      ],
+      "sortY": 259,
+      "collisionRef": [
+        84,
+        249,
+        22,
+        10
+      ],
+      "legacyWorldCollision": [
+        309,
+        634,
+        43,
+        20
+      ],
+      "interactCenter": null
+    },
+    "basket2": {
+      "room": "hall",
+      "objectIds": [
+        210
+      ],
+      "key": null,
+      "mask": "foreground/basket2.png",
+      "visual": [
+        112,
+        243,
+        15,
+        16
+      ],
+      "sortY": 259,
+      "collisionRef": [
+        109,
+        249,
+        22,
+        10
+      ],
+      "legacyWorldCollision": [
+        359,
+        634,
+        43,
+        20
+      ],
+      "interactCenter": null
+    }
+  },
+  "contacts": [
+    {
+      "frame": 240,
+      "x": 303,
+      "y": 106,
+      "direction": "right"
+    },
+    {
+      "frame": 390,
+      "x": 303,
+      "y": 104,
+      "direction": "right"
+    },
+    {
+      "frame": 600,
+      "x": 261,
+      "y": 106,
+      "direction": "left"
+    },
+    {
+      "frame": 810,
+      "x": 261,
+      "y": 108,
+      "direction": "left"
+    }
+  ],
+  "sampleOnly": true,
+  "rules": {
+    "opacity": "RGBA 0/255; top-left origin; overlay at 0,0. Static art only. Rebuild each state from base.",
+    "till": "One point, two foreground branches keyed till and tillBack. Same state.",
+    "stock": "Only after authoritative crossing. Omit BOTH stock objects and their foreground if hidden. Never reveal from F or damage alone.",
+    "sorting": "Feet y < sortY + actual overlap: apply state RGB foreground after actor before lighting; hidden stock never draws.",
+    "entry": "door closed or hall side: no cap. In doorway after reveal, use cap after actor; if head would clip, substitute floor before and sides after actor. See 复验说明.md."
+  }
+}

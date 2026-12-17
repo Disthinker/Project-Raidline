@@ -108,6 +108,8 @@ public:
     [[nodiscard]] const HomeTownRoom *townDoorRoom(const HomeTownDoor &) const;
     [[nodiscard]] bool setTownRoom(std::string_view roomId, Vec2 playerCenter,
         std::span<const HomeTownEnemyState> savedEnemies = {}, bool initialized = false);
+    // Apply the saved leaf before restoring a player in the stockroom.
+    void setTownSupplyDoor(bool open);
     [[nodiscard]] std::vector<HomeTownEnemyState> townRoomEnemySnapshots() const;
     void setTownClearanceStage(unsigned stage);
     void emitTownWorkNoise(Vec2 source, float radius) { emitNoise(source, radius); }
@@ -295,6 +297,7 @@ private:
     mutable RaidVisibilityBoundsQuery observationBounds_;
     std::string plotId_;
     const HomeTownRoom *townRoom_{};
+    bool townSupplyDoorOpen_{};
     EnemyRoster<Vec2> parkedOutdoorEnemies_;
     unsigned townClearanceStage_{};
     [[nodiscard]] HomeRegionSafetyZone safetyAt(Vec2 point) const noexcept;

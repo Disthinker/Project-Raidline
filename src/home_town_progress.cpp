@@ -1,6 +1,7 @@
 #include "home_town_progress.h"
 #include "alpha_content_ids.h"
 #include "home_town_rooms.h"
+#include "home_town_supply.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -10,7 +11,6 @@ namespace {
 struct Supply { const char* id; unsigned quantity; };
 struct Cache { std::string_view room; std::array<Supply,3> supplies; };
 constexpr Cache caches[] = {
-    {"food", {{{"item.loot.canned_meal",2},{"item.loot.sealed_water",1},{}}}},
     {"supermarket", {{{"item.loot.sealed_water",2},{"item.loot.cleaning_supplies",1},{}}}},
     {"repair", {{{"item.loot.machine_tool_set",1},{"item.loot.scrap_parts",1},{}}}},
     {"electronics", {{{"item.battery.universal",1},{"item.loot.copper_wire_spool",1},{}}}},
@@ -25,7 +25,10 @@ constexpr Cache caches[] = {
     {"police", {{{"item.weapon.g17",1},{"item.magazine.9mm_15_pistol",1},{"item.ammunition.9mm_basic",6}}}},
 };
 
-bool fitCarried(ProfileState &profile, const ContentRegistry &content, const ItemDefinition &item, unsigned count) {
+}
+
+bool storeTownLoot(ProfileState &profile, const ContentRegistry &content, const ItemDefinition &item, unsigned count) {
+    if (profile.assets.nextAssetId()==std::numeric_limits<AssetInstanceId>::max()) return false;
     // A new gun or pack may be too big for a free pocket. Use its empty equipment slot first.
     if (count==1 && item.equipmentSlot && !equippedAsset(profile,*item.equipmentSlot)) {
         static_cast<void>(profile.assets.create(item,EquippedAssetLocation{*item.equipmentSlot}));
@@ -50,6 +53,7 @@ bool fitCarried(ProfileState &profile, const ContentRegistry &content, const Ite
     return false;
 }
 
+namespace {
 const Vec2 townExtent = HomeRegionLayout{}.worldSize;
 
 bool withinMap(Vec2 pos, Vec2 extent = townExtent) {
@@ -85,13 +89,15 @@ bool homeTownExpeditionReady(const ProfileState &p) {
 bool validHomeTownProgress(const HomeFoundingState &f) {
     const auto &t=f.town;
     if (f.layoutVersion!=kFixedHomeTownLayout) return t==HomeTownProgress{};
+    if (!validTownSupply(t.supply) || t.depletedRooms.contains("food")) return false;
     if (t.hasPlayerPosition) {
         if (!validHomeTownArrival(t.roomId, t.playerPosition, kHomePlayerSize, townExtent)) return false;
+        if (t.roomId=="food" && !townSupplyPositionValid(t.playerPosition,t.supply.doorOpen)) return false;
     } else if (!t.roomId.empty() || !withinMap(t.playerPosition)) return false;
     if (!withinMap(t.devicePosition) || !std::isfinite(t.clearanceSeconds) ||
         t.clearanceSeconds<0 || t.clearanceSeconds>kHomeTownClearTotalSeconds ||
         (!t.deviceRepaired && t.clearanceSeconds>0) ||
-        (t.returnedFood && (!f.established || !t.depletedRooms.contains("food"))) ||
+        (t.returnedFood && !f.established) ||
         t.openedDoors.size()>64 || t.roomEnemies.size()>16) return false;
     if (t.freightRoomRestored && (!f.plots.contains(kFoundingRegion) || f.plots.at(kFoundingRegion)!="home_plot.town_b")) return false;
     for (const auto &id:t.depletedRooms) if (id!="market" && !homeTownRoomKnown(id)) return false;
@@ -122,21 +128,25 @@ HomeTownActionResult homeTownSearch(ProfileState &profile,const ContentRegistry 
         unsigned remaining=s.quantity;
         while (remaining) {
             const unsigned count=std::min(remaining,item.maxStackSize);
-            if (!count || !fitCarried(candidate,content,item,count)) return {false,"随身空间不足，物资仍在原处"};
+            if (!count || !storeTownLoot(candidate,content,item,count)) return {false,"随身空间不足，物资仍在原处"};
             remaining-=count;
         }
     }
     candidate.homeFounding.town.depletedRooms.emplace(room);
     ++candidate.revision;
     profile=std::move(candidate);
-    return {true,room=="food" ? "已取得罐头和水，带回选定家址" :
-                 room=="police" ? "已取得手枪、弹匣和 6 发弹药" : "物资已装入随身装备"};
+    return {true,room=="police" ? "已取得手枪、弹匣和 6 发弹药" : "物资已装入随身装备"};
 }
 
 HomeTownActionResult homeTownDeliverFood(ProfileState &profile,const ContentRegistry &content) {
     const auto &f=profile.homeFounding;
     if (profile.pendingRaid || f.layoutVersion!=kFixedHomeTownLayout || !f.established ||
-        !f.town.depletedRooms.contains("food")) return {false,"先去食品店取粮并确认家址"};
+        !f.plots.contains(kFoundingRegion) || !f.town.roomId.empty()) return {false,"先到已选家址交粮"};
+    const auto *plot=homePlotDefinition(f.plots.at(kFoundingRegion),f.layoutVersion);
+    const auto center=f.town.playerPosition;
+    if (!plot || !f.town.hasPlayerPosition || !withinMap(center) ||
+        std::hypot(center.x-plot->corePosition.x,center.y-plot->corePosition.y)>140.F)
+        return {false,"请回到已选家址交粮"};
     if (f.town.returnedFood) return {false,"首批口粮已入库"};
     if (profile.revision==std::numeric_limits<ProfileRevision>::max()) return {false,"存档版本已满"};
     const auto &food=content.item(ItemDefinitionId{"item.loot.canned_meal"});
@@ -145,14 +155,33 @@ HomeTownActionResult homeTownDeliverFood(ProfileState &profile,const ContentRegi
         const auto *record=profile.assets.find(id);
         if (record->definitionId!=food.definitionId) continue;
         const auto destination=ProfileContainerId::stash();
-        const auto pos=findFirstProfileFit(profile,content,destination,food,ItemOrientation::Degrees0);
-        if (!pos) return {false,"仓库空间不足，请先腾出一格"};
-        auto *transfer=profile.assets.findMutable(id);
-        transfer->location=StoredAssetLocation{destination,*pos};
-        transfer->orientation=ItemOrientation::Degrees0;
+        const auto stack=std::ranges::find_if(profile.assets.records(),[&](const auto &entry) {
+            const auto &asset=entry.second;
+            const auto *stored=std::get_if<StoredAssetLocation>(&asset.location);
+            return stored && stored->container==destination && asset.definitionId==food.definitionId &&
+                   asset.quantity<food.maxStackSize && asset.reliefBatchId==record->reliefBatchId;
+        });
+        if (stack!=profile.assets.records().end()) {
+            ++profile.assets.findMutable(stack->first)->quantity;
+            if (record->quantity>1) --profile.assets.findMutable(id)->quantity;
+            else static_cast<void>(profile.assets.erase(id));
+        } else {
+            const auto pos=findFirstProfileFit(profile,content,destination,food,ItemOrientation::Degrees0);
+            if (!pos) return {false,"仓库空间不足，请先腾出一格"};
+            if (record->quantity>1) {
+                if (profile.assets.nextAssetId()==std::numeric_limits<AssetInstanceId>::max())
+                    return {false,"物品编号已满"};
+                static_cast<void>(profile.assets.create(food,StoredAssetLocation{destination,*pos},1,record->reliefBatchId));
+                --profile.assets.findMutable(id)->quantity;
+            } else {
+                auto *transfer=profile.assets.findMutable(id);
+                transfer->location=StoredAssetLocation{destination,*pos};
+                transfer->orientation=ItemOrientation::Degrees0;
+            }
+        }
         profile.homeFounding.town.returnedFood=true;
         ++profile.revision;
-        return {true,"口粮已送入家中仓库"};
+        return {true,"一份罐装餐食已送入家中仓库"};
     }
     return {false,"随身需要至少一份罐头"};
 }

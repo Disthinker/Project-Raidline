@@ -17,7 +17,12 @@ using namespace raidline::view;
 void App::update(float deltaTime)
 {
     poseSampled_ = false;
+    supplySimulated_=false;
+    const auto oldState=gameFlow_.state();
     updateGame(deltaTime);
+    if (oldState==GameFlowState::Base && gameFlow_.state()!=oldState)
+        gameAudio_.townSupply().clear();
+    gameAudio_.townSupply().setPaused(!supplySimulated_ || !windowHasInputFocus_ || pauseMenu_.isOpen());
     updateFieldKitMotion(deltaTime);
     if (!poseSampled_)
     {
