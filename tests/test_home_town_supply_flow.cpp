@@ -1,0 +1,277 @@
+#include "alpha_content_ids.h"
+#include "game_flow.h"
+#include "home_founding_domain.h"
+#include "home_town_rooms.h"
+#include "home_town_supply.h"
+#include "save_repository.h"
+#include "test_temp_directory.h"
+
+#include <gtest/gtest.h>
+
+namespace {
+class HomeTownSupplyFlowTest : public ::testing::Test
+{
+protected:
+    raidline::test::TemporaryDirectory dir{"raidline-town-supply-"};
+    GameFlow flow;
+    const HomeTownRoom &shop = *findHomeTownRoom("food");
+
+    const HomeTownSupply &supply() const { return flow.gameSession().profile().homeFounding.town.supply; }
+    void stand(Vec2 center)
+    {
+        const auto size = flow.baseWorld().playerSize();
+        ASSERT_TRUE(flow.baseWorld().restorePlayerBody(
+            {center.x-size.x*.5F,center.y-size.y*.5F},{1,0},0,0));
+    }
+    void hold(int frames, bool edge = true)
+    {
+        BaseInput input;
+        input.interactPressed = true;
+        for (int i=0; i<frames; ++i) {
+            input.interactJustPressed = edge && !i;
+            flow.updateBase(input, .05F);
+        }
+    }
+    void release() { flow.updateBase({}, .05F); }
+    void enter(const char *id = "supply-0")
+    {
+        flow.configurePersistence(dir.path());
+        ASSERT_TRUE(flow.startNewGame(id,true,kFixedHomeTownLayout));
+        stand(shop.doors.front().outdoorPoint);
+        ASSERT_TRUE(flow.townSupplyContext());
+        ASSERT_TRUE(flow.townInteractionPrompt().starts_with("F "));
+        hold(16);
+        ASSERT_EQ(flow.baseWorld().townRoom(),&shop) << flow.takeTownNotice();
+        release();
+    }
+    void takeTool()
+    {
+        stand(townSupplyPoint(3));
+        ASSERT_EQ(flow.townSupplyTarget(),3);
+        hold(16);
+        release();
+        ASSERT_TRUE(supply().known[3]);
+        ASSERT_FALSE(flow.gameSession().raidLockpickCarried());
+        hold(1);
+        release();
+        ASSERT_TRUE(flow.gameSession().raidLockpickCarried()) << flow.takeTownNotice();
+        stand(townSupplyPoint(6));
+        ASSERT_EQ(flow.townSupplyTarget(),6);
+    }
+};
+
+TEST_F(HomeTownSupplyFlowTest, OnePressOpensAndInspectsButCannotTakeOrRepeatAfterInterrupt)
+{
+    enter();
+    stand(townSupplyPoint(0));
+    ASSERT_EQ(flow.townSupplyTarget(),0);
+    EXPECT_EQ(flow.townInteractionPrompt().find("罐装餐食"),std::string::npos);
+    hold(5);
+    EXPECT_TRUE(supply().opened[0]);
+    EXPECT_FALSE(supply().known[0]);
+    EXPECT_GT(flow.townSupplyProgress(),0.F);
+    BaseInput interrupted;
+    interrupted.inventoryOpen = true;
+    flow.updateBase(interrupted,.05F);
+    hold(20,false);
+    EXPECT_EQ(flow.townSupplyProgress(),0.F);
+    EXPECT_FALSE(supply().known[0]);
+    release();
+    hold(1);
+    for (int i=0;i<17;++i) release();
+    ASSERT_TRUE(supply().known[0]) << flow.takeTownNotice();
+    EXPECT_EQ(supply().remaining[0],1);
+    EXPECT_NE(flow.townInteractionPrompt().find("罐装餐食"),std::string::npos);
+    hold(25);
+    ASSERT_EQ(supply().remaining[0],0) << flow.takeTownNotice();
+    EXPECT_NE(flow.townInteractionPrompt().find("空"),std::string::npos);
+    stand(townSupplyPoint(1));
+    hold(22,false);
+    EXPECT_FALSE(supply().opened[1]);
+    release();
+    stand(townSupplyPoint(0));
+    hold(20);
+    ASSERT_EQ(supply().remaining[0],1) << flow.takeTownNotice();
+    EXPECT_EQ(flow.townInteractionPrompt().find("空"),std::string::npos);
+    release();
+    stand(townSupplyPoint(2));
+    hold(3);
+    interrupted = {};
+    interrupted.freezeObservationDirection = true;
+    flow.updateBase(interrupted,.05F);
+    ASSERT_TRUE(flow.returnToMainMenu());
+    ASSERT_TRUE(flow.continueGame()) << flow.gameSession().persistenceMessage();
+    EXPECT_TRUE(supply().known[0]);
+    EXPECT_TRUE(supply().opened[2]);
+    EXPECT_FALSE(supply().known[2]);
+    EXPECT_EQ(flow.townSupplyProgress(),0.F);
+}
+
+TEST_F(HomeTownSupplyFlowTest, MissingToolInterruptionFailureAndRetryUseSeparatePresses)
+{
+    // This profile draws failure then success from the lock's private stream.
+    enter("supply-0");
+    stand(townSupplyPoint(6));
+    hold(90);
+    release();
+    ASSERT_EQ(supply().attempts,0U);
+    ASSERT_FALSE(supply().doorOpen);
+    takeTool();
+    hold(55);
+    EXPECT_GT(flow.townSupplyProgress(),.5F);
+    release();
+    EXPECT_EQ(flow.townSupplyProgress(),0.F);
+    hold(45,false);
+    EXPECT_EQ(supply().attempts,0U);
+    release();
+    hold(170);
+    EXPECT_EQ(supply().attempts,1U);
+    ASSERT_FALSE(supply().doorOpen);
+    EXPECT_NE(flow.takeTownNotice().find("失败"),std::string::npos);
+    release();
+    ASSERT_TRUE(flow.returnToMainMenu());
+    ASSERT_TRUE(flow.continueGame()) << flow.gameSession().persistenceMessage();
+    ASSERT_EQ(supply().attempts,1U);
+    hold(70);
+    EXPECT_FALSE(supply().doorOpen);
+    hold(11,false);
+    ASSERT_TRUE(supply().doorOpen) << flow.takeTownNotice();
+    EXPECT_FALSE(supply().doorBroken);
+    EXPECT_EQ(supply().attempts,2U);
+    EXPECT_EQ(flow.townSupplyTarget(),-1);
+    const auto center = townSupplyPoint(6);
+    EXPECT_FALSE(flow.gameSession().operateTownSupply(5,"open",center).succeeded);
+    stand(townSupplyPoint(5));
+    hold(20,false);
+    EXPECT_FALSE(supply().opened[5]);
+    release();
+    hold(15);
+    EXPECT_TRUE(supply().known[5]);
+    ASSERT_TRUE(flow.returnToMainMenu());
+    ASSERT_TRUE(flow.continueGame()) << flow.gameSession().persistenceMessage();
+    EXPECT_EQ(flow.townSupplyTarget(),5);
+    EXPECT_TRUE(supply().doorOpen);
+    EXPECT_TRUE(supply().known[5]);
+}
+
+TEST_F(HomeTownSupplyFlowTest, ThresholdAlsoBlocksDroppedItemAndPickupByIdWhileDoorIsOpen)
+{
+    enter("supply-1");
+    takeTool();
+    hold(81);
+    release();
+    ASSERT_TRUE(supply().doorOpen) << flow.takeTownNotice();
+    const auto &profile = flow.gameSession().profile();
+    AssetInstanceId tool{};
+    for (const auto &[id,asset] : profile.assets.records())
+        if (asset.definitionId==kRaidLockpickId) tool=id;
+    ASSERT_NE(tool,0U);
+    const Vec2 inside{292,250}, outside{292,302};
+    stand(outside);
+    EXPECT_FALSE(flow.queryBaseGroundDropAt(tool,1,ItemOrientation::Degrees0,inside).canCommit);
+    stand(inside);
+    const auto result=flow.dropBaseGroundAssetAt(tool,1,ItemOrientation::Degrees0,inside,"stock-drop");
+    ASSERT_TRUE(result.succeeded) << result.message;
+    ASSERT_TRUE(flow.nearestBaseGroundAsset());
+    stand(outside);
+    EXPECT_TRUE(flow.baseGroundAssets().empty());
+    EXPECT_FALSE(flow.nearestBaseGroundAsset());
+    EXPECT_FALSE(flow.pickupBaseGroundAsset(tool,"stock-cross").succeeded);
+    stand(inside);
+    EXPECT_TRUE(flow.pickupBaseGroundAsset(tool,"stock-pickup").succeeded);
+}
+
+TEST_F(HomeTownSupplyFlowTest, CommittedMeleeRequiresAContactArcAndSavesDoorAndWearTogether)
+{
+    enter();
+    stand(townSupplyPoint(6));
+    const auto &session = flow.gameSession();
+    const auto knife = equippedAsset(session.profile(),EquipmentSlotKind::QuickMelee);
+    ASSERT_TRUE(knife);
+    const auto durability = [&] { return session.profile().assets.find(*knife)->currentDurability; };
+    const auto use = publishedContentRegistry().item(alpha_content::utilityKnife).meleeUse;
+    ASSERT_TRUE(use);
+    const auto original = durability();
+    const auto strike = [&](Vec2 point, bool heavy) {
+        BaseInput aim;
+        aim.aimWorldPosition = point;
+        for (int i=0;i<30;++i) flow.updateBase(aim,.05F);
+        aim.meleeHeavyJustPressed = aim.meleeHeavyHeld = heavy;
+        aim.meleeJustPressed = aim.meleePressed = !heavy;
+        flow.updateBase(aim,.05F);
+        aim.meleeJustPressed = aim.meleeHeavyJustPressed = false;
+        if (heavy)
+            for (int i=0;i<9;++i) flow.updateBase(aim,.05F);
+        ASSERT_TRUE(flow.baseWorld().melee().result().committed);
+        EXPECT_EQ(flow.baseWorld().melee().heavySwing(),heavy);
+        for (int i=0;i<3;++i) flow.updateBase(aim,.05F);
+        release();
+    };
+    strike({292,480},false);
+    EXPECT_EQ(supply().doorDamage,0);
+    EXPECT_EQ(durability(),original);
+    const auto blocked = dir.path()/"profile.tmp.json";
+    ASSERT_TRUE(flow.gameSession().checkpointWorldClock());
+    ASSERT_TRUE(std::filesystem::create_directory(blocked));
+    strike({292,160},false);
+    EXPECT_EQ(supply().doorDamage,0);
+    EXPECT_EQ(durability(),original);
+    ASSERT_TRUE(std::filesystem::remove(blocked));
+    if (session.baseDailySaveBlocked()) ASSERT_TRUE(flow.gameSession().retryBaseDailySave());
+    strike({292,160},false);
+    EXPECT_EQ(supply().doorDamage,use->damage) << flow.takeTownNotice();
+    EXPECT_EQ(durability(),original-use->wearPerHitCenti);
+    strike({292,160},true);
+    EXPECT_EQ(supply().doorDamage,3*use->damage) << flow.takeTownNotice();
+    EXPECT_EQ(durability(),original-2*use->wearPerHitCenti);
+    ASSERT_TRUE(flow.returnToMainMenu());
+    ASSERT_TRUE(flow.continueGame());
+    EXPECT_EQ(supply().doorDamage,3*use->damage);
+    EXPECT_EQ(durability(),original-2*use->wearPerHitCenti);
+}
+
+TEST_F(HomeTownSupplyFlowTest, RealWeaponMissLeavesDoorIntactAndOnlyActualImpactBreaksIt)
+{
+    // A legal in-memory profile with the last point of door durability left.
+    // Fire real rounds, including a miss, without writing to the player's slot.
+    const auto &content = publishedContentRegistry();
+    auto profile = makeNewHomeProfile("supply-shot",content,kFixedHomeTownLayout);
+    auto &town = profile.homeFounding.town;
+    town.supply.doorDamage = kTownSupplyDoorHealth-1;
+    town.roomId = shop.id;
+    town.playerPosition = {246,348};
+    town.hasPlayerPosition = true;
+    const auto gun = profile.assets.create(content.item(alpha_content::pistol),
+        EquippedAssetLocation{EquipmentSlotKind::Sidearm});
+    const auto mag = profile.assets.create(content.item(alpha_content::pistolMagazine),
+        InstalledMagazineLocation{gun});
+    profile.assets.findMutable(mag)->magazineRounds.assign(5U,{alpha_content::ammunition,std::nullopt});
+    profile.assets.findMutable(gun)->chamberedRound = MagazineRoundRecord{alpha_content::ammunition,std::nullopt};
+    const auto written = SaveRepository{dir.path()}.save(profile,content.contentVersion());
+    ASSERT_TRUE(written.succeeded) << written.message;
+    flow.configurePersistence(dir.path());
+    ASSERT_TRUE(flow.continueGame()) << flow.gameSession().persistenceMessage();
+    ASSERT_NE(flow.townSupplyTarget(),6);
+    const auto shoot = [&](Vec2 target) {
+        BaseInput aim;
+        aim.aimWorldPosition = target;
+        for (int i=0;i<30;++i) flow.updateBase(aim,.04F);
+        aim.firePressed=aim.fireJustPressed=aim.firePhysicallyPressed=true;
+        flow.updateBase(aim,.04F);
+        ASSERT_TRUE(flow.baseWorld().shotFiredLastUpdate()) << flow.gameSession().persistenceMessage();
+        for (int i=0;i<10;++i) release();
+    };
+    shoot({520,350});
+    ASSERT_FALSE(supply().doorOpen);
+    EXPECT_EQ(supply().doorDamage,kTownSupplyDoorHealth-1);
+    shoot({292,269});
+    ASSERT_TRUE(supply().doorBroken) << flow.takeTownNotice();
+    EXPECT_TRUE(supply().doorOpen);
+    EXPECT_EQ(supply().attempts,0U);
+    EXPECT_EQ(flow.gameSession().profile().assets.find(mag)->magazineRounds.size(),3U);
+    ASSERT_TRUE(flow.returnToMainMenu());
+    ASSERT_TRUE(flow.continueGame());
+    EXPECT_TRUE(supply().doorBroken);
+    EXPECT_TRUE(supply().doorOpen);
+}
+} // namespace

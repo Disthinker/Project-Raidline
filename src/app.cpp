@@ -91,6 +91,9 @@ bool App::loadTextures()
 
     frontierSurfaceArt_.load(renderer_, assetRoot); // Optional pack for new Frontier sorties.
     searchBoxArt_.load(renderer_, std::filesystem::u8path(assetRoot));
+    const auto supplyRoot = std::filesystem::u8path(assetRoot) / "maps/town_supply/v1";
+    townSupplyArt_.load(renderer_, supplyRoot / "art");
+    townSupplyWeather_.load(renderer_, supplyRoot);
     if (!frontierRoadArt_.load(renderer_, assetRoot))
         return false;
     const std::string backgroundPath =
@@ -323,6 +326,8 @@ bool App::initialize(std::string_view testProfile)
             fmt::print(
                 "Game audio output unavailable: {}\n",
                 gameAudio_.lastError());
+        } else {
+            gameAudio_.townSupply().load(std::filesystem::path{basePath}/"assets/maps/town_supply/v1/audio");
         }
     }
 
@@ -614,6 +619,8 @@ void App::releaseRenderResources()
     catalogWorldIcons_.clear();
     playerAtlas_.reset();
     urbanWildlifeArt_.reset();
+    townSupplyWeather_.clear();
+    townSupplyArt_.clear();
     deploymentBoard_.release();
     deploymentBoardReady_ = false;
     assetRoot_.clear();

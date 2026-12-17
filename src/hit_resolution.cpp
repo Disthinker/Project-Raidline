@@ -220,6 +220,8 @@ HitResolutionResult resolveShotHits(
                 HitSemantic::Normal});
             auto &hit = result.hits.back();
             hit.environmentObjectId = environmentId;
+            hit.obstacleId = hitObstacle->id;
+            hit.obstacleDamage = shot.damage;
             if (hitObstacle->material != SceneImpactMaterial::Default) {
                 const auto &box = hitObstacle->bounds;
                 const auto edge = Vec2{box.position.x+box.size.x,box.position.y+box.size.y};

@@ -7,6 +7,7 @@
 #include "home_founding_domain.h"
 #include "home_town_progress.h"
 #include "home_town_rooms.h"
+#include "home_town_supply.h"
 #include "test_temp_directory.h"
 #include "economy_domain.h"
 #include "raid_lifecycle.h"
@@ -61,9 +62,14 @@ TEST(HomeFoundingTest, FixedTownFoodTransferAndClearanceSurviveReloadWithoutAWea
     ASSERT_TRUE(executeHomeFounding(profile,content,plot.id,kFoundingRegion,plot.corePosition,
       {profile.revision,"choose"}).succeeded);
     profile.homeFounding.town.roomId="food";
-    const auto foundFood=homeTownSearch(profile,content,"food");
-    ASSERT_TRUE(foundFood.succeeded)<<foundFood.message;
+    profile.homeFounding.town.hasPlayerPosition=true;
+    profile.homeFounding.town.playerPosition=townSupplyPoint(0);
+    for (const auto action:{"open","identify","take"}) {
+      const auto result=operateHomeTownSupply(profile,content,0,action,townSupplyPoint(0));
+      ASSERT_TRUE(result.succeeded)<<result.message;
+    }
     profile.homeFounding.town.roomId.clear();
+    profile.homeFounding.town.playerPosition=plot.corePosition;
     ASSERT_TRUE(homeTownDeliverFood(profile,content).succeeded);
     ASSERT_FALSE(homeTownDeliverFood(profile,content).succeeded);
     EXPECT_FALSE(homeTownExpeditionReady(profile));
@@ -90,7 +96,7 @@ TEST(HomeFoundingTest, FixedTownFoodTransferAndClearanceSurviveReloadWithoutAWea
 }
 
 TEST(HomeFoundingTest, FixedTownSearchFinitePerShopAndPoliceGrantOnceAcrossReload) {
-  for (const auto room:{"food","supermarket","repair","electronics","pharmacy","clothes","police","market"}) {
+  for (const auto room:{"house","supermarket","repair","electronics","pharmacy","clothes","police","market"}) {
     auto profile=makeNewHomeProfile("town-search",content,kFixedHomeTownLayout);
     if (std::string_view(room)!="market") {
       auto &town=profile.homeFounding.town;
@@ -513,7 +519,7 @@ TEST(HomeFoundingTest, FixedTownValidatesTheFinalBodyPositionBeforeChoosingASave
   body.scope = {WeaponActionActivity::BaseDaily, kFoundingRegion, std::string{kFoundingRegion.value()}};
   body.worldSize = room.size;
   // The body may have moved since the town anchor was recorded.
-  body.playerPosition = {280, 360};
+  body.playerPosition = {204, 360};
   const auto good = nlohmann::json::parse(serializeProfileEnvelope(profile, content.contentVersion()));
   ASSERT_TRUE(deserializeProfileEnvelope(good.dump(), content).profile);
 
@@ -522,7 +528,7 @@ TEST(HomeFoundingTest, FixedTownValidatesTheFinalBodyPositionBeforeChoosingASave
   EXPECT_FALSE(deserializeProfileEnvelope(signedEnvelope(bad), content).profile);
   bad = good;
   // Only the effects checkpoint puts the body inside the shelf.
-  bad["payload"]["base_player_effects"]["player_position"] = {{"x", 160}, {"y", 64}};
+  bad["payload"]["base_player_effects"]["player_position"] = {{"x", 140}, {"y", 366}};
   const auto blocked = signedEnvelope(bad);
   EXPECT_FALSE(deserializeProfileEnvelope(blocked, content).profile);
 
@@ -547,7 +553,9 @@ TEST(HomeFoundingTest, FixedTownRejectsUnrestorableSavesAndRecoversIndoorBackup)
   town.roomId=food.id;
   town.hasPlayerPosition=true;
   town.playerPosition=food.doors.front().insidePoint;
-  town.depletedRooms.emplace(food.id);
+  town.supply.opened[0]=true;
+  town.supply.known[0]=true;
+  town.supply.remaining[0]=0;
   const auto original=nlohmann::json::parse(
       serializeProfileEnvelope(profile,content.contentVersion()));
   ASSERT_TRUE(deserializeProfileEnvelope(signedEnvelope(original),content).profile);
@@ -562,8 +570,8 @@ TEST(HomeFoundingTest, FixedTownRejectsUnrestorableSavesAndRecoversIndoorBackup)
   state["player_x"]=food.size.x+1;
   EXPECT_FALSE(deserializeProfileEnvelope(signedEnvelope(corrupt),content).profile);
   // The center is outside the shelf, but the player's feet overlap it.
-  state["player_x"]=180;
-  state["player_y"]=90;
+  state["player_x"]=188;
+  state["player_y"]=390;
   EXPECT_FALSE(deserializeProfileEnvelope(signedEnvelope(corrupt),content).profile);
 
   raidline::test::TemporaryDirectory dir;
@@ -581,6 +589,83 @@ TEST(HomeFoundingTest, FixedTownRejectsUnrestorableSavesAndRecoversIndoorBackup)
   ASSERT_TRUE(flow.continueGame()) << flow.gameSession().persistenceMessage();
   EXPECT_EQ(flow.baseWorld().townRoom(),&food);
   EXPECT_EQ(flow.gameSession().profile().homeFounding.town,town);
+}
+
+TEST(HomeFoundingTest, LegacyTownSupplyMigratesOnceWithoutUnlockingStockroom) {
+  auto profile=makeNewHomeProfile("old-food",content,kFixedHomeTownLayout);
+  const auto &plot=homePlotDefinitions(kFixedHomeTownLayout).front();
+  ASSERT_TRUE(executeHomeFounding(profile,content,plot.id,kFoundingRegion,plot.corePosition,
+                                  {profile.revision,"old-house"}).succeeded);
+  auto &town=profile.homeFounding.town;
+  town.roomId="food";
+  town.hasPlayerPosition=true;
+  town.playerPosition=townSupplyPoint(0);
+  auto &body=profile.basePlayerEffects.emplace();
+  body.scope={WeaponActionActivity::BaseDaily,kFoundingRegion,std::string{kFoundingRegion.value()}};
+  body.worldSize=findHomeTownRoom("food")->size;
+  body.playerPosition={204,360};
+  const auto current=nlohmann::json::parse(serializeProfileEnvelope(profile,content.contentVersion()));
+  for (const bool depleted:{false,true}) {
+    auto old=current;
+    auto &v=old["payload"]["home_founding"]["town"];
+    v.erase("supply_version");
+    v.erase("supply");
+    v["player_x"]=180;
+    v["player_y"]=200;
+    if (depleted) {
+      v["depleted"]={"food"};
+      v["returned_food"]=true;
+    }
+    auto &effect=old["payload"]["base_player_effects"];
+    effect["world_size"]={{"x",720},{"y",540}};
+    effect["player_position"]={{"x",280},{"y",360}};
+    const auto read=deserializeProfileEnvelope(signedEnvelope(old),content);
+    ASSERT_TRUE(read.profile)<<read.message;
+    const auto &migrated=read.profile->homeFounding.town;
+    EXPECT_EQ(migrated.returnedFood,depleted);
+    EXPECT_FALSE(migrated.depletedRooms.contains("food"));
+    EXPECT_TRUE(townSupplyPositionValid(migrated.playerPosition,false));
+    EXPECT_FALSE(townSupplyInStock(migrated.playerPosition));
+    ASSERT_TRUE(read.profile->basePlayerEffects);
+    const auto pos=read.profile->basePlayerEffects->playerPosition;
+    EXPECT_TRUE(townSupplyPositionValid({pos.x+20,pos.y+26},false));
+    for (std::size_t i=0; i<6; ++i) {
+      const bool taken=depleted && i<3;
+      EXPECT_EQ(migrated.supply.known[i],taken);
+      EXPECT_EQ(migrated.supply.remaining[i],taken?0:1);
+    }
+    const auto restored=deserializeProfileEnvelope(
+        serializeProfileEnvelope(*read.profile,content.contentVersion()),content);
+    ASSERT_TRUE(restored.profile)<<restored.message;
+    EXPECT_EQ(profileStateFingerprint(*restored.profile),profileStateFingerprint(*read.profile));
+  }
+}
+
+TEST(HomeFoundingTest, TownSupplyCorruptionNeverResetsLootOrAdmitsAClosedStockroom) {
+  auto profile=makeNewHomeProfile("supply-invalid",content,kFixedHomeTownLayout);
+  auto &town=profile.homeFounding.town;
+  town.roomId="food";
+  town.hasPlayerPosition=true;
+  town.playerPosition=townSupplyPoint(0);
+  const auto original=nlohmann::json::parse(serializeProfileEnvelope(profile,content.contentVersion()));
+  for (int test=0;test<9;++test) {
+    auto corrupt=original;
+    auto &v=corrupt["payload"]["home_founding"]["town"];
+    auto &s=v["supply"];
+    auto &slot=s["containers"]["food.island_left"];
+    switch(test) {
+      case 0: v.erase("supply"); break;
+      case 1: s["door_broken"]=true; break;
+      case 2: s["attempts"]=-1; break;
+      case 3: slot["remaining"]=0; break;
+      case 4: slot["remaining"]=2; break;
+      case 5: slot["known"]=true; break;
+      case 6: s["containers"]["food.stock_boxes"]["opened"]=true; break;
+      case 7: v["player_x"]=townSupplyPoint(4).x; v["player_y"]=townSupplyPoint(4).y; break;
+      case 8: v["supply_version"]=2; break;
+    }
+    EXPECT_FALSE(deserializeProfileEnvelope(signedEnvelope(corrupt),content).profile) << test;
+  }
 }
 
 TEST(HomeFoundingTest,

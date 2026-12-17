@@ -483,10 +483,14 @@ TEST(GameFlowTest, TownFoodPickupPersistsInItsRoomAndAllThreeHomesAcceptDelivery
         visitTownRoom(flow,food);
         standInTown(flow,food.searchPoint);
         useTownAction(flow,17);
-        ASSERT_TRUE(flow.gameSession().profile().homeFounding.town.depletedRooms.contains("food")) << flow.takeTownNotice();
-        const auto quantity=flow.gameSession().profile().assets.records().size();
+        ASSERT_TRUE(flow.gameSession().profile().homeFounding.town.supply.known[0]) << flow.takeTownNotice();
+        ASSERT_EQ(flow.gameSession().profile().homeFounding.town.supply.remaining[0],1);
         useTownAction(flow,17);
-        EXPECT_EQ(flow.gameSession().profile().assets.records().size(),quantity);
+        const auto &supply=flow.gameSession().profile().homeFounding.town.supply;
+        EXPECT_EQ(supply.remaining[0],0);
+        EXPECT_EQ(supply.remaining[1],1);
+        EXPECT_EQ(supply.remaining[2],1);
+        EXPECT_FALSE(supply.doorOpen);
         leaveTownRoom(flow,food);
         standInTown(flow,plot.corePosition);
         ASSERT_TRUE(flow.establishHome(plot.id)) << flow.gameSession().persistenceMessage();
@@ -620,6 +624,7 @@ TEST(GameFlowTest, TownFactoryRearAccessWideTowInterruptedCulvertAndReturn)
     visitTownRoom(reload,food);
     standInTown(reload,food.searchPoint);
     useTownAction(reload,17);
+    useTownAction(reload);
     leaveTownRoom(reload,food);
     const auto &plot=homePlotDefinitions(kFixedHomeTownLayout).front();
     standInTown(reload,plot.corePosition);

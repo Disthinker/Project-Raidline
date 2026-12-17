@@ -78,6 +78,10 @@ public:
         float deltaTime);
 
     [[nodiscard]] std::string townInteractionPrompt() const;
+    [[nodiscard]] bool townSupplyContext() const;
+    // Only currently reachable targets. 0..5 are containers, 6 is the lock.
+    [[nodiscard]] int townSupplyTarget() const;
+    [[nodiscard]] float townSupplyProgress() const;
     [[nodiscard]] std::string takeTownNotice();
     [[nodiscard]] std::optional<Rect> townTowBounds() const noexcept;
 
@@ -188,6 +192,14 @@ private:
     [[nodiscard]] bool enterPersistentBase();
     [[nodiscard]] bool restoreTownSpace();
     void updateTownAction(BaseInput &input, float seconds);
+    void updateTownSupply(BaseInput &input, float seconds);
+    void cancelTownSupply() noexcept;
+    void syncTownSupplyHits();
+    [[nodiscard]] std::string townSupplyPrompt() const;
+    int supplyTarget_{-1};
+    float supplySeconds_{};
+    std::vector<ShotId> supplyResolvedShots_;
+    bool supplySwingResolved_{};
     void updateTownTow(Vec2 oldPlayerCenter);
     void syncTownEnemies();
     bool storeTownScene(GameSession::TownSave mode = GameSession::TownSave::Confirm);

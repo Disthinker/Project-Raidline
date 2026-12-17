@@ -10,6 +10,7 @@
 #include "base_siege_domain.h"
 #include "chest_rig_layout_migration.h"
 #include "combat_runtime_checkpoint_json.h"
+#include "home_town_supply.h"
 #include "player_effects_serialization.h"
 #include "raid_corpse_search.h"
 #include "raid_lifecycle.h"
@@ -1164,6 +1165,17 @@ void writeHomeRegion(Json &payload, const ProfileState &profile, std::uint32_t s
                 {"room_enemies",std::move(rosters)},{"depleted",t.depletedRooms},{"returned_food",t.returnedFood},
                 {"freight_room_restored",t.freightRoomRestored},{"device_repaired",t.deviceRepaired},{"device_x",t.devicePosition.x},{"device_y",t.devicePosition.y},
                 {"clearance_seconds",t.clearanceSeconds}};
+            auto &town=payload["home_founding"]["town"];
+            const auto &s=t.supply;
+            town["supply_version"]=1;
+            auto &supply=town["supply"];
+            supply={{"door_open",s.doorOpen},{"door_broken",s.doorBroken},
+                    {"door_damage",s.doorDamage},{"attempts",s.attempts}};
+            auto &slots=supply["containers"];
+            for (std::size_t i=0; i<kTownSupplyKeys.size(); ++i) {
+                slots[std::string{kTownSupplyKeys[i]}]={{"opened",s.opened[i]},
+                    {"known",s.known[i]},{"remaining",s.remaining[i]}};
+            }
         }
     }
     else if (profile.homeFounding != HomeFoundingState{})

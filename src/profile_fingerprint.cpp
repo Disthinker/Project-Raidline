@@ -68,6 +68,17 @@ void hashHomeAndWishes(std::uint64_t &hash, const ProfileState &profile) noexcep
         }
         hashInteger(hash,town.depletedRooms.size());
         for (const auto &room:town.depletedRooms) hashBytes(hash,room);
+        const auto &supply=town.supply;
+        hashBytes(hash,"food-supply-v1");
+        hashInteger(hash,supply.doorOpen ? 1U : 0U);
+        hashInteger(hash,supply.doorBroken ? 1U : 0U);
+        hashInteger(hash,supply.doorDamage);
+        hashInteger(hash,supply.attempts);
+        for (std::size_t i=0; i<supply.remaining.size(); ++i) {
+            hashInteger(hash,supply.opened[i] ? 1U : 0U);
+            hashInteger(hash,supply.known[i] ? 1U : 0U);
+            hashInteger(hash,supply.remaining[i]);
+        }
         hashInteger(hash,town.returnedFood ? 1U : 0U); hashInteger(hash,town.freightRoomRestored ? 1U : 0U);
         hashInteger(hash,town.deviceRepaired ? 1U : 0U);
         hashFloat(hash,town.devicePosition.x); hashFloat(hash,town.devicePosition.y);

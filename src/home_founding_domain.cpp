@@ -34,7 +34,7 @@ const std::array<HomePlotDefinition, 3> &homePlotDefinitions(std::uint32_t layou
       {"home_plot.town_b","基地 B","中心连续仓房，留有装卸通道和可修缮房间。",
        {{4960,3920},{2720,1280}},{6090,4770},
        {{{6680,4100},{730,310}},{{6680,4450},{730,285}},{{6680,4780},{730,240}}}},
-      {"home_plot.town_c","基地 C","西南小院，靠近食品店和西侧民房。",
+      {"home_plot.town_c","基地 C","西南小院，靠近便利店和西侧民房。",
        {{800,5840},{1440,1120}},{1480,6750},{{{1000,6010},{410,245}}}},
   }};
   return layoutVersion == kFixedHomeTownLayout ? town : plots;

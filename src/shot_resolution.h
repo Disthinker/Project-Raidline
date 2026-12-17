@@ -119,6 +119,9 @@ struct HitResult
     std::optional<ExposedInfectedImpact> exposedInfectedImpact;
     std::optional<SceneMaterialImpact> sceneMaterialImpact;
     bool fatalUnarmoredHead{};
+    // The first blocking surface, not enemy damage or a presentation guess.
+    std::uint64_t obstacleId{};
+    int obstacleDamage{};
 };
 
 // Read-only App projection for one short, already-travelled tracer segment.

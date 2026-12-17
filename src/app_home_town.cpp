@@ -49,18 +49,36 @@ bool doorOpened(const HomeTownProgress &town, const HomeTownRoom &room, const Ho
 
 void App::renderHomeTownInterior(const HomeTownRoom &room)
 {
+    const auto &world = gameFlow_.baseWorld();
+    const Vec2 center{world.playerPosition().x+world.playerSize().x*.5F,
+                      world.playerPosition().y+world.playerSize().y*.5F};
+    const bool shop = room.id == "food";
+    if (shop && townSupplyArt_.drawInterior(renderer_, gameSession_.profile().homeFounding.town.supply, center)) {
+        if (!townSupplyInStock(center)) townSupplyWeather_.drawIndoor(renderer_);
+        return;
+    }
     const SDL_FRect floor{0, 0, room.size.x, room.size.y};
     fill(renderer_, floor, {87, 83, 72, 255});
     const auto material = room.id == "clinic" || room.id == "pharmacy" ?
         FrontierSurfaceArt::SampleMaterial::Paver : FrontierSurfaceArt::SampleMaterial::Concrete;
     frontierSurfaceArt_.drawMaterialSample(renderer_, material, floor);
     for (const Rect &wall : room.walls) {
+        if (shop && wall.position.y < 188 && !townSupplyInStock(center)) continue;
         const SDL_FRect face{wall.position.x, wall.position.y, wall.size.x, wall.size.y};
         fill(renderer_, face, {54, 58, 54, 255});
         fill(renderer_, {face.x, face.y, face.w, std::min(face.h, 5.0F)}, {141, 138, 117, 255});
     }
     for (const auto &door : room.doors) threshold(renderer_, door.insidePoint, room.risk,
         doorOpened(gameSession_.profile().homeFounding.town, room, door));
+    if (shop) {
+        const auto &supply=gameSession_.profile().homeFounding.town.supply;
+        if (!townSupplyInStock(center))
+            fill(renderer_, {0,0,room.size.x,188}, {28,31,31,255});
+        const auto leaf=supply.doorOpen?kTownSupplyOpenLeaf:townSupplyDoorBounds();
+        if (!supply.doorBroken)
+            fill(renderer_,{leaf.position.x,leaf.position.y,leaf.size.x,leaf.size.y},{118,92,66,255});
+        return;
+    }
     const auto p = room.searchPoint;
     fill(renderer_, {p.x - 22, p.y - 12, 44, 24}, {69, 60, 44, 255});
     const auto &town = gameSession_.profile().homeFounding.town;
@@ -87,10 +105,16 @@ void App::renderHomeTownStreetDetails(Rect view)
             fill(renderer_, {left,top+dy,right-left,3}, {83,75,54,255});
     }
     for (const auto &room : homeTownRooms())
-        for (const auto &door : room.doors)
+        for (const auto &door : room.doors) {
+            if (room.id=="food" && visible(view, door.outdoorPoint, 640) &&
+                townSupplyArt_.drawStreet(renderer_, door.outdoorPoint)) {
+                townSupplyWeather_.drawStreet(renderer_,door.outdoorPoint);
+                continue;
+            }
             if (visible(view, door.outdoorPoint, 40))
                 threshold(renderer_, door.outdoorPoint, room.risk,
                     doorOpened(gameSession_.profile().homeFounding.town, room, door));
+        }
     if (const auto device = gameFlow_.townTowBounds()) {
         const auto p = device->position, s = device->size;
         if (visible(view, p, std::max(s.x,s.y))) {
@@ -109,7 +133,7 @@ void App::renderHomeTownSigns(Rect view, bool useVisibility)
     };
     if (const auto *room = gameFlow_.baseWorld().townRoom()) {
         for (const auto &door : room->doors) label(door.insidePoint, door.name);
-        label(room->searchPoint, room->searchName);
+        if (room->id!="food") label(room->searchPoint, room->searchName);
         if (room->id == "home_plot.town_b") label(kHomeTownWarehouseAnnex, "仓房隔间");
         return;
     }
@@ -132,7 +156,7 @@ std::string_view App::homeTownMapObjective() const
 {
     const auto &founding = gameSession_.profile().homeFounding;
     if (!founding.established) return "西口出发 · 前往 A、B 或 C 院内标记，按 E 选定家址";
-    if (!founding.town.returnedFood) return "食品店搜取口粮，带回已选家址";
+    if (!founding.town.returnedFood) return "搜寻一份口粮，带回已选家址按 F 交粮";
     if (!founding.town.deviceRepaired) return "从南路进工厂后门，搜设备操作台，到厂前修复牵引设备";
     if (!homeTownExpeditionReady(gameSession_.profile())) return "厂前宽路 → 东口涵桥 · 在镇内侧完成清障";
     return "东口已通行 · 可从基地出击";
@@ -147,7 +171,13 @@ void App::renderHomeTownRoomMap(const HomeTownRoom &room, SDL_FRect panel, SDL_F
                      chart.y + (chart.h-room.size.y*scale)*.5F};
     const auto project = [&](Vec2 p) { return Vec2{start.x+p.x*scale, start.y+p.y*scale}; };
     fill(renderer_, {start.x,start.y,room.size.x*scale,room.size.y*scale}, {73, 78, 68, 255});
+    const auto &world = gameFlow_.baseWorld();
+    const Vec2 here{world.playerPosition().x+world.playerSize().x*.5F,
+                    world.playerPosition().y+world.playerSize().y*.5F};
+    const bool shop=room.id=="food";
+    const bool hideStock=shop&&!townSupplyInStock(here);
     for (const auto &wall : room.walls) {
+        if (hideStock && wall.position.y<188) continue;
         const auto p = project(wall.position);
         fill(renderer_, {p.x,p.y,wall.size.x*scale,wall.size.y*scale}, {124, 126, 109, 255});
     }
@@ -157,10 +187,17 @@ void App::renderHomeTownRoomMap(const HomeTownRoom &room, SDL_FRect panel, SDL_F
         uiFinalTextAt(renderer_,uiTextRenderer_,p.x+6,p.y-8,name,130,13,1);
     };
     for (const auto &door : room.doors) marker(door.insidePoint, door.name, doorColor(room.risk));
-    marker(room.searchPoint,room.searchName,{210,181,107,255});
-    const auto &world = gameFlow_.baseWorld();
-    const Vec2 here{world.playerPosition().x+world.playerSize().x*.5F,
-                    world.playerPosition().y+world.playerSize().y*.5F};
+    if (!shop) marker(room.searchPoint,room.searchName,{210,181,107,255});
+    else {
+        if (hideStock)
+            fill(renderer_,{start.x,start.y,room.size.x*scale,188*scale},{28,31,31,255});
+        const auto &supply=gameSession_.profile().homeFounding.town.supply;
+        if (!supply.doorOpen) {
+            const auto box=townSupplyDoorBounds();
+            const auto at=project(box.position);
+            fill(renderer_,{at.x,at.y,box.size.x*scale,box.size.y*scale},{167,130,85,255});
+        }
+    }
     const auto player = project(here);
     SDL_SetRenderDrawColor(renderer_,233,239,226,255);
     const SDL_FRect cursor{player.x-7, player.y-7, 14, 14};
