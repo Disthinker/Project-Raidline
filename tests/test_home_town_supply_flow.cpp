@@ -192,36 +192,52 @@ TEST_F(HomeTownSupplyFlowTest, CommittedMeleeRequiresAContactArcAndSavesDoorAndW
     const auto use = publishedContentRegistry().item(alpha_content::utilityKnife).meleeUse;
     ASSERT_TRUE(use);
     const auto original = durability();
-    const auto strike = [&](Vec2 point, bool heavy) {
+    const auto strike = [&](Vec2 point, bool heavy, bool failSave = false) {
+        SCOPED_TRACE(::testing::Message() << "aim y=" << point.y
+                     << " heavy=" << heavy << " failSave=" << failSave);
         BaseInput aim;
         aim.aimWorldPosition = point;
         for (int i=0;i<30;++i) flow.updateBase(aim,.05F);
+
+        // Aim frames can queue a daily save. Drain it before blocking the light
+        // strike's own write, or save protection can pause input before the hit.
+        const auto blocked = dir.path()/"profile.tmp.json";
+        if (failSave) {
+            ASSERT_TRUE(flow.gameSession().checkpointWorldClock());
+            ASSERT_FALSE(session.baseDailyCheckpointStatus().outstanding());
+            ASSERT_FALSE(session.baseDailySaveBlocked());
+            static_cast<void>(flow.takeTownNotice());
+            ASSERT_TRUE(std::filesystem::create_directory(blocked));
+        }
         aim.meleeHeavyJustPressed = aim.meleeHeavyHeld = heavy;
         aim.meleeJustPressed = aim.meleePressed = !heavy;
         flow.updateBase(aim,.05F);
+        if (failSave) {
+            ASSERT_TRUE(std::filesystem::remove(blocked));
+            EXPECT_EQ(flow.takeTownNotice(),"temporary save could not be written");
+            EXPECT_FALSE(session.baseDailySaveBlocked());
+            EXPECT_EQ(supply().doorDamage,0);
+            EXPECT_EQ(durability(),original);
+        }
         aim.meleeJustPressed = aim.meleeHeavyJustPressed = false;
         if (heavy)
             for (int i=0;i<9;++i) flow.updateBase(aim,.05F);
+        ASSERT_TRUE(flow.baseWorld().melee().result().attempted);
         ASSERT_TRUE(flow.baseWorld().melee().result().committed);
         EXPECT_EQ(flow.baseWorld().melee().heavySwing(),heavy);
         for (int i=0;i<3;++i) flow.updateBase(aim,.05F);
         release();
     };
-    strike({292,480},false);
+    ASSERT_NO_FATAL_FAILURE(strike({292,480},false));
     EXPECT_EQ(supply().doorDamage,0);
     EXPECT_EQ(durability(),original);
-    const auto blocked = dir.path()/"profile.tmp.json";
-    ASSERT_TRUE(flow.gameSession().checkpointWorldClock());
-    ASSERT_TRUE(std::filesystem::create_directory(blocked));
-    strike({292,160},false);
+    ASSERT_NO_FATAL_FAILURE(strike({292,160},false,true));
     EXPECT_EQ(supply().doorDamage,0);
     EXPECT_EQ(durability(),original);
-    ASSERT_TRUE(std::filesystem::remove(blocked));
-    if (session.baseDailySaveBlocked()) ASSERT_TRUE(flow.gameSession().retryBaseDailySave());
-    strike({292,160},false);
+    ASSERT_NO_FATAL_FAILURE(strike({292,160},false));
     EXPECT_EQ(supply().doorDamage,use->damage) << flow.takeTownNotice();
     EXPECT_EQ(durability(),original-use->wearPerHitCenti);
-    strike({292,160},true);
+    ASSERT_NO_FATAL_FAILURE(strike({292,160},true));
     EXPECT_EQ(supply().doorDamage,3*use->damage) << flow.takeTownNotice();
     EXPECT_EQ(durability(),original-2*use->wearPerHitCenti);
     ASSERT_TRUE(flow.returnToMainMenu());
