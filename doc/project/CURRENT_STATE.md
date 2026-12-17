@@ -1,6 +1,8 @@
-# 交付效率专项 · 独立验证
+# 交付加速已合入，仓门近战测试单独修复
 
-2026-12-17。便利店首次补给已通过联合试玩并由 [#246](https://github.com/Disthinker/Project-Raidline/pull/246) 合入主线 b63de6153498。原试玩包 190315a42352 和进度保留。交付效率专项 [#245](https://github.com/Disthinker/Project-Raidline/pull/245) 已同步该主线，在独立分支核验大批次合并、完整测试名单和失败回退。沿用双平台与原计时门槛。[专项记录](../exec-plans/active/ci-delivery-acceleration-v1.md) · [构建与复核](../engineering/BUILD_AND_TEST.md)
+2026-12-17。便利店首次补给 [#246](https://github.com/Disthinker/Project-Raidline/pull/246) 已在用户联合验收后合入 b63de6153498，桌面试玩包 190315a42352、隔离进度和回滚均保留。[交付加速 #245](https://github.com/Disthinker/Project-Raidline/pull/245) 的 [Windows 与 Ubuntu 检查](https://github.com/Disthinker/Project-Raidline/actions/runs/50019458923) 各 3884 项全过，已合入 78e28717f972。工作流变更仍触发[主线全量检查](https://github.com/Disthinker/Project-Raidline/actions/runs/50028059701)。[交付专项记录](../exec-plans/active/ci-delivery-acceleration-v1.md) · [构建与复核](../engineering/BUILD_AND_TEST.md)
+
+[仓门近战测试](../exec-plans/active/ci-supply-save-order-v1.md) 在独立分支只调整故障注入时序和断言。Windows 本地对照、定向与全量验证通过。游戏、存档格式和性能门槛保持不变。
 
 # 三类箱体、搜索提示 U1.2 与 B4 环境特效 · 联合验收通过
 
