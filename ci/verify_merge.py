@@ -1,15 +1,15 @@
 """Reuse a full pull_request check only for its exact two-parent merge on main.
 
-All facts come from GitHub's read-only endpoints. Never download PR artifacts.
+Check the complete local merge diff and read-only GitHub metadata, never PR binaries.
 The unchanged workflow names the markers with the PR checkout SHA (not head_sha).
 """
 
 import datetime as dt
+import difflib
 import json
 import os
 import re
 import subprocess
-import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -68,18 +68,99 @@ def timestamp(value: str) -> dt.datetime:
     return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def source_registration(entry: Record) -> bool:
-    """Only plain source list additions are safe exceptions to the CMake guard."""
-    if entry["filename"] not in ("CMakeLists.txt", "cmake/RaidlineTests.cmake"):
+def git(*args: str) -> bytes:
+    return subprocess.check_output(["git", "--no-replace-objects", *args], timeout=30)
+
+
+def source_registration(path: str, before: bytes, after: bytes) -> bool:
+    """Accept only literal insertions into existing project source lists."""
+    old = before.decode().splitlines(keepends=True)
+    new = after.decode().splitlines(keepends=True)
+    root = path == "CMakeLists.txt"
+    if not root and path != "cmake/RaidlineTests.cmake":
         return False
-    lines = [s for s in entry.get("patch", "").splitlines() if s.startswith("+")]
-    return (
-        entry["status"] == "modified"
-        and "previous_filename" not in entry
-        and 0 < len(lines) == entry["changes"] == entry["additions"]
-        and entry["deletions"] == 0
-        and all(re.fullmatch(r"\+[ \t]+(?:src|tests)/[\w/]+\.cpp", s) for s in lines)
+    opening = (
+        r"add_library\(raidline_(domain|simulation|services|sdl_client) STATIC"
+        if root
+        else r"raidline_add_tests\(\w+ raidline::\w+ (?:TIMED )?SOURCES"
     )
+    stem = r"[ \t]+" + ("src" if root else "tests") + r"/(?:\w+/)*\w+\."
+    item = stem + "cpp"
+    existing = stem + "(?:cpp|h)" if root else item
+    target = r"target_sources\(\w+Tests? PRIVATE(?: tests/(?:\w+/)*\w+\.cpp)+\)"
+    lines = [line.rstrip("\r\n") for line in old]
+    for tag, i, _, start, end in difflib.SequenceMatcher(
+        None, old, new, autojunk=False
+    ).get_opcodes():
+        if tag == "equal":
+            continue
+        if tag != "insert":
+            return False
+        j = i
+        while j and re.fullmatch(existing, lines[j - 1]):
+            j -= 1
+        added = [s.rstrip("\r\n") for s in new[start:end]]
+        if (
+            j
+            and re.fullmatch(opening, lines[j - 1])
+            and all(re.fullmatch(item, s) for s in added)
+        ):
+            continue
+        # Only literal tests immediately following the existing test include.
+        j = i
+        while j and re.fullmatch(target, lines[j - 1]):
+            j -= 1
+        if not (
+            root
+            and j
+            and lines[j - 1] == "include(cmake/RaidlineTests.cmake)"
+            and all(re.fullmatch(target, s) for s in added)
+        ):
+            return False
+    return old != new
+
+
+def checked_tree(sha: str, before: str, head: str) -> str:
+    """Check the exact checkout, both parents and every path, including deletions."""
+    commit, tree, *parents = (
+        git("log", "-1", "--format=%H %T %P", "HEAD").decode().split()
+    )
+    check(commit == sha and parents == [before, head], "unexpected checkout or parents")
+    diff = git(
+        "diff",
+        "--raw",
+        "--no-abbrev",
+        "--no-renames",
+        "--no-ext-diff",
+        "--ignore-submodules=none",
+        "-z",
+        before,
+        sha,
+        "--",
+    )
+    fields = diff.split(b"\0")
+    check(
+        fields.pop() == b"" and fields and len(fields) % 2 == 0,
+        "missing or incomplete diff",
+    )
+    for meta, name in zip(fields[::2], fields[1::2], strict=True):
+        path = name.decode()
+        check(path, "missing path")
+        mode, new_mode, old_id, new_id, status = meta.decode().split()
+        check(mode.startswith(":") and status in {"A", "M", "D", "T"}, "bad diff")
+        if not path.lower().startswith(PROTECTED):
+            continue
+        # Rename detection is off so both sides of moves are checked individually.
+        check(
+            path in ("CMakeLists.txt", "cmake/RaidlineTests.cmake")
+            and (mode, new_mode, status) == (":100644", "100644", "M")
+            and source_registration(
+                path, git("cat-file", "blob", old_id), git("cat-file", "blob", new_id)
+            ),
+            "CI or build configuration changed",
+        )
+    print(f"Checked {len(fields) // 2} paths against {before}")
+    return tree
 
 
 def verify_job(job: Record, run: Record) -> None:
@@ -200,9 +281,7 @@ def verify_pr(api: Api, pr: Record, tree: str) -> dict[str, str]:
     return digests
 
 
-def verify_push(
-    api: Api, env: Mapping[str, str], event: Record, platform: str, digest: str
-) -> None:
+def verify_push(api: Api, env: Mapping[str, str], event: Record) -> dict[str, str]:
     repo, sha = env["GITHUB_REPOSITORY"], env["GITHUB_SHA"]
     check(
         env["GITHUB_EVENT_NAME"] == "push"
@@ -211,52 +290,34 @@ def verify_push(
         and env["GITHUB_WORKFLOW_SHA"] == event["after"] == sha
         and re.fullmatch(SHA, sha)
         and event["forced"] is False
-        and event["repository"]["full_name"] == repo
-        and platform in JOBS
-        and re.fullmatch(DIGEST, digest),
+        and event["repository"]["full_name"] == repo,
         "not an eligible main push",
     )
-    merge = api(f"commits/{sha}?per_page=100")
-    check(
-        merge["sha"] == sha and 0 < len(merge["files"]) < 100,
-        "missing or possibly truncated diff",
-    )
-    for entry in merge["files"]:
-        if source_registration(entry):
-            continue
-        for path in (entry["filename"], entry.get("previous_filename", "")):
-            check(
-                not path.lower().startswith(PROTECTED),
-                "CI or build configuration changed",
-            )
     (pr,) = api(f"commits/{sha}/pulls")
     check(
         pr["state"] == "closed"
         and pr["merged_at"]
         and pr["merge_commit_sha"] == sha
         and pr["base"]["repo"]["id"] == event["repository"]["id"]
-        and pr["base"]["sha"] == event["before"]
-        and [p["sha"] for p in merge["parents"]]
-        == [event["before"], pr["head"]["sha"]],
+        and pr["base"]["sha"] == event["before"],
         "not the exact PR merge on the preceding main",
     )
-    digests = verify_pr(api, pr, merge["commit"]["tree"]["sha"])
-    check(digests[platform] == digest, "runner environment changed")
+    tree = checked_tree(sha, event["before"], pr["head"]["sha"])
+    return verify_pr(api, pr, tree)
 
 
 def main() -> None:
-    reuse = "false"
     try:
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
         repo = os.environ["GITHUB_REPOSITORY"]
-        verify_push(lambda path: github(repo, path), os.environ, event, *sys.argv[1:])
-        reuse = "true"
+        digests = verify_push(lambda path: github(repo, path), os.environ, event)
     except Exception as error:
-        # Missing fields and API or tool failures all fail closed.
         reason = str(error) if type(error) is ValueError else type(error).__name__
         print(f"Running full C++ CI: {reason}")
+        return
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        print(f"reuse={reuse}", file=output)
+        for platform, digest in digests.items():
+            print(f"{platform}={digest}", file=output)
 
 
 if __name__ == "__main__":

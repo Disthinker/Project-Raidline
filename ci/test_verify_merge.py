@@ -3,7 +3,6 @@
 import io
 import json
 import os
-import sys
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -51,12 +50,11 @@ class MergeProofTest(unittest.TestCase):
             "base": {"sha": BASE, "ref": "main", "repo": repo},
             "head": {"sha": HEAD, "ref": "codex/topic", "repo": repo},
         }
-        self.merge: Record = {
-            "sha": MERGE,
-            "parents": [{"sha": BASE}, {"sha": HEAD}],
-            "commit": {"tree": {"sha": TREE}},
-            "files": [{"filename": "src/game.cpp"}],
-        }
+        self.commit = f"{MERGE} {TREE} {BASE} {HEAD}".encode()
+        self.diff = b":100644 100644 a b M\0src/game.cpp\0"
+        git = mock.patch.object(gate, "git", side_effect=self.git)
+        git.start()
+        self.addCleanup(git.stop)
         self.tested: Record = {
             "sha": TESTED,
             "parents": [{"sha": BASE}, {"sha": HEAD}],
@@ -121,7 +119,6 @@ class MergeProofTest(unittest.TestCase):
                 }
             )
         self.responses: Record = {
-            f"commits/{MERGE}?per_page=100": self.merge,
             f"commits/{MERGE}/pulls": [self.pr],
             "actions/workflows/ci.yml": {
                 "path": ".github/workflows/ci.yml",
@@ -146,18 +143,59 @@ class MergeProofTest(unittest.TestCase):
             f"git/commits/{TESTED}": self.tested,
         }
 
-    def verify(
-        self, platform: str = "windows", digest: str = DIGEST["windows"]
-    ) -> None:
-        gate.verify_push(
-            self.responses.__getitem__, self.env, self.event, platform, digest
+    def git(self, *args: str) -> bytes:
+        if args[0] == "log":
+            return self.commit
+        self.assertEqual(args[0], "diff")
+        self.assertEqual(args[-3:], (BASE, MERGE, "--"))
+        self.assertIn("--no-renames", args)
+        return self.diff
+
+    def verify(self) -> None:
+        self.assertEqual(
+            gate.verify_push(self.responses.__getitem__, self.env, self.event), DIGEST
         )
 
-    def test_matching_trees_and_both_platforms(self) -> None:
-        for platform, digest in DIGEST.items():
-            self.verify(platform, digest)
-            with self.assertRaisesRegex(ValueError, "environment"):
-                self.verify(platform, "7" * 64)
+    def test_complete_diff_including_last_path_and_renames(self) -> None:
+        self.diff = b"".join(
+            f":000000 100644 a b A\0assets/{i}.png\0".encode() for i in range(381)
+        )
+        self.verify()
+        for path in (
+            "ci/tool.py",
+            ".github/workflows/ci.yml",
+            "vcpkg.json",
+            "cmake/Options.cmake",
+        ):
+            with (
+                self.subTest(path=path),
+                mock.patch.object(
+                    self, "diff", self.diff + f":100644 000000 a b D\0{path}\0".encode()
+                ),
+                self.assertRaisesRegex(ValueError, "configuration"),
+            ):
+                self.verify()
+        for invalid in (
+            b"",
+            self.diff[:-1],
+            self.diff + b"metadata\0",
+            b":100644 100644 a b R100\0src/old.cpp\0",
+        ):
+            with (
+                mock.patch.object(self, "diff", invalid),
+                self.assertRaises(ValueError),
+            ):
+                self.verify()
+
+    def test_checkout_and_both_parents_must_match(self) -> None:
+        for row in (
+            f"{HEAD} {TREE} {BASE} {HEAD}",
+            f"{MERGE} {TREE} {BASE}",
+            f"{MERGE} {TREE} {HEAD} {BASE}",
+        ):
+            self.commit = row.encode()
+            with self.assertRaisesRegex(ValueError, "checkout"):
+                self.verify()
 
     def test_open_pr_metadata_probe_has_no_main_authority(self) -> None:
         self.pr.update(state="open", merged_at=None, merge_commit_sha=TESTED)
@@ -171,28 +209,44 @@ class MergeProofTest(unittest.TestCase):
             self.verify()
 
     def test_cmake_only_permits_provable_additions_to_source_lists(self) -> None:
-        entry = {
-            "filename": "CMakeLists.txt",
-            "changes": 1,
-            "additions": 1,
-            "deletions": 0,
-            "status": "modified",
-            "patch": "@@ -3,2 +3,3 @@\n+    src/app.cpp",
-        }
-        self.merge["files"].append(entry)
-        self.verify()
-        for change in (
-            {"patch": "+    return()"},
-            {"changes": 2},
-            {"deletions": 1},
-            {"previous_filename": "ci/action.yml"},
-            {"patch": ""},
+        root = "CMakeLists.txt"
+        before = (
+            b"add_library(raidline_domain STATIC\n    src/dep.h\n    src/a.cpp\n)\n"
+            b"include(cmake/RaidlineTests.cmake)\n"
+        )
+        item = b"    src/supply.cpp\n"
+        reg = (
+            b"target_sources(BaseUiTests PRIVATE "
+            b"tests/test_art.cpp tests/test_weather.cpp)\n"
+        )
+        after = before.replace(b"    src/a", item + b"    src/a") + reg
+        self.assertTrue(gate.source_registration(root, before, after))
+        tests = (
+            b"raidline_add_tests(BaseUiTests raidline::sdl_client SOURCES\n"
+            b"    tests/ui.cpp)\n"
+        )
+        self.assertTrue(
+            gate.source_registration(
+                "cmake/RaidlineTests.cmake",
+                tests,
+                tests.replace(b"    tests/ui", b"    tests/art.cpp\n    tests/ui"),
+            )
+        )
+        for unsafe in (
+            before,
+            before + item,
+            after.replace(b"src/supply.cpp", b"src/supply.h"),
+            item + before,
+            reg + before,
+            before + b"return()\n",
+            before + reg.replace(b"PRIVATE", b"PUBLIC"),
+            before + reg.replace(b"tests/test_art", b"tests/../src/art"),
+            before + reg.replace(b"BaseUiTests", b"raidline_domain"),
+            after.replace(b"    src/a.cpp\n", b""),
+            after + b"set(CMAKE_BUILD_TYPE Release)\n",
         ):
-            with (
-                mock.patch.dict(entry, change),
-                self.assertRaisesRegex(ValueError, "configuration"),
-            ):
-                self.verify()
+            with self.subTest(unsafe=unsafe):
+                self.assertFalse(gate.source_registration(root, before, unsafe))
 
     def test_timing_checks_must_run_on_both_platforms_in_the_same_attempt(self) -> None:
         for job in self.jobs:
@@ -216,16 +270,6 @@ class MergeProofTest(unittest.TestCase):
             (self.event, "before", [HEAD]),
             (self.pr, "merged_at", [None, "2026-12-14T00:00:00Z"]),
             (self.pr["head"], "repo", [{"id": 777}, None]),
-            (self.merge, "parents", [[{"sha": BASE}], [{"sha": HEAD}, {"sha": BASE}]]),
-            (
-                self.merge,
-                "files",
-                [
-                    [{"filename": "src/code.cpp"}] * 100,
-                    [{"filename": "archive", "previous_filename": "ci/run.py"}],
-                    [{"filename": ".github/workflows/ci.yml"}],
-                ],
-            ),
             (self.tested["tree"], "sha", [HEAD]),
             (self.tested, "parents", [[{"sha": BASE}, {"sha": TREE}]]),
             (self.run_data, "workflow_id", [99]),
@@ -295,9 +339,6 @@ class MergeProofTest(unittest.TestCase):
                     dict(self.env, GITHUB_EVENT_PATH="event", GITHUB_OUTPUT="output"),
                 ),
                 mock.patch.object(
-                    sys, "argv", ["verify_merge.py", "windows", DIGEST["windows"]]
-                ),
-                mock.patch.object(
                     Path,
                     "read_bytes",
                     return_value=json.dumps(self.event).encode(),
@@ -310,7 +351,8 @@ class MergeProofTest(unittest.TestCase):
             ):
                 gate.main()
             self.assertEqual(
-                output.getvalue(), "reuse=false\n" if error else "reuse=true\n"
+                output.getvalue(),
+                "" if error else "".join(f"{k}={v}\n" for k, v in DIGEST.items()),
             )
 
 

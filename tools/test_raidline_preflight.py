@@ -116,6 +116,42 @@ class PreflightTest(unittest.TestCase):
         self.command("git", "update-ref", "refs/remotes/origin/main", "HEAD")
         self.cli("verify", fails=True)
 
+    def test_updated_pr_must_refreeze_against_exact_new_main(self) -> None:
+        self.command("git", "switch", "-qc", "topic")
+        source = self.root / "supply.cpp"
+        source.write_text("draft")
+        self.commit()
+        self.command("git", "switch", "-qc", "upstream", "origin/main")
+        (self.root / "doc/base.md").write_text("main advanced")
+        self.commit()
+        self.command("git", "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.command("git", "switch", "-q", "topic")
+        self.cli("verify", fails=True)
+        self.command("git", "merge", "--no-edit", "origin/main")
+        self.cli("verify", fails=True)
+        source.write_text("updated")
+        self.cli("run")
+        self.cli("verify")
+        self.commit()
+        self.cli("verify")
+        source.write_text("unverified")
+        self.cli("verify", fails=True)
+        self.commit()
+        self.cli("verify", fails=True)
+
+    def test_lint_caches_are_outputs_but_ignored_assets_are_inputs(self) -> None:
+        (self.root / ".gitignore").write_text("*.dll.local\n")
+        self.cli("run")
+        self.commit()
+        for tool in (".mypy_cache", ".ruff_cache"):
+            folder = self.root / tool
+            folder.mkdir()
+            (folder / ".gitignore").write_text("*\n")
+            (folder / "cache.db").write_text("local")
+        self.cli("verify")
+        (self.root / "assets/new.dll.local").write_text("unexpected")
+        self.cli("verify", fails=True)
+
     def test_drift(self) -> None:
         self.cli("verify")
         dll = self.package / "runtime.dll"

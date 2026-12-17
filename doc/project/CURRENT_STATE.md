@@ -1,6 +1,6 @@
 # 交付效率专项 · 独立验证
 
-2026-12-15。基线为 #244 合并后主线 `b3b14566f610`，任务分支 `codex/ci-delivery-acceleration-v1`。授权范围包括本地验证通过后在独立分支和草稿 PR 测量双平台 CI。未授权合并。沿用 #244 桌面入口与试玩进度，所有游戏和存档规则保持原样。[专项记录](../exec-plans/active/ci-delivery-acceleration-v1.md) · [构建与复核](../engineering/BUILD_AND_TEST.md)
+2026-12-17。便利店首次补给已通过联合试玩并由 [#246](https://github.com/Disthinker/Project-Raidline/pull/246) 合入主线 b63de6153498。原试玩包 190315a42352 和进度保留。交付效率专项 [#245](https://github.com/Disthinker/Project-Raidline/pull/245) 已同步该主线，在独立分支核验大批次合并、完整测试名单和失败回退。沿用双平台与原计时门槛。[专项记录](../exec-plans/active/ci-delivery-acceleration-v1.md) · [构建与复核](../engineering/BUILD_AND_TEST.md)
 
 # 三类箱体、搜索提示 U1.2 与 B4 环境特效 · 联合验收通过
 

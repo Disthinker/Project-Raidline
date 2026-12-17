@@ -14,7 +14,9 @@ function(raidline_add_tests target module)
     add_executable(${target} ${TEST_SOURCES})
     raidline_configure_executable(${target})
     target_link_libraries(${target} PRIVATE GTest::gtest_main ${module})
-    gtest_discover_tests(${target})
+    # Windows runners can spend >5s starting a freshly linked binary for listing.
+    # This timeout applies only to --gtest_list_tests, never to a test or its budget.
+    gtest_discover_tests(${target} DISCOVERY_TIMEOUT 30)
     set_property(DIRECTORY APPEND PROPERTY RAIDLINE_ALL_LISTS "${target}_TESTS")
     if(TEST_TIMED)
         set_property(DIRECTORY APPEND PROPERTY RAIDLINE_TIMED_LISTS "${target}_TESTS")

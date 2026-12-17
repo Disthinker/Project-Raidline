@@ -43,13 +43,23 @@ def notes(path: str) -> bool:
     )
 
 
+def at_baseline(head: str, base: str) -> bool:
+    """A clean main starting point or a topic just synchronized with that main."""
+    if head == base:
+        return True
+    parents = git("rev-list", "--parents", "-1", head).split()[1:]
+    return len(parents) == 2 and parents[1] == base
+
+
 def source() -> tuple[str, str, str]:
     """Hash working bytes including new and ignored inputs, independent of staging."""
     head, base = git("rev-parse", "HEAD", "origin/main").splitlines()
-    if head != base:
+    baseline = at_baseline(head, base)
+    if not baseline:
+        parents = git("rev-list", "--parents", "-1", head).split()[1:]
         require(
-            git("rev-list", "--parents", "-1", head).split() == [head, base],
-            "expected origin/main or its single direct child",
+            len(parents) == 1 and at_baseline(parents[0], base),
+            "expected current main, a main sync or their single direct child",
         )
         dirty = git("diff", "--name-only", "-z", "HEAD")
         dirty += git("ls-files", "-z", "--others", "--exclude-standard")
@@ -59,7 +69,17 @@ def source() -> tuple[str, str, str]:
         )
 
     # Use explicit output exclusions, not .gitignore (assets may include DLLs).
-    outputs = ("build", "out", "vcpkg", "vcpkg_installed", ".vs", ".venv")
+    outputs = (
+        "build",
+        "out",
+        "vcpkg",
+        "vcpkg_installed",
+        ".vs",
+        ".venv",
+        # Local pre-commit tools can populate these between run and verify.
+        ".mypy_cache",
+        ".ruff_cache",
+    )
     paths = git(
         "ls-files",
         "-z",
@@ -75,7 +95,7 @@ def source() -> tuple[str, str, str]:
             require(not path.is_symlink(), f"linked source unsupported: {name}")
             if path.exists():
                 files[name] = sha(path)
-    if head != base:
+    if not baseline:
         committed = git("ls-tree", "-rz", "--name-only", head).split("\0")
         require(
             set(files) == {p for p in committed if p and not notes(p)},
@@ -318,7 +338,12 @@ def preflight(
         temp.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
         temp.replace(proof)
     else:
-        require(saved["frozen_head"] in (head, base), "candidate commit changed")
+        if saved["frozen_head"] != head:
+            require(
+                git("rev-list", "--parents", "-1", head).split()
+                == [head, saved["frozen_head"]],
+                "candidate commit changed",
+            )
         for key, value in state.items():
             require(saved["state"][key] == value, f"preflight mismatch: {key}")
         require(proof.read_bytes() == initial, "preflight was replaced during verify")
