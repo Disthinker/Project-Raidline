@@ -3,6 +3,8 @@
 #include "base_world.h"
 #include "home_founding_domain.h"
 #include "home_town_progress.h"
+#include "home_town_rooms.h"
+#include "home_town_supply.h"
 #include "loadout_progression.h"
 
 #include <cmath>
@@ -126,10 +128,49 @@ HomeTownActionResult GameSession::searchHomeTownRoom(std::string_view roomId)
     return result;
 }
 
+HomeTownActionResult GameSession::operateTownSupply(int index, std::string_view action, Vec2 center, int damage)
+{
+    if (profileUiCommitPending() || baseDefenseActive() || state_!=GameSessionState::BetweenRaids ||
+        profile_.homeFounding.town.roomId!="food") return {false,"当前无法操作便利店"};
+    if (action=="melee") {
+        if (!basePlayerWorld_) return {false,"没有有效挥击"};
+        const auto &swing=basePlayerWorld_->melee().result();
+        if (!swing.attempted || !swing.committed || swing.broken || swing.contact ||
+            equippedAsset(profile_,EquipmentSlotKind::QuickMelee)!=swing.equipmentAssetId)
+            return {false,"没有有效挥击"};
+    }
+    ProfileState candidate=profile_;
+    auto &town=candidate.homeFounding.town;
+    if (basePlayerWorld_) {
+        const auto *room=basePlayerWorld_->townRoom();
+        const auto p=basePlayerWorld_->playerPosition(), size=basePlayerWorld_->playerSize();
+        if (!room || room->id!="food" || basePlayerWorld_->siteDefinitionId()!=kFoundingRegion.value() ||
+            p.x+size.x*.5F!=center.x || p.y+size.y*.5F!=center.y)
+            return {false,"当前位置已变化"};
+        town.playerPosition=center;
+        town.roomEnemies[town.roomId]=basePlayerWorld_->townRoomEnemySnapshots();
+    }
+    auto result=operateHomeTownSupply(candidate,publishedContentRegistry(),index,action,center,damage);
+    if (!result.succeeded || profile_.revision==candidate.revision) return result;
+    if (!captureBasePlayerEffects(candidate) || !validHomeTownProgress(candidate.homeFounding))
+        return {false,"无法保存当前动作"};
+    if (!commitProfileCandidate(std::move(candidate))) return {false,persistenceMessage_};
+    return result;
+}
+
 HomeTownActionResult GameSession::deliverHomeTownFood()
 {
-    if (profileUiCommitPending()) return {false,"正在保存"};
+    if (profileUiCommitPending() || baseDefenseActive() || state_!=GameSessionState::BetweenRaids)
+        return {false,"当前无法交粮"};
     ProfileState candidate=profile_;
+    if (basePlayerWorld_) {
+        const auto p=basePlayerWorld_->playerPosition(), size=basePlayerWorld_->playerSize();
+        if (basePlayerWorld_->townRoom() || basePlayerWorld_->siteDefinitionId()!=kFoundingRegion.value())
+            return {false,"请回到已选家址交粮"};
+        candidate.homeFounding.town.hasPlayerPosition=true;
+        candidate.homeFounding.town.playerPosition={p.x+size.x*.5F,p.y+size.y*.5F};
+        if (!captureBasePlayerEffects(candidate)) return {false,"无法保存当前动作"};
+    }
     auto result=homeTownDeliverFood(candidate,publishedContentRegistry());
     if (result.succeeded && !commitProfileCandidate(std::move(candidate))) return {false,persistenceMessage_};
     return result;
@@ -153,6 +194,7 @@ HomeTownActionResult GameSession::saveHomeTownProgress(const HomeTownProgress &t
     auto candidate=profile_;
     candidate.homeFounding.town=town;
     candidate.homeFounding.town.depletedRooms=previous.depletedRooms;
+    candidate.homeFounding.town.supply=previous.supply;
     candidate.homeFounding.town.returnedFood=previous.returnedFood;
     candidate.homeFounding.town.freightRoomRestored=previous.freightRoomRestored;
     if (previous.roomId!=town.roomId) candidate.basePlayerEffects.reset();

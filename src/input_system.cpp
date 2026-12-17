@@ -59,6 +59,7 @@ void InputSystem::handleEvent(
         justPressedActions_.clear();
         justReleasedActions_.clear();
         pressedScancodes_.clear();
+        supplyKeyEdge_ = false;
         primaryPointerPhysicallyPressed_ = false;
         primaryPointerPressed_ = false;
         primaryPointerJustPressed_ = false;
@@ -113,6 +114,8 @@ void InputSystem::handleEvent(
 
     if (event.type == SDL_EVENT_KEY_DOWN)
     {
+        if (event.key.scancode == SDL_SCANCODE_F && !event.key.repeat && !supplyKeyHeld())
+            supplyKeyEdge_ = true;
         pressedScancodes_.insert(
             event.key.scancode);
     }
@@ -244,6 +247,7 @@ void InputSystem::endFrame()
     // justPressed 只保留一帧。
     // pressed 状态等到对应 KeyUp 才清除。
     justPressedActions_.clear();
+    supplyKeyEdge_ = false;
     justReleasedActions_.clear();
     primaryPointerJustPressed_ = false;
     secondaryPointerJustPressed_ = false;

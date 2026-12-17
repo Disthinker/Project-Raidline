@@ -1,0 +1,764 @@
+{
+  "request_id": "MAIN-SUPPLY-AUDIO-20261217-01",
+  "task_id": "home-town-first-supply-formal",
+  "version": "RL-HOME-TOWN-FIRST-SUPPLY-FORMAL-v1",
+  "baseline": "b3b14566f6102e85d2d88491f6b273a6c893b0ef",
+  "role": "audio-designer",
+  "format": "mono PCM16 LE WAV 48000 Hz",
+  "status": "candidate_pending_specialist_review",
+  "path_base": "relative to audio/events.json",
+  "events": {
+    "rain": {
+      "file": "rain.wav",
+      "variants": [
+        "rain.wav"
+      ],
+      "loop": true,
+      "gain": 1,
+      "group": "weather",
+      "trigger": "天气降雨时保持一条全局雨底。按区域混音，转晴淡至静音，不能随门槛、走动或转向重播。",
+      "max_instances": 1
+    },
+    "growl": {
+      "file": "growl.wav",
+      "variants": [
+        "growl.wav",
+        "growl_02.wav"
+      ],
+      "loop": false,
+      "gain": 0.7,
+      "group": "window",
+      "trigger": "同一感染者在右窗外接近并停步，每次到访一次。与同源 infected.alert 去重。",
+      "max_instances": 1
+    },
+    "knock": {
+      "file": "knock.wav",
+      "variants": [
+        "knock.wav",
+        "knock_02.wav",
+        "knock_03.wav",
+        "knock_04.wav"
+      ],
+      "loop": false,
+      "gain": 0.87,
+      "group": "window",
+      "trigger": "手掌首次接触右窗完好玻璃。按敌人、动作序号和玻璃片去重。保持接触帧、回弹及左窗不播。",
+      "max_instances": 1
+    },
+    "entry_open": {
+      "file": "entry_open.wav",
+      "variants": [
+        "entry_open.wav"
+      ],
+      "loop": false,
+      "gain": 0.61,
+      "group": "entry",
+      "trigger": "店外门首次实际打开时，若进门与开门同帧仅触发一次。",
+      "max_instances": 1
+    },
+    "entry_close": {
+      "file": "entry_close.wav",
+      "variants": [
+        "entry_close.wav"
+      ],
+      "loop": false,
+      "gain": 0.57,
+      "group": "entry",
+      "trigger": "店外门合上撞框的瞬间。无合门动作不补播。",
+      "max_instances": 1
+    },
+    "door_open": {
+      "file": "door_open.wav",
+      "variants": [
+        "door_open.wav"
+      ],
+      "loop": false,
+      "gain": 0.62,
+      "group": "door",
+      "trigger": "仓门已解锁且门板真正开始向内转动时。只解锁、过门槛和门已破均不响。",
+      "max_instances": 1
+    },
+    "door_close": {
+      "file": "door_close.wav",
+      "variants": [
+        "door_close.wav"
+      ],
+      "loop": false,
+      "gain": 0.62,
+      "group": "door",
+      "trigger": "未破损仓门回到闭合位置。",
+      "max_instances": 1
+    },
+    "search_shelf": {
+      "file": "search_shelf.wav",
+      "variants": [
+        "search_shelf.wav"
+      ],
+      "loop": true,
+      "gain": 0.68,
+      "group": "search",
+      "trigger": "中岛左架、右架或仓内可搜架开始实际翻找，进度连续推进才续播，同目标跨识别项不重启。",
+      "max_instances": 1
+    },
+    "search_cold": {
+      "file": "search_cold.wav",
+      "variants": [
+        "search_cold.wav"
+      ],
+      "loop": true,
+      "gain": 0.68,
+      "group": "search",
+      "trigger": "可搜饮料柜 coldR开始实际翻找，进度连续推进才续播，同目标跨识别项不重启。",
+      "max_instances": 1
+    },
+    "search_boxes": {
+      "file": "search_boxes.wav",
+      "variants": [
+        "search_boxes.wav"
+      ],
+      "loop": true,
+      "gain": 0.68,
+      "group": "search",
+      "trigger": "仓内整组纸箱开始实际翻找，进度连续推进才续播，同目标跨识别项不重启。",
+      "max_instances": 1
+    },
+    "search_till": {
+      "file": "search_till.wav",
+      "variants": [
+        "search_till.wav"
+      ],
+      "loop": true,
+      "gain": 0.68,
+      "group": "search",
+      "trigger": "收银台开始实际翻找，进度连续推进才续播，同目标跨识别项不重启。",
+      "max_instances": 1
+    },
+    "lock_work": {
+      "file": "lock_work.wav",
+      "variants": [
+        "lock_work.wav"
+      ],
+      "loop": true,
+      "gain": 0.86,
+      "group": "lock",
+      "trigger": "F 长按且工具、位置、锁状态有效，实际开始撬锁进度。",
+      "max_instances": 1
+    },
+    "lock_release": {
+      "file": "lock_release.wav",
+      "variants": [
+        "lock_release.wav"
+      ],
+      "loop": false,
+      "gain": 0.74,
+      "group": "lock",
+      "trigger": "撬锁成功，停止操作声，锁舌释放一次。仅在另有开门动作时续接门声。",
+      "max_instances": 1
+    },
+    "lock_fail": {
+      "file": "lock_fail.wav",
+      "variants": [
+        "lock_fail.wav"
+      ],
+      "loop": false,
+      "gain": 0.65,
+      "group": "lock",
+      "trigger": "一次完整尝试判定失败时播一次，松手取消或移动中断时不播。",
+      "max_instances": 1
+    },
+    "door_hit": {
+      "file": "door_hit.wav",
+      "variants": [
+        "door_hit.wav",
+        "door_hit_02.wav"
+      ],
+      "loop": false,
+      "gain": 0.75,
+      "group": "damage",
+      "trigger": "实际命中并扣减未破门板耐久时单播，空挥、伤害无效不播。与同次通用障碍物撞击互斥。",
+      "max_instances": 1
+    },
+    "door_break": {
+      "file": "door_break.wav",
+      "variants": [
+        "door_break.wav"
+      ],
+      "loop": false,
+      "gain": 0.78,
+      "group": "damage",
+      "trigger": "门首次被击破时，整条已含最后一次撞击，替代该次 door_hit 和通用障碍物撞击。",
+      "max_instances": 1
+    },
+    "pickup": {
+      "file": "pickup.wav",
+      "variants": [
+        "pickup.wav"
+      ],
+      "loop": false,
+      "gain": 0.74,
+      "group": "receipt",
+      "trigger": "物品实际转入随身库存并成功提交，按单笔事务发一次。仅识别、放回或重开不播。与 inventory.pickup 二选一。",
+      "max_instances": 1
+    },
+    "deliver_food": {
+      "file": "deliver_food.wav",
+      "variants": [
+        "deliver_food.wav"
+      ],
+      "loop": false,
+      "gain": 0.79,
+      "group": "receipt",
+      "trigger": "家址实际入库一份合格口粮、保存提交成功且 returnedFood 由否变是。替代同笔 pickup 或 ui.confirm。",
+      "max_instances": 1
+    },
+    "deny": {
+      "file": "deny.wav",
+      "variants": [
+        "deny.wav"
+      ],
+      "loop": false,
+      "gain": 0.62,
+      "group": "receipt",
+      "trigger": "背包满、仓满、无效工具或保存被拒的明确失败回执。与 ui.deny 二选一，不叠锁失败、不反复响。",
+      "max_instances": 1
+    }
+  },
+  "files": {
+    "rain.wav": {
+      "event": "rain",
+      "samples": 1296000,
+      "duration_s": 27.0,
+      "onset_samples": 1,
+      "onset_ms": 0.0208,
+      "peak_sample": 863858,
+      "rms_dbfs": -24.5,
+      "true_peak_est_dbtp": -9.61,
+      "sha256": "17174251fcc10fd84928c5a1ffe32904ef65e89373b0c92f0a193670a39862d4",
+      "loop_samples": [
+        0,
+        1296000
+      ]
+    },
+    "growl.wav": {
+      "event": "growl",
+      "samples": 56640,
+      "duration_s": 1.18,
+      "onset_samples": 1374,
+      "onset_ms": 28.625,
+      "peak_sample": 14900,
+      "rms_dbfs": -20.33,
+      "true_peak_est_dbtp": -7.12,
+      "sha256": "f38a28a09a971372df5829522bf92d8d3157b6068559acfa7ae49ddb4ee9aae1"
+    },
+    "growl_02.wav": {
+      "event": "growl",
+      "samples": 60480,
+      "duration_s": 1.26,
+      "onset_samples": 1515,
+      "onset_ms": 31.5625,
+      "peak_sample": 29251,
+      "rms_dbfs": -19.04,
+      "true_peak_est_dbtp": -7.53,
+      "sha256": "d034e59b5bdc4796bf97326059cff48e7a1e64b04497445153b41badd94f292b"
+    },
+    "knock.wav": {
+      "event": "knock",
+      "samples": 18000,
+      "duration_s": 0.375,
+      "onset_samples": 10,
+      "onset_ms": 0.2083,
+      "peak_sample": 49,
+      "rms_dbfs": -26.73,
+      "true_peak_est_dbtp": -3.2,
+      "sha256": "a6c2ed029b2432b41e1e606f1fc3e2577fcea096b5b93609b51c4848e13af964"
+    },
+    "knock_02.wav": {
+      "event": "knock",
+      "samples": 19068,
+      "duration_s": 0.39725,
+      "onset_samples": 10,
+      "onset_ms": 0.2083,
+      "peak_sample": 52,
+      "rms_dbfs": -27.03,
+      "true_peak_est_dbtp": -3.95,
+      "sha256": "851e523a991401f27cc1e411880d960a2147aec50601a0ef31221bdbccc04a58"
+    },
+    "knock_03.wav": {
+      "event": "knock",
+      "samples": 16965,
+      "duration_s": 0.3534375,
+      "onset_samples": 9,
+      "onset_ms": 0.1875,
+      "peak_sample": 47,
+      "rms_dbfs": -26.41,
+      "true_peak_est_dbtp": -3.01,
+      "sha256": "325d13e5c430981117a662e6515aac744d38eb7472174f05b90b827f6e906353"
+    },
+    "knock_04.wav": {
+      "event": "knock",
+      "samples": 18349,
+      "duration_s": 0.38227083333333334,
+      "onset_samples": 11,
+      "onset_ms": 0.2292,
+      "peak_sample": 50,
+      "rms_dbfs": -26.77,
+      "true_peak_est_dbtp": -3.43,
+      "sha256": "b6efab3e4396ac25b5879f03793a5212e33fe9195d080948e13a9ea61bc7a18f"
+    },
+    "entry_open.wav": {
+      "event": "entry_open",
+      "samples": 39168,
+      "duration_s": 0.816,
+      "onset_samples": 6,
+      "onset_ms": 0.125,
+      "peak_sample": 7366,
+      "rms_dbfs": -29.62,
+      "true_peak_est_dbtp": -4.58,
+      "sha256": "3bac15207e5ec71dc579288224d66cfc2d4e0157a6c7ba7a408631bf44031f73"
+    },
+    "entry_close.wav": {
+      "event": "entry_close",
+      "samples": 26880,
+      "duration_s": 0.56,
+      "onset_samples": 5,
+      "onset_ms": 0.1042,
+      "peak_sample": 1787,
+      "rms_dbfs": -25.45,
+      "true_peak_est_dbtp": -4.39,
+      "sha256": "15c543a75233c48eb7098543b3d3641a717a8be1dbc0149d18cb5204534c46c0"
+    },
+    "door_open.wav": {
+      "event": "door_open",
+      "samples": 42480,
+      "duration_s": 0.885,
+      "onset_samples": 8,
+      "onset_ms": 0.1667,
+      "peak_sample": 8438,
+      "rms_dbfs": -23.15,
+      "true_peak_est_dbtp": -3.5,
+      "sha256": "fab5c1ad0a377758984ab3acf15d3c76d785c05f7aa4727ec631efcefd54fa65"
+    },
+    "door_close.wav": {
+      "event": "door_close",
+      "samples": 30000,
+      "duration_s": 0.625,
+      "onset_samples": 5,
+      "onset_ms": 0.1042,
+      "peak_sample": 3198,
+      "rms_dbfs": -23.51,
+      "true_peak_est_dbtp": -4.42,
+      "sha256": "6f16f0a51d163c7089f8cbd53a36bea02cc97d293e6dcde0509234c1fd995e0b"
+    },
+    "search_shelf.wav": {
+      "event": "search_shelf",
+      "samples": 99840,
+      "duration_s": 2.08,
+      "onset_samples": 538,
+      "onset_ms": 11.2083,
+      "peak_sample": 86023,
+      "rms_dbfs": -27.2,
+      "true_peak_est_dbtp": -6.01,
+      "sha256": "44b8b4511d6fd3d16c790f112da746d3e113b4d4984747a1a07d8e463ce2efce",
+      "loop_samples": [
+        0,
+        99840
+      ]
+    },
+    "search_cold.wav": {
+      "event": "search_cold",
+      "samples": 108000,
+      "duration_s": 2.25,
+      "onset_samples": 384,
+      "onset_ms": 8.0,
+      "peak_sample": 20166,
+      "rms_dbfs": -28.21,
+      "true_peak_est_dbtp": -6.02,
+      "sha256": "56756b7d09a523020cb5616d929678c8700db8226be1fbbd865d97f91d85745e",
+      "loop_samples": [
+        0,
+        108000
+      ]
+    },
+    "search_boxes.wav": {
+      "event": "search_boxes",
+      "samples": 97440,
+      "duration_s": 2.03,
+      "onset_samples": 384,
+      "onset_ms": 8.0,
+      "peak_sample": 41392,
+      "rms_dbfs": -28.68,
+      "true_peak_est_dbtp": -5.75,
+      "sha256": "a5087fcddc18766dd64576b964dfb734716839929ea32b3e5a250f213a53044a",
+      "loop_samples": [
+        0,
+        97440
+      ]
+    },
+    "search_till.wav": {
+      "event": "search_till",
+      "samples": 94080,
+      "duration_s": 1.96,
+      "onset_samples": 384,
+      "onset_ms": 8.0,
+      "peak_sample": 17384,
+      "rms_dbfs": -28.61,
+      "true_peak_est_dbtp": -6.02,
+      "sha256": "1f14b41235fbd031b322b23452cf6b568ab20a21f06f8d6b0d81a6fc849e467b",
+      "loop_samples": [
+        0,
+        94080
+      ]
+    },
+    "lock_work.wav": {
+      "event": "lock_work",
+      "samples": 111360,
+      "duration_s": 2.32,
+      "onset_samples": 384,
+      "onset_ms": 8.0,
+      "peak_sample": 59028,
+      "rms_dbfs": -33.91,
+      "true_peak_est_dbtp": -6.33,
+      "sha256": "50da8fea46b13112b84a72d2dc69a3d489801b1eec4fbc9f56119ae3b4800926",
+      "loop_samples": [
+        0,
+        111360
+      ]
+    },
+    "lock_release.wav": {
+      "event": "lock_release",
+      "samples": 22272,
+      "duration_s": 0.464,
+      "onset_samples": 8,
+      "onset_ms": 0.1667,
+      "peak_sample": 6280,
+      "rms_dbfs": -26.31,
+      "true_peak_est_dbtp": -4.16,
+      "sha256": "147cdfa244b413288ab0af783dff0fce076732b46f5f441e3ed53119a0aef2a4"
+    },
+    "lock_fail.wav": {
+      "event": "lock_fail",
+      "samples": 23088,
+      "duration_s": 0.481,
+      "onset_samples": 6,
+      "onset_ms": 0.125,
+      "peak_sample": 7039,
+      "rms_dbfs": -27.52,
+      "true_peak_est_dbtp": -4.85,
+      "sha256": "c5abca8baa9f9be8e36f0852b2c3ffb0e4abf724bb1e10ecf174c87cb452aa69"
+    },
+    "door_hit.wav": {
+      "event": "door_hit",
+      "samples": 25872,
+      "duration_s": 0.539,
+      "onset_samples": 8,
+      "onset_ms": 0.1667,
+      "peak_sample": 1425,
+      "rms_dbfs": -21.21,
+      "true_peak_est_dbtp": -2.61,
+      "sha256": "3e843ff72584ffb9111f6b5275784c844400c26ad30e4b00449f9c460a511aab"
+    },
+    "door_hit_02.wav": {
+      "event": "door_hit",
+      "samples": 25872,
+      "duration_s": 0.539,
+      "onset_samples": 4,
+      "onset_ms": 0.0833,
+      "peak_sample": 300,
+      "rms_dbfs": -20.15,
+      "true_peak_est_dbtp": -2.61,
+      "sha256": "8796abd53d7df74ca2528bc7930f9b8285b8656d829f1e8a87d93ea53cf19d84"
+    },
+    "door_break.wav": {
+      "event": "door_break",
+      "samples": 59664,
+      "duration_s": 1.243,
+      "onset_samples": 4,
+      "onset_ms": 0.0833,
+      "peak_sample": 5726,
+      "rms_dbfs": -18.28,
+      "true_peak_est_dbtp": -1.98,
+      "sha256": "b344f7925a5e3f4715ad46f5c1b061a09eb368133cd72ff292b1c68f4d9e2d7e"
+    },
+    "pickup.wav": {
+      "event": "pickup",
+      "samples": 25200,
+      "duration_s": 0.525,
+      "onset_samples": 6,
+      "onset_ms": 0.125,
+      "peak_sample": 3216,
+      "rms_dbfs": -25.92,
+      "true_peak_est_dbtp": -5.34,
+      "sha256": "d9bddaac4b592f54b26da2c1db1bd7f89120a3f971befab6f841efdcf6215a20"
+    },
+    "deliver_food.wav": {
+      "event": "deliver_food",
+      "samples": 39456,
+      "duration_s": 0.822,
+      "onset_samples": 6,
+      "onset_ms": 0.125,
+      "peak_sample": 3710,
+      "rms_dbfs": -25.42,
+      "true_peak_est_dbtp": -4.72,
+      "sha256": "b5aac0f438c62b8f0561d0ca2a2378f006c3d745fa98e2f41c324d09c9f07024"
+    },
+    "deny.wav": {
+      "event": "deny",
+      "samples": 19200,
+      "duration_s": 0.4,
+      "onset_samples": 8,
+      "onset_ms": 0.1667,
+      "peak_sample": 231,
+      "rms_dbfs": -34.57,
+      "true_peak_est_dbtp": -7.91,
+      "sha256": "87c7b0507e556a079c021e51421302859594d66d26f4f97966d3da45a8844e43"
+    }
+  },
+  "search_bindings": {
+    "left": "search_shelf",
+    "right": "search_shelf",
+    "coldR": "search_cold",
+    "till": "search_till",
+    "boxes": "search_boxes",
+    "stockRack": "search_shelf"
+  },
+  "anchor_hints": {
+    "left": [
+      82,
+      190
+    ],
+    "right": [
+      143,
+      190
+    ],
+    "coldR": [
+      91,
+      132
+    ],
+    "till": [
+      258,
+      176
+    ],
+    "boxes": [
+      45,
+      45
+    ],
+    "stockRack": [
+      118,
+      45
+    ],
+    "entry": [
+      185,
+      256
+    ],
+    "stockDoor": [
+      147,
+      137
+    ],
+    "window": [
+      282,
+      106
+    ]
+  },
+  "coordinates": "334×273 室内原生格，原点左上。stockRack 对应仓内可搜货架。物件和门优先绑定真实事件位置，不以美术格生成新交互。左右由声源相对听者位置决定，不按朝向反转。位置换算统一乘 2 后再与世界坐标比较，不乘显示倍率。",
+  "mix": {
+    "profile_values": [
+      "linear_gain",
+      "lowpass_Hz"
+    ],
+    "profiles": {
+      "street": {
+        "rain": [
+          0.62,
+          16000
+        ],
+        "knock": [
+          1,
+          15500
+        ],
+        "growl": [
+          1,
+          12500
+        ]
+      },
+      "hall_entry_open": {
+        "rain": [
+          0.425,
+          5600
+        ],
+        "knock": [
+          0.93,
+          8400
+        ],
+        "growl": [
+          0.9,
+          4150
+        ]
+      },
+      "hall": {
+        "rain": [
+          0.3,
+          2850
+        ],
+        "knock": [
+          0.88,
+          7600
+        ],
+        "growl": [
+          0.83,
+          3350
+        ]
+      },
+      "hall_stock_open": {
+        "rain": [
+          0.3,
+          2850
+        ],
+        "knock": [
+          0.88,
+          7600
+        ],
+        "growl": [
+          0.83,
+          3350
+        ]
+      },
+      "stock_open": {
+        "rain": [
+          0.19,
+          1620
+        ],
+        "knock": [
+          0.59,
+          2950
+        ],
+        "growl": [
+          0.55,
+          1810
+        ]
+      },
+      "stock_closed": {
+        "rain": [
+          0.099,
+          855
+        ],
+        "knock": [
+          0.31,
+          1370
+        ],
+        "growl": [
+          0.28,
+          990
+        ]
+      }
+    },
+    "master_gain": 0.84,
+    "transition_ms": 150,
+    "rain_fade_ms": 380,
+    "source_logic": "gain = event.gain × profile.gain × distance × master_gain。环境雨底不做定位或距离衰减。未列出的本地交互不套窗外滤波。窗声在声源、听者相对位移 dx,dy 的世界单位下，距离系数 1/(1+hypot(dx,dy)/780)，pan=clamp(dx/360,-0.75,0.75)。单声道保留衰减及低通。低通建议二阶 Butterworth。",
+    "portal": "保持一条雨底，门态与阈值分开。入口开且靠近时厅侧过渡到 hall_entry_open。人在厅侧开仓门不换区，不提前发出仓内物件声。穿过门槛过渡为 stock_open，仓门关闭后为 stock_closed，已破等同敞开。门声本身不触发换区。",
+    "headroom": "gain 给专项试听。主线已有 master_gain 时只应用一次主增益。雨底在同一空间替换同类天气底声，禁止叠放整段试听。"
+  },
+  "lifecycle": {
+    "stop_ms": 4,
+    "mutual_exclusion": [
+      "search",
+      "lock_work"
+    ],
+    "on_interrupt": "松手、移动致取消、受击打断、目标切换、面板关闭、已完成或失效时按动作句柄立即撤销，清除排期，用至多 4 ms 去爆音。锁与翻找互斥。中断不触发完成、失败、奖励。",
+    "on_pause": "暂停或失焦当帧总线静音并冻结时钟，撤销未开始音源并停止动作和一次声。恢复时雨底从原游标继续，仅重建仍生效的持续动作及未来有效事件，不补打历史帧。",
+    "on_exit": "离开窗前事件、切场、重置、读档时撤销此实例及其后续声音。全局天气只保留同一连续空间的有效实例，跨门槛不重置。",
+    "variant": "自然事件从 variants 选一条，避免相邻重复。file 为默认首条，不与 variants 叠播。"
+  },
+  "demo": {
+    "only": "仅统一展示用。游戏内仅随真实动作触发。",
+    "fps": 60,
+    "end_frame_exclusive": 1080,
+    "sample_rate": 48000,
+    "samples_per_frame": 800,
+    "contact_source": "../enemy/contacts.json",
+    "contact_sha256": "91f8da3f8eee4ee8004dab31420bc957ac3759fb5d67c613cf904090c1fc721b",
+    "contacts": [
+      {
+        "frame": 240,
+        "t": 4.0,
+        "start_sample": 192000,
+        "enemy_facing": "right",
+        "xy": [
+          303,
+          106
+        ],
+        "event": "knock",
+        "file": "knock.wav",
+        "onset_samples": 10,
+        "onset_ms": 0.2083,
+        "peak_sample": 49
+      },
+      {
+        "frame": 390,
+        "t": 6.5,
+        "start_sample": 312000,
+        "enemy_facing": "right",
+        "xy": [
+          303,
+          104
+        ],
+        "event": "knock",
+        "file": "knock_02.wav",
+        "onset_samples": 10,
+        "onset_ms": 0.2083,
+        "peak_sample": 52
+      },
+      {
+        "frame": 600,
+        "t": 10.0,
+        "start_sample": 480000,
+        "enemy_facing": "left",
+        "xy": [
+          261,
+          106
+        ],
+        "event": "knock",
+        "file": "knock_03.wav",
+        "onset_samples": 9,
+        "onset_ms": 0.1875,
+        "peak_sample": 47
+      },
+      {
+        "frame": 810,
+        "t": 13.5,
+        "start_sample": 648000,
+        "enemy_facing": "left",
+        "xy": [
+          261,
+          108
+        ],
+        "event": "knock",
+        "file": "knock_04.wav",
+        "onset_samples": 11,
+        "onset_ms": 0.2292,
+        "peak_sample": 50
+      }
+    ],
+    "growls": [
+      {
+        "frame": 165,
+        "t": 2.75,
+        "file": "growl.wav",
+        "xy": [
+          289,
+          106
+        ]
+      },
+      {
+        "frame": 530,
+        "t": 8.833333333333334,
+        "file": "growl_02.wav",
+        "xy": [
+          273,
+          106
+        ]
+      }
+    ],
+    "playback": "专项演示两次接近各取一声。按 0 帧起算，在接触帧开头以 1.0 倍速启动对应 WAV，保持帧不重复。无须提前一帧。"
+  }
+}

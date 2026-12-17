@@ -1,5 +1,6 @@
 #include "app.h"
 #include "app_view_support.h"
+#include "home_town_rooms.h"
 #include "app_inventory_layout.h"
 #include "ui_field_canvas.h"
 #include "ui_pixel_font.h"
@@ -78,10 +79,14 @@ Vec2 App::baseWorldCameraOffset() const noexcept
     const Vec2 viewport = baseBuildViewportWorldSize();
     if (baseBuildCamera_.active())
         return baseBuildCamera_.offset(world.worldSize(), viewport);
-    return ::raidCameraOffset(
+    auto offset=::raidCameraOffset(
         {position.x + size.x * 0.5F, position.y + size.y * 0.5F},
-        world.worldSize(),
-        viewport);
+        world.worldSize(), viewport);
+    if (const auto *room=world.townRoom();room && room->id=="food") {
+        if (room->size.x<viewport.x) offset.x=std::floor((room->size.x-viewport.x)*.5F);
+        if (room->size.y<viewport.y) offset.y=std::floor((room->size.y-viewport.y)*.5F);
+    }
+    return offset;
 }
 
 float App::baseConstructionZoom() const noexcept
@@ -279,6 +284,20 @@ void App::samplePlayerMuzzle(float dt)
         ? lightingConsoleSmokeWind_.value_or(sceneWind) : sceneWind;
     const auto& smokeGeometry=playerSmokeGeometry();
     if (!base) advanceRaidEnvironment(dt, smokeWind);
+    else if (home.layout().layoutVersion==kFixedHomeTownLayout && home.siteDefinitionId()==kFoundingRegion.value()) {
+        // Only the main update seeds the local wind. A scope never repopulates it.
+        if (const auto *room=home.townRoom()) {
+            if (room->id=="food") environmentMotes_.advance(space,dt);
+        } else if (const auto *store=findHomeTownRoom("food"); store && !store->doors.empty()) {
+            const Vec2 door=store->doors.front().outdoorPoint;
+            const Rect apron{{door.x-470,door.y-390},{940,444}};
+            const Vec2 camera=baseWorldCameraOffset();
+            if (camera.x<apron.position.x+apron.size.x && camera.x+kWindowWidth>apron.position.x &&
+                camera.y<apron.position.y+apron.size.y && camera.y+kWindowHeight>apron.position.y)
+                environmentWind_.advance(space,dt,smokeWind,apron,smokeGeometry);
+            else environmentWind_.clear();
+        }
+    }
     flare_.sync(activeFlareSource(), dt, smokeWind, smokeGeometry);
     fieldPixelEffects_.advance(dt,smokeGeometry);
     muzzleVfx_.advance(dt,smokeWind,&smokeGeometry);
@@ -560,18 +579,21 @@ void App::renderPlayerAvatar(Vec2 position, Vec2 bodySize, PlayerMotionFrame fra
 {
     const Vec2 observer{position.x+bodySize.x*.5F,position.y+bodySize.y*.5F};
     if (playerAir) renderFieldPlayerAir(observer,false);
-    if (playerWeaponDraw_.count)
-    {
-        const auto replacement = heldPlayerSprite();
-        playerWeaponLayer_.draw(renderer_, playerAvatarBounds(position, bodySize), playerWeaponDraw_,
-                                replacement ? &*replacement : nullptr);
-    }
-    else if (playerAtlas_.valid())
-    {
-        const auto source = playerAtlasFrame(frame);
-        const auto destination = playerAvatarBounds(position, bodySize);
-        SDL_RenderTexture(renderer_, playerAtlas_.get(), &source, &destination);
-    }
+    const auto drawSprite=[&] {
+        if (playerWeaponDraw_.count) {
+            const auto replacement = heldPlayerSprite();
+            playerWeaponLayer_.draw(renderer_, playerAvatarBounds(position, bodySize), playerWeaponDraw_,
+                                    replacement ? &*replacement : nullptr);
+        } else if (playerAtlas_.valid()) {
+            const auto source = playerAtlasFrame(frame);
+            const auto destination = playerAvatarBounds(position, bodySize);
+            SDL_RenderTexture(renderer_, playerAtlas_.get(), &source, &destination);
+        }
+    };
+    const auto *room=gameFlow_.state()==GameFlowState::Base ? gameFlow_.baseWorld().townRoom() : nullptr;
+    if (!room || room->id!="food" || !townSupplyArt_.clipAvatar(
+            renderer_,gameSession_.profile().homeFounding.town.supply,observer,drawSprite))
+        drawSprite();
     if (playerAir) renderFieldPlayerAir(observer,true);
 }
 

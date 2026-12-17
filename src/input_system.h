@@ -86,6 +86,11 @@ public:
     [[nodiscard]]
     bool isControlPressed() const noexcept;
 
+    [[nodiscard]] bool supplyKeyHeld() const noexcept {
+        return pressedScancodes_.contains(SDL_SCANCODE_F);
+    }
+    [[nodiscard]] bool supplyKeyEdge() const noexcept { return supplyKeyEdge_; }
+
     [[nodiscard]]
     bool isShiftPressed() const noexcept;
 
@@ -135,6 +140,7 @@ private:
     bool primaryPointerSuppressedUntilRelease_{};
     bool secondaryPointerPressed_{};
     bool secondaryPointerJustPressed_{};
+    bool supplyKeyEdge_{};
     bool heavyMeleeJustPressed_{};
     bool heavyMeleeHeld_{};
     std::vector<ReloadKeyTransition> reloadTransitions_;

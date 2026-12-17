@@ -22,6 +22,19 @@ struct HomeTownEnemyState {
   }
 };
 
+inline constexpr int kTownSupplyDoorHealth = 100;
+struct HomeTownSupply {
+  // Runtime order is fixed by the six authored containers. Saves use stable keys.
+  std::array<bool, 6> opened{};
+  std::array<bool, 6> known{};
+  std::array<int, 6> remaining{1, 1, 1, 1, 1, 1};
+  bool doorOpen{};
+  bool doorBroken{};
+  int doorDamage{};
+  std::uint32_t attempts{};
+  friend bool operator==(const HomeTownSupply &, const HomeTownSupply &) = default;
+};
+
 struct HomeTownProgress {
   std::string roomId;
   Vec2 playerPosition{};
@@ -29,6 +42,7 @@ struct HomeTownProgress {
   std::set<std::string> openedDoors;
   std::map<std::string,std::vector<HomeTownEnemyState>> roomEnemies;
   std::set<std::string> depletedRooms;
+  HomeTownSupply supply{};
   bool returnedFood{};
   bool freightRoomRestored{};
   bool deviceRepaired{};
@@ -37,7 +51,7 @@ struct HomeTownProgress {
   friend bool operator==(const HomeTownProgress& a,const HomeTownProgress& b) {
     return a.roomId==b.roomId && a.playerPosition.x==b.playerPosition.x && a.playerPosition.y==b.playerPosition.y &&
       a.hasPlayerPosition==b.hasPlayerPosition && a.openedDoors==b.openedDoors && a.roomEnemies==b.roomEnemies &&
-      a.depletedRooms==b.depletedRooms && a.returnedFood==b.returnedFood && a.freightRoomRestored==b.freightRoomRestored && a.deviceRepaired==b.deviceRepaired &&
+      a.depletedRooms==b.depletedRooms && a.supply==b.supply && a.returnedFood==b.returnedFood && a.freightRoomRestored==b.freightRoomRestored && a.deviceRepaired==b.deviceRepaired &&
       a.devicePosition.x==b.devicePosition.x && a.devicePosition.y==b.devicePosition.y && a.clearanceSeconds==b.clearanceSeconds;
   }
 };

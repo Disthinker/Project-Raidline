@@ -5,6 +5,7 @@
 #include "base_resident_medical_domain.h"
 #include "base_workforce_domain.h"
 #include "home_town_progress.h"
+#include "home_town_rooms.h"
 #include "inventory_domain.h"
 #include "raid_corpse_search.h"
 #include "raid_squad_domain.h"
@@ -635,6 +636,15 @@ ProfileValidationResult validateAssets(
     const ProfileState &profile, const ContentRegistry &content,
     std::set<AssetInstanceId> &groundAssetIds)
 {
+    // Body recovery is applied after the town anchor and may be a newer frame.
+    const auto &town=profile.homeFounding.town;
+    if (const auto &body=profile.basePlayerEffects; body && town.roomId=="food" &&
+        body->scope.activity==WeaponActionActivity::BaseDaily && body->scope.baseSiteDefinitionId==kFoundingRegion) {
+        const Vec2 center{body->playerPosition.x+kHomePlayerSize.x*.5F,
+                          body->playerPosition.y+kHomePlayerSize.y*.5F};
+        if (!townSupplyPositionValid(center,town.supply.doorOpen))
+            return {false,"invalid food store body or stockroom access"};
+    }
     std::set<AssetInstanceId> serviceAssetIds;
     std::set<AssetInstanceId> claimedServiceAssetIds;
     if (const auto result = validateOwnership(profile, content, groundAssetIds, serviceAssetIds); !result.valid)

@@ -10,6 +10,8 @@
 #include "base_siege_domain.h"
 #include "chest_rig_layout_migration.h"
 #include "combat_runtime_checkpoint_json.h"
+#include "home_town_rooms.h"
+#include "home_town_supply.h"
 #include "player_effects_serialization.h"
 #include "raid_corpse_search.h"
 #include "raid_lifecycle.h"
@@ -17,6 +19,7 @@
 #include "regional_operations_domain.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <set>
 #include <stdexcept>
@@ -963,6 +966,76 @@ RaidFireSupportLoan parseFireSupportLoan(const Json &value)
 
 // The references live for one decoded envelope. Parse into a local profile,
 // then validate and migrate it before returning any state to the caller.
+void readTownSupply(const Json &town, HomeTownSupply &supply)
+{
+    const auto number=[](const Json &v, std::uint32_t maximum) {
+        if (!v.is_number_unsigned() || v.get<std::uint64_t>()>maximum)
+            throw std::invalid_argument{"town supply integer outside contract"};
+        return v.get<std::uint32_t>();
+    };
+    if (number(town.at("supply_version"),1)!=1)
+        throw std::invalid_argument{"unsupported town supply version"};
+    const auto &value=town.at("supply");
+    supply.doorOpen=value.at("door_open").get<bool>();
+    supply.doorBroken=value.at("door_broken").get<bool>();
+    supply.doorDamage=static_cast<int>(number(value.at("door_damage"),kTownSupplyDoorHealth));
+    supply.attempts=number(value.at("attempts"),std::numeric_limits<std::uint32_t>::max());
+    const auto &slots=value.at("containers");
+    if (!slots.is_object() || slots.size()!=kTownSupplyKeys.size())
+        throw std::invalid_argument{"invalid town supply containers"};
+    for (std::size_t i=0; i<kTownSupplyKeys.size(); ++i) {
+        const auto &slot=slots.at(std::string{kTownSupplyKeys[i]});
+        supply.opened[i]=slot.at("opened").get<bool>();
+        supply.known[i]=slot.at("known").get<bool>();
+        supply.remaining[i]=static_cast<int>(number(slot.at("remaining"),1));
+    }
+    if (!validTownSupply(supply)) throw std::invalid_argument{"inconsistent town supply state"};
+}
+
+// Only saves predating this store have neither supply field. Never repair an
+// invalid position in a current save: the repository must try its backup.
+void migrateTownSupply(ProfileState &profile)
+{
+    auto &town=profile.homeFounding.town;
+    if (town.depletedRooms.erase("food")) {
+        // The original cache awarded two meals and one bottle. All three
+        // have already left the building, even if subsequently consumed.
+        for (std::size_t i=0; i<3; ++i) {
+            town.supply.opened[i]=town.supply.known[i]=true;
+            town.supply.remaining[i]=0;
+        }
+    } else if (town.returnedFood) {
+        throw std::invalid_argument{"legacy food delivery without the original cache"};
+    }
+    const auto toHall=[](Vec2 point) {
+        if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+            point.x<0 || point.y<0 || point.x>720 || point.y>540)
+            throw std::invalid_argument{"invalid legacy food store position"};
+        return townSupplySafePosition(point,false);
+    };
+    if (town.roomId=="food" && town.hasPlayerPosition) {
+        town.playerPosition=toHall(town.playerPosition);
+        if (auto &body=profile.basePlayerEffects; body && body->scope.activity==WeaponActionActivity::BaseDaily &&
+            body->scope.baseSiteDefinitionId==kFoundingRegion) {
+            if (body->worldSize.x!=720 || body->worldSize.y!=540)
+                throw std::invalid_argument{"unexpected legacy food store size"};
+            const Vec2 center=toHall({body->playerPosition.x+kHomePlayerSize.x*.5F,
+                                      body->playerPosition.y+kHomePlayerSize.y*.5F});
+            body->worldSize=findHomeTownRoom("food")->size;
+            body->playerPosition={center.x-kHomePlayerSize.x*.5F,center.y-kHomePlayerSize.y*.5F};
+        }
+    }
+    if (const auto it=town.roomEnemies.find("food"); it!=town.roomEnemies.end()) {
+        if (it->second.size()>24) throw std::invalid_argument{"too many food store enemies"};
+        for (auto &enemy:it->second) enemy.position=toHall(enemy.position);
+    }
+    for (const auto &[id,asset]:profile.assets.records()) {
+        const auto *ground=std::get_if<BaseGroundAssetLocation>(&asset.location);
+        if (ground && ground->townRoomId=="food")
+            std::get<BaseGroundAssetLocation>(profile.assets.findMutable(id)->location).position=toHall(ground->position);
+    }
+}
+
 struct ProfileReader
 {
     const Json &envelope;
@@ -3233,6 +3306,13 @@ SaveLoadResult deserializeParsedProfileEnvelope(
         reader.readRaidResult(profile);
         if (schemaVersion == 76) readRaidSquadSave(payload.at("specialist_squad"), profile);
         raidline::save60::parsePlayerState(payload, profile, schemaVersion, features.illumination);
+        if (profile.homeFounding.layoutVersion==kFixedHomeTownLayout) {
+            const auto &town=payload.at("home_founding").at("town");
+            if (town.contains("supply_version") || town.contains("supply"))
+                readTownSupply(town,profile.homeFounding.town.supply);
+            else
+                migrateTownSupply(profile);
+        }
         if (!features.fracture && profile.basePlayerEffects && profile.basePlayerEffects->medical &&
             profile.basePlayerEffects->medical->effect == MedicalUseEffect::StabilizeFracture)
             throw std::invalid_argument("Base splint recovery requires schema 72 and content 90");

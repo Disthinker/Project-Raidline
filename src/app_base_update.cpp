@@ -443,7 +443,11 @@ void App::updateBase(float deltaTime)
         input.interactJustPressed = false;
         input.interactPressed = false;
     }
-    if (input.interactJustPressed && !gameSession_.blocksInteractionForOptics(input, deltaTime))
+    // The shop owns F, while E still reaches any ground item underfoot.
+    const bool supplyContext = gameFlow_.townSupplyContext();
+    const bool supplyEdge = supplyContext && input_.supplyKeyEdge() &&
+        !input.freezeObservationDirection && !input.inventoryOpen;
+    if (!supplyEdge && input.interactJustPressed && !gameSession_.blocksInteractionForOptics(input, deltaTime))
     {
         if (const auto nearest = gameFlow_.nearestBaseGroundAsset())
         {
@@ -488,14 +492,23 @@ void App::updateBase(float deltaTime)
             input.interactJustPressed=input.interactPressed=false;
         }
     }
+    if (supplyContext) {
+        input.interactJustPressed = supplyEdge;
+        input.interactPressed = !input.freezeObservationDirection && input_.supplyKeyHeld();
+    }
     updatePlayerActionInput(input);
     input.freezeObservationDirection=input.freezeObservationDirection || medicalWheelOpen_ ||
         throwableWheelOpen_ || magazineWheelOpen_ || inventoryOverlayState_.isOpen();
     const auto actionMessageBefore=gameSession_.persistenceMessage();
     if(profileUiBusy())return;
+    const auto previousSupply=gameSession_.profile().homeFounding.town.supply;
+    const bool delivered=gameSession_.profile().homeFounding.town.returnedFood;
+    const auto *oldRoom=gameFlow_.baseWorld().townRoom();
+    const bool wasShop=oldRoom && oldRoom->id=="food";
     gameFlow_.updateBase(input, deltaTime);
-    if (auto notice = gameFlow_.takeTownNotice(); !notice.empty())
-        uiMessage_ = std::move(notice);
+    auto notice = gameFlow_.takeTownNotice();
+    updateTownSupplyPresentation(deltaTime, previousSupply, wasShop, delivered, supplyEdge && !notice.empty());
+    if (!notice.empty()) uiMessage_=std::move(notice);
     samplePlayerWeaponPose(input, deltaTime);
     if((input.cycleFireModeJustPressed || !input.raidReloadIntents.empty() ||
         input.lightJustPressed || input.lightJustReleased || input.weaponSlotJustPressed) &&
@@ -525,8 +538,9 @@ void App::updateBase(float deltaTime)
             gameAudio_.play(SoundEventId::ImpactEnemy);
             gameAudio_.play(hit.targetKilled ? SoundEventId::InfectedDeath : SoundEventId::InfectedHit);
         }
-        else gameAudio_.play(hit.targetKind == HitTargetKind::Obstacle
-            ? SoundEventId::ImpactObstacle : SoundEventId::ImpactGround);
+        else if (!wasShop || hit.obstacleId!=kTownSupplyDoorBlockerId)
+            gameAudio_.play(hit.targetKind == HitTargetKind::Obstacle
+                ? SoundEventId::ImpactObstacle : SoundEventId::ImpactGround);
     }
     if (gameFlow_.activeBaseFacility() == BaseFacilityKind::Storage)
     {

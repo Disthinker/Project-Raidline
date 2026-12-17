@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "sound_event.h"
+#include "town_supply_sound.h"
 
 struct SDL_AudioStream;
 
@@ -33,9 +34,12 @@ public:
     void setAmbience(std::optional<SoundEventId> event) noexcept;
     [[nodiscard]] bool available() const noexcept;
     [[nodiscard]] const std::string &lastError() const noexcept;
+    [[nodiscard]] TownSupplySound &townSupply() noexcept { return townSupply_; }
 
 private:
     friend struct GameAudioTestAccess;
+    friend class TownSupplySound;
+    TownSupplySound townSupply_;
     struct LoadedEvent
     {
         SoundEventDefinition definition;

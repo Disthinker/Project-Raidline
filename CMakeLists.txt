@@ -324,6 +324,7 @@ add_library(raidline_domain STATIC
     src/base_wish_expedition.cpp
     src/home_founding_domain.cpp
     src/home_town_progress.cpp
+    src/home_town_supply.cpp
     src/home_town_rooms.cpp
     src/home_founding_domain.h
     src/home_founding_types.h
@@ -525,6 +526,7 @@ add_library(raidline_services STATIC
     src/base_facility_management.h
     src/game_flow.cpp
     src/game_flow_town.cpp
+    src/game_flow_supply.cpp
     src/game_flow.h
     src/game_session.cpp
     src/game_session_raid_interactions.cpp
@@ -609,6 +611,10 @@ add_library(raidline_sdl_client STATIC
     src/app_base_scene.cpp
     src/app_base_construction.cpp
     src/app_home_town.cpp
+    src/town_supply_art.cpp
+    src/town_supply_weather.cpp
+    src/app_home_supply.cpp
+    src/town_supply_sound.cpp
     src/frontier_road_art.cpp
     src/frontier_surface_art.cpp
     src/authored_player_sprite.h
@@ -790,3 +796,9 @@ if(MSVC)
     set_property(SOURCE src/save_profile_reader.cpp src/save_profile_writer.cpp APPEND PROPERTY COMPILE_OPTIONS /bigobj)
 endif()
 include(cmake/RaidlineTests.cmake)
+target_sources(ClientUiTests PRIVATE tests/test_app_home_supply.cpp)
+target_sources(BaseUiTests PRIVATE tests/test_town_supply_art.cpp tests/test_town_supply_weather.cpp)
+target_sources(GameAudioTest PRIVATE tests/test_town_supply_sound.cpp)
+target_sources(BaseServiceTests PRIVATE tests/test_home_town_first_supply.cpp)
+target_sources(BaseSimulationTests PRIVATE tests/test_home_town_supply_space.cpp)
+target_sources(SessionServiceTests PRIVATE tests/test_home_town_supply_flow.cpp)

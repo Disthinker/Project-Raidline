@@ -355,7 +355,7 @@ struct TownPlace
 };
 
 constexpr std::array kTownPlaces{
-    TownPlace{"food","食品店",{{2240,3980},{1090,650}},Risk::Low},
+    TownPlace{"food","便利店",{{2240,3980},{1090,650}},Risk::Low},
     TownPlace{"supermarket","超市",{{10320,3860},{1010,820}},Risk::Medium},
     TownPlace{"repair","维修店",{{8290,4020},{395,640}},Risk::Medium},
     TownPlace{"electronics","电子店",{{8715,4020},{395,640}},Risk::Medium},

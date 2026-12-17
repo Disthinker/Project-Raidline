@@ -1,0 +1,4 @@
+# The three approved indexes have mixed original line endings and byte-level pins.
+art/index.json -text
+audio/events.json -text
+enemy/timeline.json -text

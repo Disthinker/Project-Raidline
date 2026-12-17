@@ -221,6 +221,7 @@ void BaseWorld::configureSite(
             layoutVersion == kFixedHomeTownLayout;
         const auto previousStreet = keepStreet ? streetSnapshots(townRoom_ ? parkedOutdoorEnemies_ : perimeterEnemies_) : std::vector<HomeTownEnemyState>{};
         const unsigned retainedStage = sameSite ? townClearanceStage_ : 0U;
+        if (!keepStreet) townSupplyDoorOpen_ = false;
         if (!sameSite || plotId != plotId_) thrownIllumination_.clear();
         const Vec2 previousPlayerPosition = playerPosition_;
         facilityOverrides_ = std::move(overrides);
@@ -352,6 +353,14 @@ void BaseWorld::rebuildCollisionIndex()
     if (townRoom_) {
         for (const Rect &wall : townRoom_->walls)
             movementBlockers_.push_back({id++, wall});
+        if (townRoom_->id == "food") {
+            // Only the locked leaf may be hit as a break-in target. The
+            // folded leaf still occupies its narrow strip along the jamb.
+            if (townSupplyDoorOpen_)
+                movementBlockers_.push_back({id++, kTownSupplyOpenLeaf});
+            else
+                movementBlockers_.push_back({kTownSupplyDoorBlockerId, townSupplyDoorBounds()});
+        }
     } else {
         for (const ContentRect &bounds : layout_.movementBlockers)
             movementBlockers_.push_back({id++, Rect{bounds.position, bounds.size}});
@@ -722,7 +731,8 @@ const HomeTownDoor *BaseWorld::nearbyTownDoor() const
     if (layout_.layoutVersion != kFixedHomeTownLayout || baseDefense_ || playerControlled())
         return nullptr;
     const Vec2 center{playerPosition_.x + playerSize_.x / 2, playerPosition_.y + playerSize_.y / 2};
-    float nearest = 91.0F;
+    // Keep a checkout interaction from opening the nearby exterior door.
+    float nearest = townRoom_ && townRoom_->id == "food" ? 48.0F : 91.0F;
     const HomeTownDoor *result{};
     for (const auto &room : homeTownRooms()) {
         if (townRoom_ && &room != townRoom_) continue;
@@ -743,6 +753,7 @@ bool BaseWorld::setTownRoom(std::string_view id, Vec2 center,
 {
     if (layout_.layoutVersion != kFixedHomeTownLayout || baseDefense_) return false;
     if (!validHomeTownArrival(id, center, playerSize_, layout_.worldSize)) return false;
+    if (id == "food" && !townSupplyPositionValid(center,townSupplyDoorOpen_)) return false;
     const auto *room = id.empty() ? nullptr : findHomeTownRoom(id);
     const Vec2 extent = room ? room->size : layout_.worldSize;
     const Rect body{{center.x - playerSize_.x / 2, center.y - playerSize_.y / 2}, playerSize_};
@@ -805,6 +816,18 @@ bool BaseWorld::setTownRoom(std::string_view id, Vec2 center,
     melee_.cancelPrepared();
     melee_.cancelHeavyCharge();
     return restorePlayerBody(body.position,playerFacingDirection_,0,0);
+}
+
+void BaseWorld::setTownSupplyDoor(bool open)
+{
+    if (townSupplyDoorOpen_ == open) return;
+    townSupplyDoorOpen_ = open;
+    if (townRoom_ && townRoom_->id == "food") {
+        // Refresh movement, ballistic and visibility geometry together. A
+        // leaf opening does not switch spaces or discard active projectiles.
+        rebuildCollisionIndex();
+        presentationCacheValid_ = false;
+    }
 }
 
 std::vector<HomeTownEnemyState> BaseWorld::townRoomEnemySnapshots() const
