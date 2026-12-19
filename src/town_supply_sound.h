@@ -20,7 +20,7 @@ public:
     void setZone(Zone zone, float rain01, float windowDistance = 0.F) noexcept;
     // 0..5 = actual search target, 6 = working lock, -1 = cancelled or idle.
     void setAction(int target) noexcept;
-    void setPaused(bool paused) noexcept;
+    void setPaused(bool paused,bool inventoryOnly=false) noexcept;
     void stopWindow() noexcept;
     // Use the source action/receipt serial, not a render frame counter.
     bool play(std::string_view event, std::uint64_t serial) noexcept;

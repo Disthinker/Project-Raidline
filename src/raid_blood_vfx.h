@@ -75,6 +75,7 @@ private:
     void addHeadDeath(const HitResult &, Vec2 worldSize, Vec2 incoming,
                       std::span<const Rect> walls, std::uint64_t seed);
     double seconds_{};
+    std::uint64_t generation_{};
     std::vector<std::uint8_t> headPoolMasks_;
     Texture settledInfected_;
     std::map<std::string, Space, std::less<>> spaces_;

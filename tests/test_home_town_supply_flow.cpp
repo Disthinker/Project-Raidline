@@ -44,6 +44,12 @@ protected:
         ASSERT_EQ(flow.baseWorld().townRoom(),&shop) << flow.takeTownNotice();
         release();
     }
+    void transfer(int i,const char *action) {
+        auto &world=flow.baseWorld();
+        auto pos=world.playerPosition(),size=world.playerSize();
+        auto receipt=flow.gameSession().operateTownSupply(i,action,{pos.x+size.x/2,pos.y+size.y/2});
+        ASSERT_TRUE(receipt.succeeded)<<receipt.message;
+    }
     void takeTool()
     {
         stand(townSupplyPoint(3));
@@ -54,11 +60,36 @@ protected:
         ASSERT_FALSE(flow.gameSession().raidLockpickCarried());
         hold(1);
         release();
+        ASSERT_FALSE(flow.gameSession().raidLockpickCarried());
+        transfer(3,"take");
         ASSERT_TRUE(flow.gameSession().raidLockpickCarried()) << flow.takeTownNotice();
         stand(townSupplyPoint(6));
         ASSERT_EQ(flow.townSupplyTarget(),6);
     }
 };
+
+TEST_F(HomeTownSupplyFlowTest, WheelSelectsOnlyLegalTargetsAndCancelsUnfinishedStack)
+{
+    enter();
+    stand({224,412});
+    ASSERT_EQ(flow.townSupplyTarget(),0);
+    ASSERT_EQ(flow.townSupplyTargets().size(),2U);
+    hold(3);
+    ASSERT_TRUE(supply().opened[0]);
+    ASSERT_TRUE(flow.cycleTownSupply(1));
+    EXPECT_EQ(flow.townSupplyTarget(),1);
+    hold(12,false);
+    EXPECT_FALSE(supply().known[0]);
+    EXPECT_FALSE(supply().opened[1]);
+    release();
+    hold(8);
+    EXPECT_FALSE(supply().known[1]);
+    hold(1,false);
+    EXPECT_TRUE(supply().known[1]);
+    stand(townSupplyPoint(3));
+    EXPECT_FALSE(flow.cycleTownSupply(-1));
+    EXPECT_EQ(flow.townSupplyTarget(),3);
+}
 
 TEST_F(HomeTownSupplyFlowTest, OnePressOpensAndInspectsButCannotTakeOrRepeatAfterInterrupt)
 {
@@ -81,8 +112,10 @@ TEST_F(HomeTownSupplyFlowTest, OnePressOpensAndInspectsButCannotTakeOrRepeatAfte
     for (int i=0;i<17;++i) release();
     ASSERT_TRUE(supply().known[0]) << flow.takeTownNotice();
     EXPECT_EQ(supply().remaining[0],1);
-    EXPECT_NE(flow.townInteractionPrompt().find("罐装餐食"),std::string::npos);
+    EXPECT_EQ(flow.townInteractionPrompt().find("罐装餐食"),std::string::npos);
     hold(25);
+    ASSERT_EQ(supply().remaining[0],1);
+    transfer(0,"take");
     ASSERT_EQ(supply().remaining[0],0) << flow.takeTownNotice();
     EXPECT_NE(flow.townInteractionPrompt().find("空"),std::string::npos);
     stand(townSupplyPoint(1));
@@ -91,10 +124,12 @@ TEST_F(HomeTownSupplyFlowTest, OnePressOpensAndInspectsButCannotTakeOrRepeatAfte
     release();
     stand(townSupplyPoint(0));
     hold(20);
+    ASSERT_EQ(supply().remaining[0],0);
+    transfer(0,"put");
     ASSERT_EQ(supply().remaining[0],1) << flow.takeTownNotice();
     EXPECT_EQ(flow.townInteractionPrompt().find("空"),std::string::npos);
     release();
-    stand(townSupplyPoint(2));
+    stand({182,331});
     hold(3);
     interrupted = {};
     interrupted.freezeObservationDirection = true;
@@ -124,7 +159,10 @@ TEST_F(HomeTownSupplyFlowTest, MissingToolInterruptionFailureAndRetryUseSeparate
     hold(45,false);
     EXPECT_EQ(supply().attempts,0U);
     release();
-    hold(170);
+    hold(81);
+    EXPECT_GT(flow.townSupplyFailure(),0.F);
+    hold(89,false);
+    EXPECT_EQ(flow.townSupplyFailure(),0.F);
     EXPECT_EQ(supply().attempts,1U);
     ASSERT_FALSE(supply().doorOpen);
     EXPECT_NE(flow.takeTownNotice().find("失败"),std::string::npos);
@@ -209,6 +247,7 @@ TEST_F(HomeTownSupplyFlowTest, CommittedMeleeRequiresAContactArcAndSavesDoorAndW
             static_cast<void>(flow.takeTownNotice());
             ASSERT_TRUE(std::filesystem::create_directory(blocked));
         }
+        const auto effortBefore=session.profile().homeFounding.town.survival.stamina;
         aim.meleeHeavyJustPressed = aim.meleeHeavyHeld = heavy;
         aim.meleeJustPressed = aim.meleePressed = !heavy;
         flow.updateBase(aim,.05F);
@@ -225,6 +264,8 @@ TEST_F(HomeTownSupplyFlowTest, CommittedMeleeRequiresAContactArcAndSavesDoorAndW
         ASSERT_TRUE(flow.baseWorld().melee().result().attempted);
         ASSERT_TRUE(flow.baseWorld().melee().result().committed);
         EXPECT_EQ(flow.baseWorld().melee().heavySwing(),heavy);
+        EXPECT_NEAR(session.profile().homeFounding.town.survival.stamina,
+                    effortBefore-(heavy ? 25.0 : 12.0),0.001);
         for (int i=0;i<3;++i) flow.updateBase(aim,.05F);
         release();
     };
@@ -291,3 +332,96 @@ TEST_F(HomeTownSupplyFlowTest, RealWeaponMissLeavesDoorIntactAndOnlyActualImpact
     EXPECT_TRUE(supply().doorOpen);
 }
 } // namespace
+
+TEST_F(HomeTownSupplyFlowTest, SprintUsesResolvedTravelAndHeavyChargeCanBeCancelled) {
+    enter();
+    const auto &state=flow.gameSession().profile().homeFounding.town.survival;
+    stand({400,486});
+    BaseInput input;
+    input.sprint=true;
+    input.moveDown=true;
+    for(int i=0;i<4;++i) flow.updateBase(input,.05F);
+    const auto blocked=state.stamina;
+    for(int i=0;i<6;++i) flow.updateBase(input,.05F);
+    EXPECT_NEAR(state.stamina,blocked,0.001);
+    input.moveDown=false;
+    input.moveLeft=true;
+    for(int i=0;i<4;++i) flow.updateBase(input,.05F);
+    EXPECT_NEAR(state.stamina,blocked-2.4,0.001);
+    release();
+    const auto before=state.stamina;
+    BaseInput charge;
+    charge.meleeHeavyHeld=charge.meleeHeavyJustPressed=true;
+    flow.updateBase(charge,.05F);
+    release();
+    EXPECT_NEAR(state.stamina,before,0.001);
+    ASSERT_TRUE(flow.returnToMainMenu());
+    ASSERT_TRUE(flow.continueGame());
+    EXPECT_NEAR(flow.gameSession().profile().homeFounding.town.survival.stamina,before,0.001);
+}
+
+TEST_F(HomeTownSupplyFlowTest, SecondApproachIsTheOnlySourceAfterInterruptedInspection) {
+    enter();
+    stand({204,378});
+    auto targets=flow.townSupplyTargets();
+    ASSERT_EQ(targets.size(),2U);
+    ASSERT_EQ(targets[0],0);
+    ASSERT_EQ(targets[1],2);
+    ASSERT_TRUE(flow.cycleTownSupply(1));
+    const auto selected=flow.townSupplyTarget();
+    ASSERT_EQ(selected,targets[1]);
+    RecordProperty("first",std::to_string(targets[0])+","+std::string(townSupplyItemId(targets[0])));
+    RecordProperty("second",std::to_string(selected)+","+std::string(townSupplyItemId(selected)));
+    RecordProperty("beforeQty",supply().remaining[selected]);
+    hold(1);
+    RecordProperty("openedQty",supply().remaining[selected]);
+    ASSERT_TRUE(supply().opened[selected]);
+    stand(townSupplyPoint(3));release();
+    RecordProperty("cancelQty",supply().remaining[selected]);
+    EXPECT_FALSE(supply().known[selected]);
+    // The cooler's targeting point remains unchanged. Approach from the
+    // aisle instead of teleporting onto that point inside the new footprint.
+    stand({204,344});
+    BaseInput approach;
+    approach.moveLeft=true;
+    flow.updateBase(approach,.05F);
+    flow.updateBase(approach,.05F);
+    release();
+    ASSERT_FLOAT_EQ(flow.baseWorld().playerPosition().x+flow.baseWorld().playerSize().x*.5F,190.F);
+    ASSERT_EQ(flow.townSupplyTarget(),selected);
+    hold(20);release();
+    ASSERT_TRUE(supply().known[selected]);
+    hold(1);release();
+    ASSERT_EQ(supply().remaining[selected],1);
+    transfer(selected,"take");
+    ASSERT_EQ(supply().remaining[selected],0);
+    EXPECT_EQ(supply().remaining[targets[0]],1);
+    const auto &p=flow.gameSession().profile();
+    const auto carried=carriedAssetIds(p);
+    ASSERT_TRUE(std::ranges::any_of(carried,[&](const auto id){
+        return p.assets.find(id)->definitionId.value()==townSupplyItemId(selected);
+    }));
+}
+
+TEST_F(HomeTownSupplyFlowTest, OldIslandBodyAndAnchorRestoreIndependently)
+{
+    enter();
+    stand({204,344});
+    hold(1);
+    release();
+    auto p=flow.gameSession().profile();
+    ASSERT_TRUE(p.basePlayerEffects);
+    const auto size=flow.baseWorld().playerSize();
+    p.homeFounding.town.playerPosition={164,353};
+    p.basePlayerEffects->playerPosition={286-size.x*.5F,350-size.y*.5F};
+    const auto &content=publishedContentRegistry();
+    const auto restored=deserializeProfileEnvelope(serializeProfileEnvelope(p,content.contentVersion()),content);
+    ASSERT_TRUE(restored.profile)<<restored.message;
+    ASSERT_TRUE(restored.profile->basePlayerEffects);
+    const auto anchor=restored.profile->homeFounding.town.playerPosition;
+    const auto pos=restored.profile->basePlayerEffects->playerPosition;
+    EXPECT_FLOAT_EQ(anchor.x,164.F);
+    EXPECT_FLOAT_EQ(anchor.y,331.F);
+    EXPECT_FLOAT_EQ(pos.x+size.x*.5F,286.F);
+    EXPECT_FLOAT_EQ(pos.y+size.y*.5F,331.F);
+}

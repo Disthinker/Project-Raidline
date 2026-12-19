@@ -1,6 +1,7 @@
 #include "app.h"
 #include "app_view_support.h"
 #include "app_inventory_layout.h"
+#include "home_town_supply.h"
 #include "ui_field_canvas.h"
 #include "ui_pixel_font.h"
 #include "content_registry.h"
@@ -43,6 +44,11 @@ void App::openRaidSceneContainer(AssetInstanceId id)
 
 void App::closeInventory()
 {
+    if(browsingTown_>=0) {
+        gameFlow_.cancelTownSupply();
+        browsingTown_=-1;
+    }
+    townSupplyPress_.reset();
     // A close request immediately discards old pointer targets and selections.
     // The visible page still waits for its durable confirmation below.
     inventoryWeaponComponentsOpen_ = false;
@@ -108,6 +114,106 @@ const UiFieldCanvas *App::activeProfileCanvas() const
     return fieldKitActive() ? fieldKit_.get() : nullptr;
 }
 
+SDL_FRect App::townSupplyGrid(int index) const
+{
+    const auto shape=townSupplySize(index);
+    const auto box=fieldKit_->bounds("stash-grid");
+    const float unit=std::floor(std::min({52.f,box.w/shape.width,box.h/shape.height}));
+    return {box.x,box.y,unit*shape.width,unit*shape.height};
+}
+
+std::optional<App::TownSupplyCell> App::townSupplyCell(std::optional<MousePosition> at) const
+{
+    if (!fieldKitActive() || gameFlow_.state()!=GameFlowState::Base ||
+        !inventoryOverlayState_.isOpen() || gameFlow_.activeBaseFacility() ||
+        profileStashInteractive() || !gameFlow_.townSupplyContext() ||
+        gameSession_.playerActionState().active() || gameSession_.baseDailySaveBlocked() ||
+        gameSession_.baseDefenseSaveBlocked()) return std::nullopt;
+    // Re-evaluate the selected fixture, range, room and wall visibility on each
+    // read. The door and unsearched fixtures never expose an item definition.
+    const int index=gameFlow_.townSupplyTarget();
+    const auto &supply=gameSession_.profile().homeFounding.town.supply;
+    if (index<0 || index==6 || index>=static_cast<int>(kTownSupplyKeys.size()) ||
+        !supply.opened[index] || !supply.known[index]) return std::nullopt;
+    const auto grid=townSupplyGrid(index);
+    const float unit=grid.w/townSupplySize(index).width;
+    const bool inside=at && contains(grid,*at);
+    const auto rev=gameSession_.profile().revision;
+    for(const auto &p:townSupplyStacks(supply,index)) {
+        const auto &def=publishedContentRegistry().item(ItemDefinitionId{p.item});
+        const auto size=inventoryFootprint(def,ItemOrientation::Degrees0);
+        SDL_FRect bounds{grid.x+p.x*unit,grid.y+p.y*unit,size.width*unit,size.height*unit};
+        if(!inside || contains(bounds,*at))
+            return TownSupplyCell{index,&def,bounds,true,{p.x,p.y},p.quantity,rev};
+    }
+    const GridPosition origin=inside?GridPosition{int((at->x-grid.x)/unit),int((at->y-grid.y)/unit)}:GridPosition{};
+    return TownSupplyCell{index,nullptr,{grid.x+origin.x*unit,grid.y+origin.y*unit,unit,unit},false,origin,0,rev};
+}
+
+bool App::handleTownSupplyInventory(const InventoryUiEvent &event)
+{
+    auto &gesture=profileInventoryInteraction_;
+    const auto source=gesture.source();
+    const bool taking=source && !source->instanceId;
+    const auto *pointer=std::get_if<InventoryPointerEvent>(&event);
+    const auto *partial=std::get_if<InventoryPartialTransferEvent>(&event);
+    if (!pointer && !partial) return taking && !std::holds_alternative<InventoryNavigationEvent>(event);
+    const auto pos=pointer ? pointer->position : partial->pointerPosition;
+    const auto &profile=gameSession_.profileForInventoryPresentation();
+    if (partial || pointer->type==InventoryPointerEventType::LeftButtonDown) {
+        if (gesture.pointerGestureActive()) return taking;
+        townSupplyPress_=townSupplyCell(pos);
+        if (!townSupplyPress_ || !contains(townSupplyPress_->bounds,pos)) return false;
+        clearProfileItemHover();
+        fieldKitSelection_.reset();
+        if (profileUiBusy() || !townSupplyPress_->stocked) return true;
+        const auto &cell=*townSupplyPress_;
+        const auto shape=inventoryFootprint(*cell.item,ItemOrientation::Degrees0);
+        const MousePosition grab{(pos.x-cell.bounds.x)*shape.width/cell.bounds.w,
+                                 (pos.y-cell.bounds.y)*shape.height/cell.bounds.h};
+        // Zero denotes a UI-only gesture. No carried instance exists before
+        // successful transfer. Its release must never enter executeProfileDrop.
+        static_cast<void>(gesture.beginPointerPress(
+            {0,profile.revision,StoredAssetLocation{},1,ItemOrientation::Degrees0},
+            {},{static_cast<int>(grab.x),static_cast<int>(grab.y)},pos,
+            {ItemOrientation::Degrees0,shape,false,grab}));
+        return true;
+    }
+    if (!source) return false;
+    if (taking) {
+        gesture.updatePointerPosition(pos,std::nullopt);
+        if (const auto drag=gesture.activeDragVisual()) {
+            const GridPosition grab{static_cast<int>(drag->grabOffsetInCells.x),
+                                    static_cast<int>(drag->grabOffsetInCells.y)};
+            gesture.updatePointerPosition(pos,profileDropTargetAt(profile,pos,false,false,grab,
+                std::nullopt,std::nullopt,&profilePresentation_,activeProfileCanvas()));
+        }
+    }
+    if (pointer->type!=InventoryPointerEventType::LeftButtonUp) return taking;
+    const auto start=std::exchange(townSupplyPress_,std::nullopt);
+    const auto cell=townSupplyCell(pos);
+    const bool inside=cell && contains(townSupplyGrid(cell->index),pos);
+    if (!taking && !inside && !(start && contains(start->bounds,pos))) return false;
+    const auto target=gesture.hoveredTarget();
+    const auto *stored=target ? std::get_if<StoredCellTarget>(&*target) : nullptr;
+    const bool click=gesture.pointerPhase()==InventoryPointerPhase::Pressed && inside && start && contains(start->bounds,pos);
+    gesture.cancelPointerGesture();
+    fieldKitSelection_.reset();
+    if (!cell || !start || start->index!=cell->index || start->revision!=profile.revision ||
+        profileUiBusy() || (taking ? !click && !stored : !inside || !profileDragSourceMatches(profile,*source)))
+        return true;
+    const auto &world=gameFlow_.baseWorld();
+    const auto p=world.playerPosition(), size=world.playerSize();
+    const auto receipt=gameSession_.operateTownSupply(cell->index,taking?"take":"put",
+        {p.x+size.x*.5F,p.y+size.y*.5F},0,source->instanceId,
+        taking && stored ? std::optional{stored->location} : std::nullopt, taking?start->origin:cell->origin);
+    uiMessage_=receipt.message;
+    if (!receipt.succeeded) gameAudio_.play(SoundEventId::UiDeny);
+    else if (taking) gameAudio_.townSupply().play("pickup",++supplySoundSerial_);
+    else gameAudio_.play(SoundEventId::InventoryMoveOrPlace);
+    return true;
+}
+
 void App::handleProfileInventoryUiEvent(
     const InventoryUiEvent &event,
     bool inRaid)
@@ -163,6 +269,7 @@ void App::handleProfileInventoryUiEvent(
     const bool includeStash = !inRaid && profileStashInteractive();
     const auto *raidSearch = inRaid && externalContainerId ? &gameSession_ : nullptr;
     const ProfileState &profile = gameSession_.profileForInventoryPresentation();
+    if (!inRaid && handleTownSupplyInventory(event)) return;
     if (handleProfilePresentationEvent(event, includeStash,
                                        externalContainerId))
         return;
@@ -427,16 +534,11 @@ void App::handleProfileInventoryUiEvent(
             });
         return;
     }
-    const GridPosition grabOffset =
-        profileInventoryInteraction_.activeDragVisual().has_value()
-            ? GridPosition{
-                  static_cast<int>(std::floor(
-                      profileInventoryInteraction_.activeDragVisual()
-                          ->grabOffsetInCells.x)),
-                  static_cast<int>(std::floor(
-                      profileInventoryInteraction_.activeDragVisual()
-                          ->grabOffsetInCells.y))}
-            : GridPosition{};
+    const auto drag=profileInventoryInteraction_.activeDragVisual();
+    const GridPosition grabOffset = drag
+        ? GridPosition{static_cast<int>(std::floor(drag->grabOffsetInCells.x)),
+                       static_cast<int>(std::floor(drag->grabOffsetInCells.y))}
+        : GridPosition{};
     const auto target = profileDropTargetAt(
         profile, pointer.position, includeStash,
         !inRaid && !externalContainerId.has_value(), grabOffset,
@@ -445,7 +547,8 @@ void App::handleProfileInventoryUiEvent(
                                                  .source()
                                                  ->instanceId}
             : std::nullopt,
-        externalContainerId, &profilePresentation_, activeProfileCanvas(), raidSearch);
+        externalContainerId, &profilePresentation_, activeProfileCanvas(), raidSearch,
+        drag ? std::optional{drag->footprint} : std::nullopt);
 
     switch (pointer.type)
     {
@@ -1015,6 +1118,19 @@ void App::executeProfileContextAction(AssetInstanceId id, bool inRaid)
     if (asset == nullptr)
     {
         uiMessage_ = "ASSET NO LONGER EXISTS";
+        return;
+    }
+    if (!inRaid && townNutrition(asset->definitionId.value()).usable())
+    {
+        submitProfileUi<InventoryReceipt>(ProfileUiTownProvisionCommand{id},
+            nextProfileTransactionId("town-provision"),
+            [this,def=asset->definitionId](const auto &receipt) {
+                uiMessage_=receipt.message;
+                if (!receipt.succeeded) return;
+                if (def.value()=="item.loot.canned_meal") gameAudio_.survival().play("eat_can");
+                else if (def.value()=="item.loot.sealed_water") gameAudio_.survival().play("drink_water");
+                else if (def.value()=="item.loot.cola_basic") gameAudio_.survival().play("drink_cola");
+            });
         return;
     }
     const ItemCategory category = publishedContentRegistry()

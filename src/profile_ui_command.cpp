@@ -1,4 +1,5 @@
 #include "profile_ui_command.h"
+#include "home_town_progress.h"
 
 #include "base_engineering_training_domain.h"
 #include "base_wish_expedition.h"
@@ -345,6 +346,8 @@ ProfileUiPrepared prepareProfileUiCommand(ProfileState &candidate, const Content
             }
             else if constexpr (std::is_same_v<Command, MedicalConsolidationCommand>)
                 return resultOf(executeMedicalConsolidation(candidate, content, typed, context), {}, typed.targetId);
+            else if constexpr (std::is_same_v<Command, ProfileUiTownProvisionCommand>)
+                return resultOf(consumeTownProvision(candidate,typed.assetId,context),{},typed.assetId);
             else if constexpr (std::is_same_v<Command, ProfileUiBaseMedicalCommand>)
             {
                 auto receipt = executeMedicalUse(candidate, content, typed.assetId, MedicalAccess::AnyOwned, context);

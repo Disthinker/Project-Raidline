@@ -1,4 +1,6 @@
+#include "home_town_progress.h"
 #include "home_town_rooms.h"
+#include "home_town_spatial.h"
 #include "home_founding_types.h"
 
 #include <algorithm>
@@ -18,22 +20,116 @@ constexpr std::array<Vec2,7> supplyPoints{{
     {208,404},{242,420},{182,344},{405,406},{90,160},{282,158},{292,310}
 }};
 
+using Fixture=TownFixture;
+constexpr Fixture foodProps[]{
+    {"boxes",{{42,108},{84,24}},TownOcclusion::Narrow,2,2},
+    {"stockRack",{{142,108},{190,18}},TownOcclusion::Tall,1,1},
+    {"coldR",{{40,274},{190,36}},TownOcclusion::Tall,0,0,1},
+    {"west",{{40,344},{32,158}},TownOcclusion::Tall,0,1},
+    {"left",{{146,kTownIslandBlockerY},{36,66}},TownOcclusion::Narrow,1,1,1,kTownIslandRear},
+    {"right",{{268,kTownIslandBlockerY},{36,66}},TownOcclusion::Narrow,1,1,1,kTownIslandRear},
+    {"till",{{440,344},{52,106}},TownOcclusion::Low,1,0,0,344},
+    {"tillBack",{{492,342},{144,42}},TownOcclusion::Low,0,0,1,344},
+    {"basket",{{172,500},{30,18}},TownOcclusion::Low,1,1},
+    {"basket2",{{222,500},{30,18}},TownOcclusion::Low,1,1},
+};
+constexpr Fixture houseProps[]{
+    {"fridge",{{22,106},{52,38}},TownOcclusion::Tall,0,0},
+    {"kitchen",{{76,104},{218,40}},TownOcclusion::Low,0,0},
+    {"pantry",{{294,106},{74,38}},TownOcclusion::Tall,0,0},
+    {"dining-table",{{184,222},{42,38}},TownOcclusion::Low,4,4},
+    {"dining-left",{{158,234},{24,28}},TownOcclusion::Low,1,1},
+    {"dining-right",{{252,234},{24,28}},TownOcclusion::Low,1,1},
+    {"mirror",{{382,114},{48,28}},TownOcclusion::Tall,1,2},
+    {"wc",{{430,112},{28,34}},TownOcclusion::Low,3,4},
+    {"shower",{{460,104},{88,42}},TownOcclusion::Tall,0,0},
+    {"sleep",{{622,100},{124,104}},TownOcclusion::Low,0,0},
+    {"nightstand",{{568,92},{46,36}},TownOcclusion::Narrow,0,0},
+    {"bed-fern",{{98,266},{28,16}},TownOcclusion::Narrow,2,1},
+    {"sofa",{{552,372},{140,56}},TownOcclusion::Low,1,1},
+    {"tea-table",{{578,446},{88,34}},TownOcclusion::Low,1,1},
+    {"window-plant",{{696,378},{46,20}},TownOcclusion::Narrow,5,6},
+    {"shoe-rack",{{244,400},{48,106}},TownOcclusion::Tall,1,1},
+    {"entry-plant",{{482,488},{28,18}},TownOcclusion::Narrow,2,1},
+    {"desk",{{98,382},{96,38}},TownOcclusion::Low,1,1},
+    {"chair",{{128,444},{36,20}},TownOcclusion::Low,1,1},
+    {"shelves",{{44,394},{48,34}},TownOcclusion::Tall,1,1},
+    {"stand",{{36,476},{46,24}},TownOcclusion::Narrow,5,6},
+};
+constexpr Fixture toolsProps[]{
+    {"corded",{{30,134},{96,38}},TownOcclusion::Tall,4,3},
+    {"cases",{{546,134},{96,38}},TownOcclusion::Tall,4,3},
+    {"drawers-0",{{144,130},{96,34}},TownOcclusion::Low,3,2},
+    {"drawers-1",{{240,130},{96,34}},TownOcclusion::Low,1,3},
+    {"drawers-2",{{336,130},{96,34}},TownOcclusion::Low,3,4},
+    {"drawers-3",{{432,130},{96,34}},TownOcclusion::Low,3,2},
+    {"fasteners",{{88,258},{96,36}},TownOcclusion::Tall,1,1},
+    {"drivers",{{184,258},{96,36}},TownOcclusion::Tall,2,4},
+    {"boxes",{{388,258},{96,36}},TownOcclusion::Tall,2,1},
+    {"goods",{{484,258},{96,36}},TownOcclusion::Tall,2,1},
+    {"bins",{{88,392},{96,36}},TownOcclusion::Low,2,1},
+    {"retail",{{184,392},{96,36}},TownOcclusion::Low,4,3},
+    {"register",{{418,384},{52,86}},TownOcclusion::Low,1,0,0,376},
+    {"counter",{{470,374},{116,28}},TownOcclusion::Low,0,1,0,376},
+    {"plant",{{28,448},{46,22}},TownOcclusion::Narrow,5,6},
+    {"basket",{{244,464},{30,18}},TownOcclusion::Low,0,1},
+};
+constexpr Fixture clothesProps[]{
+    {"staff",{{454,82},{96,28}},TownOcclusion::Tall,1,1},
+    {"staff-stool",{{562,88},{48,20}},TownOcclusion::Low,4,5},
+    {"change",{{26,130},{96,32}},TownOcclusion::Tall,1,1},
+    {"mirror",{{124,138},{48,24}},TownOcclusion::Narrow,3,4},
+    {"folded",{{192,126},{96,36}},TownOcclusion::Tall,1,2},
+    {"folded-denim",{{288,126},{96,36}},TownOcclusion::Tall,4,5},
+    {"fern",{{386,140},{46,22}},TownOcclusion::Narrow,5,6},
+    {"rack",{{88,270},{96,34}},TownOcclusion::Tall,1,1},
+    {"rack-dress",{{184,270},{96,34}},TownOcclusion::Tall,1,2},
+    {"coats",{{336,272},{96,34}},TownOcclusion::Tall,2,2},
+    {"denim",{{432,272},{96,34}},TownOcclusion::Tall,1,2},
+    {"bench",{{120,384},{96,32}},TownOcclusion::Low,2,3},
+    {"stand",{{48,400},{48,20}},TownOcclusion::Low,6,6},
+    {"register",{{404,384},{52,86}},TownOcclusion::Low,1,0,0,376},
+    {"counter",{{456,374},{116,28}},TownOcclusion::Low,0,1,0,376},
+};
+
+std::span<const Fixture> fixtures(std::string_view id) {
+    if(id=="food") return foodProps;
+    if(id=="house") return houseProps;
+    if(id=="tools") return toolsProps;
+    if(id=="clothes") return clothesProps;
+    return {};
+}
+HomeTownRoom furnished(HomeTownRoom room) {
+    const auto rows=fixtures(room.id);
+    room.furniture.assign(rows.begin(),rows.end());
+    for(const auto &f:room.furniture) room.walls.push_back(f.bounds);
+    return room;
+}
+bool sameBounds(Rect a,Rect b) {
+    return a.position.x==b.position.x && a.position.y==b.position.y &&
+           a.size.x==b.size.x && a.size.y==b.size.y;
+}
+const Fixture *fixture(const HomeTownRoom &room,std::size_t i) {
+    if(i>=room.walls.size()) return nullptr;
+    const auto &props=room.furniture;
+    if(props.empty()) return nullptr;
+    // Fast path verified by geometry, independent of the number of walls.
+    const auto n=i+props.size()-room.walls.size();
+    if(n<props.size() && sameBounds(room.walls[i],props[n].bounds)) return &props[n];
+    for(const auto &p:props) if(sameBounds(room.walls[i],p.bounds)) return &p;
+    return nullptr;
+}
+
 HomeTownRoom supplyRoom()
 {
     // 334 x 273 native art. Only the planted feet of tall props block
     // movement. There is one exterior transition and a walkable internal sill.
-    return {"food","便利店",Risk::Low,{668,546},supplyPoints[0],"食品货架",
+    return furnished(HomeTownRoom{"food","便利店",Risk::Low,{668,546},supplyPoints[0],"食品货架",
         {
             {{0,0},{668,108}}, {{0,108},{40,410}}, {{340,108},{328,80}},
             {{40,188},{224,86}}, {{324,188},{344,86}},
-            {{636,274},{32,244}}, {{0,518},{668,28}},
-            {{42,108},{84,24}}, {{142,108},{190,18}}, // stock cartons and shelves
-            {{40,274},{190,36}}, {{40,344},{32,158}}, // coolers and wall rack
-            {{146,376},{36,66}}, {{268,376},{36,66}}, // islands
-            {{440,344},{52,106}}, {{492,342},{144,42}}, // L-shaped checkout
-            {{172,500},{30,18}}, {{222,500},{30,18}} // baskets
-        },
-        {{"front","正门",{2785,3922},supplyEntrance}}};
+            {{636,274},{32,244}}, {{0,518},{668,28}}},
+            {{"front","正门",{2785,4438},supplyEntrance}}});
 }
 
 HomeTownRoom room(std::string_view id, std::string_view name, Risk risk,
@@ -56,22 +152,43 @@ std::span<const HomeTownRoom> homeTownRooms()
 {
     static const std::array rooms{
         supplyRoom(),
-        room("supermarket","超市",Risk::Medium,{1120,800},{10825,3802},{740,210},"超市货架",
-             {{{220,230},{82,300}},{{470,230},{82,300}},{{720,275},{82,255}}}),
+        furnished(HomeTownRoom{"tools","工具店",Risk::Medium,{672,512},townSupplyPoint(9),"五金架",
+            {{{0,0},{672,106}},
+             {{0,494},{672,18}},
+             {{0,0},{18,512}},
+             {{654,0},{18,512}}},
+            {{"front","正门",{10824,4328},{336,438}}}}),
         room("repair","维修店",Risk::Medium,{680,560},{8488,3962},{210,230},"工具柜",
              {{{80,140},{234,44}},{{432,208},{96,140}}}),
         room("electronics","电子店",Risk::Medium,{680,520},{8912,3962},{435,200},"电池柜",
              {{{370,110},{200,44}},{{105,205},{122,104}}}),
         room("pharmacy","药店",Risk::Medium,{640,520},{9338,3962},{220,230},"药柜",
              {{{90,135},{270,46}},{{450,72},{70,205}}}),
-        room("clothes","服装店",Risk::Medium,{720,560},{9762,3962},{520,235},"衣架与背包",
-             {{{430,135},{215,45}},{{185,200},{80,138}}}),
+        furnished(HomeTownRoom{"clothes","服装店",Risk::Medium,{640,496},townSupplyPoint(10),"衣架",
+            {{{0,0},{640,106}},
+             {{0,478},{640,18}},
+             {{0,0},{18,496}},
+             {{622,0},{18,496}},
+             {{436,0},{14,264}},
+             {{450,250},{94,14}},
+             {{600,250},{22,14}}},
+            {{"front","正门",{9880,4488},{320,422}}}}),
         room("school","小学",Risk::Medium,{1000,700},{7360,1792},{245,265},"教室储物柜",
              {{{80,130},{240,56}},{{410,80},{28,226}},{{625,280},{220,50}}}),
         room("clinic","诊所",Risk::Low,{820,600},{2150,3038},{245,225},"医用柜",
              {{{118,126},{258,48}},{{470,90},{32,220}},{{570,370},{136,54}}}),
-        room("house","民房",Risk::Low,{640,500},{1150,4562},{202,195},"厨房柜",
-             {{{80,100},{218,46}},{{390,275},{140,65}}}),
+        furnished(HomeTownRoom{"house","民房",Risk::Low,{768,544},townSupplyPoint(7),"厨房柜",
+            {{{0,0},{768,106}},
+             {{0,526},{768,18}},
+             {{0,0},{18,544}},
+             {{750,0},{18,544}},
+             {{368,0},{14,310}},
+             {{382,296},{48,14}},
+             {{482,296},{66,14}},
+             {{548,0},{14,310}},
+             {{562,296},{6,14}},
+             {{624,296},{126,14}}},
+            {{"front","正门",{1150,5096},{384,470}}}}),
         room("apartments","居民区",Risk::Medium,{880,660},{8762,5222},{623,235},"住户储物柜",
              {{{530,122},{238,54}},{{385,84},{28,236}},{{120,465},{190,56}}}),
         room("police","派出所",Risk::High,{1280,860},{11360,3088},{625,380},"保管柜",
@@ -108,6 +225,41 @@ bool townSupplyInStock(Vec2 center)
     return center.x >= 40 && center.x < 340 && center.y >= 108 && center.y < stockThreshold;
 }
 
+std::size_t townFurnitureIndex(const HomeTownRoom &room,std::string_view key) noexcept {
+    for(const auto &p:room.furniture) if(p.key==key)
+        for(std::size_t i=0;i<room.walls.size();++i)
+            if(sameBounds(room.walls[i],p.bounds)) return i;
+    return room.walls.size();
+}
+
+TownOcclusion townOcclusion(const HomeTownRoom &room,std::size_t i) noexcept {
+    const auto *p=fixture(room,i);
+    return p ? p->kind : TownOcclusion::Solid;
+}
+
+Rect townFootprint(const HomeTownRoom &room,std::size_t wall) noexcept {
+    const auto raw=room.walls[wall];
+    const auto *p=fixture(room,wall);
+    if(!p) return raw;
+    const auto rear=p->rear ? p->rear : raw.position.y+10.F;
+    return {{raw.position.x+2.F*p->left,rear},
+            {raw.size.x-2.F*(p->left+p->right),raw.position.y+raw.size.y-rear-2.F*p->front}};
+}
+
+bool townBodyClear(const HomeTownRoom &room,Rect body) noexcept
+{
+    for (std::size_t i=0;i<room.walls.size();++i)
+    {
+        const auto contact=townWallContact(room,i,body);
+        const auto wall=townFootprint(room,i);
+        if (contact.position.x < wall.position.x+wall.size.x &&
+            contact.position.x+contact.size.x > wall.position.x &&
+            contact.position.y < wall.position.y+wall.size.y &&
+            contact.position.y+contact.size.y > wall.position.y) return false;
+    }
+    return true;
+}
+
 bool townSupplyPositionValid(Vec2 center, bool open)
 {
     const auto &room = *findHomeTownRoom("food");
@@ -123,18 +275,11 @@ bool townSupplyPositionValid(Vec2 center, bool open)
                center.y - half.y < obstacle.position.y + obstacle.size.y;
     };
     return !overlaps(open ? kTownSupplyOpenLeaf : closedLeaf) &&
-           std::ranges::none_of(room.walls,overlaps);
+           townBodyClear(room,{{center.x-half.x,center.y-half.y},kHomePlayerSize});
 }
 
-bool townSupplyLineOfSight(Vec2 center, Vec2 point, bool open)
+static bool clearSegment(const HomeTownRoom &room, Vec2 center, Vec2 point, const Rect *leaf=nullptr)
 {
-    const auto &room = *findHomeTownRoom("food");
-    const auto inside = [&](Vec2 p) {
-        return p.x > 0 && p.y > 0 && p.x < room.size.x && p.y < room.size.y;
-    };
-    if (!inside(center) || !inside(point) || townSupplyInStock(center) != townSupplyInStock(point) ||
-        (!open && townSupplyInStock(center))) return false;
-
     // Segment vs open rectangle. Touching an edge is allowed, crossing the
     // interior is not. Keep this domain query independent of the SDL/sim index.
     const auto blocked = [center,point](Rect wall) {
@@ -150,8 +295,110 @@ bool townSupplyLineOfSight(Vec2 center, Vec2 point, bool open)
         return clip(center.x,point.x,wall.position.x,wall.position.x+wall.size.x) &&
                clip(center.y,point.y,wall.position.y,wall.position.y+wall.size.y);
     };
-    return !blocked(open ? kTownSupplyOpenLeaf : closedLeaf) &&
-           std::ranges::none_of(room.walls,blocked);
+    return (!leaf || !blocked(*leaf)) && std::ranges::none_of(room.walls,blocked);
+}
+
+bool survivalVisible(std::string_view id, Vec2 eye, Vec2 target)
+{
+    for (const auto &zone:townPartitions(id))
+        if (zone.contains(target)) return zone.contains(eye);
+    return true;
+}
+
+bool townRoomVisible(std::string_view id,Vec2 eye,Vec2 point) {
+    if(id=="food") return townSupplyInStock(eye)==townSupplyInStock(point);
+    return survivalVisible(id,eye,point);
+}
+
+bool townGroundReachable(std::string_view id,Vec2 eye,Vec2 point,bool open) {
+    if(id.empty()) return true; // Outdoor management retains its separate contract.
+    if(id=="food") return townSupplyLineOfSight(eye,point,open);
+    return survivalGroundReachable(id,eye,point);
+}
+
+bool survivalGroundReachable(std::string_view id,Vec2 eye,Vec2 point)
+{
+    const auto *room=findHomeTownRoom(id);
+    return room && survivalVisible(id,eye,point) && point.x>=0 && point.x<room->size.x &&
+           point.y>=0 && point.y<room->size.y && clearSegment(*room,eye,point);
+}
+
+bool survivalReachable(std::string_view id, Vec2 center, int index)
+{
+    if (index<7 || index>11 || id!=(index<=8?"house":index==9?"tools":"clothes")) return false;
+    const Vec2 p=townSupplyPoint(index);
+    return std::hypot(center.x-p.x,center.y-p.y)<=56.F && survivalVisible(id,center,p) &&
+        validHomeTownArrival(id,center,kHomePlayerSize,{}) && clearSegment(*findHomeTownRoom(id),center,p);
+}
+
+Vec2 survivalSafeCenter(std::string_view id, Vec2 center)
+{
+    if (validHomeTownArrival(id,center,kHomePlayerSize,{})) return center;
+    const auto &room=*findHomeTownRoom(id);
+    Vec2 best=room.doors.front().insidePoint;
+    float distance=std::numeric_limits<float>::max();
+    for (float y=132; y<=room.size.y-44; y+=4)
+        for (float x=38; x<=room.size.x-38; x+=4) {
+            const float d=(center.x-x)*(center.x-x)+(center.y-y)*(center.y-y);
+            if (d<distance && validHomeTownArrival(id,{x,y},kHomePlayerSize,{})) {
+                best={x,y};
+                distance=d;
+            }
+        }
+    return best;
+}
+
+bool townSupplyLineOfSight(Vec2 center, Vec2 point, bool open)
+{
+    const auto &room = *findHomeTownRoom("food");
+    const auto inside = [&](Vec2 p) {
+        return p.x > 0 && p.y > 0 && p.x < room.size.x && p.y < room.size.y;
+    };
+    if (!inside(center) || !inside(point) || townSupplyInStock(center) != townSupplyInStock(point) ||
+        (!open && townSupplyInStock(center))) return false;
+
+    return clearSegment(room,center,point,open ? &kTownSupplyOpenLeaf : &closedLeaf);
+}
+
+Vec2 restoreTownCounterStop(const HomeTownRoom &room,Vec2 center) noexcept {
+    const auto i=townFurnitureIndex(room,room.id=="food"?"till":"register");
+    const auto j=townFurnitureIndex(room,room.id=="food"?"tillBack":"counter");
+    if(i>=room.walls.size() || j>=room.walls.size())return center;
+    const auto body=[&](Vec2 c){return Rect{{c.x-kHomePlayerSize.x/2,c.y-kHomePlayerSize.y/2},kHomePlayerSize};};
+    auto foot=townContact(body(center),TownOcclusion::Low);
+    const float toe=foot.position.y+foot.size.y;
+    bool wasClear=true;
+    for(auto n:{i,j}){
+        auto r=townFootprint(room,n);
+        if(foot.position.x>=r.position.x+r.size.x || foot.position.x+foot.size.x<=r.position.x)continue;
+        if(toe>room.walls[n].position.y+10.F)wasClear=false;
+    }
+    const float edge=townFootprint(room,i).position.y;
+    if(wasClear && toe>edge && toe<=edge+18.F && !townBodyClear(room,body(center))){
+        Vec2 safe{center.x,center.y-(toe-edge)};
+        if(townBodyClear(room,body(safe)))return safe;
+    }
+    return center;
+}
+
+Vec2 restoreTownIslandStop(Vec2 center, bool open)
+{
+    // Only the newly occupied strip can invalidate a previously legal save.
+    // Never repair arbitrary collisions, invalid coordinates or stockroom access.
+    const auto &room=*findHomeTownRoom("food");
+    const Rect feet=townContact({{center.x-kHomePlayerSize.x*.5F,center.y-kHomePlayerSize.y*.5F},
+                                 kHomePlayerSize},TownOcclusion::Narrow);
+    const float toe=feet.position.y+feet.size.y;
+    constexpr float formerRear=386.F;
+    if (toe>kTownIslandRear && toe<=formerRear) {
+        for (std::size_t i=0;i<room.walls.size();++i) {
+            const auto base=townFootprint(room,i);
+            if (base.position.y==kTownIslandRear && feet.position.x<base.position.x+base.size.x &&
+                feet.position.x+feet.size.x>base.position.x)
+                return townSupplySafePosition(center,open);
+        }
+    }
+    return center;
 }
 
 Vec2 townSupplySafePosition(Vec2 center, bool open)
@@ -159,17 +406,20 @@ Vec2 townSupplySafePosition(Vec2 center, bool open)
     if (townSupplyPositionValid(center,open)) return center;
     if (!std::isfinite(center.x) || !std::isfinite(center.y)) return supplyEntrance;
     const bool stock = open && townSupplyInStock(center);
-    // For an axis-aligned footprint the nearest free center lies on the
-    // original axes or an obstacle edge expanded by half a player's body.
+    // Compute each possible stop from the same asymmetric contact used
+    // during play. Only a wall or door expands by the full half-body.
     std::vector<float> xs{center.x}, ys{center.y,stockThreshold};
-    const auto addEdges = [&](Rect obstacle) {
-        xs.push_back(obstacle.position.x - kHomePlayerSize.x / 2);
-        xs.push_back(obstacle.position.x + obstacle.size.x + kHomePlayerSize.x / 2);
-        ys.push_back(obstacle.position.y - kHomePlayerSize.y / 2);
-        ys.push_back(obstacle.position.y + obstacle.size.y + kHomePlayerSize.y / 2);
+    const auto addEdges = [&](Rect obstacle,TownOcclusion kind) {
+        const Rect contact=townContact({{-kHomePlayerSize.x/2,-kHomePlayerSize.y/2},kHomePlayerSize},kind);
+        xs.push_back(obstacle.position.x-contact.position.x-contact.size.x);
+        xs.push_back(obstacle.position.x+obstacle.size.x-contact.position.x);
+        ys.push_back(obstacle.position.y-contact.position.y-contact.size.y);
+        ys.push_back(obstacle.position.y+obstacle.size.y-contact.position.y);
     };
-    for (const Rect wall : findHomeTownRoom("food")->walls) addEdges(wall);
-    addEdges(open ? kTownSupplyOpenLeaf : closedLeaf);
+    const auto &room=*findHomeTownRoom("food");
+    for (std::size_t i=0;i<room.walls.size();++i)
+        addEdges(townFootprint(room,i),townOcclusion(room,i));
+    addEdges(open ? kTownSupplyOpenLeaf : closedLeaf,TownOcclusion::Solid);
     Vec2 best = stock ? supplyPoints[4] : supplyEntrance;
     float nearest = std::numeric_limits<float>::infinity();
     for (const float x : xs) {
@@ -187,6 +437,8 @@ Vec2 townSupplySafePosition(Vec2 center, bool open)
 
 Vec2 townSupplyPoint(int index)
 {
+    static constexpr std::array<Vec2,5> fronts{{{192,176},{588,168},{230,326},{140,338},{502,146}}};
+    if (index>=7 && index<=11) return fronts[index-7];
     if (index < 0 || index >= static_cast<int>(supplyPoints.size())) return {};
     return supplyPoints[static_cast<std::size_t>(index)];
 }

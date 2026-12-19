@@ -131,3 +131,65 @@ TEST(TownSupplyWeatherTest, NativeHallScopeAndStreetShareOneClockWithoutPainting
     EXPECT_EQ(red(aged,193,106),0);
     EXPECT_EQ(red(aged,282,106),0);
 }
+
+TEST(TownSupplyWeatherTest, StormRunoffDryEdgesAndReturningDustMatchFreshWorldClockSamples)
+{
+    const auto *directory=SDL_getenv("RAIDLINE_TOWN_SUPPLY_ROOT");
+    const auto root=directory && *directory ? std::filesystem::u8path(directory)
+        : std::filesystem::path{__FILE__}.parent_path().parent_path() / "assets/maps/town_supply/v1";
+    std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> canvas{
+        SDL_CreateSurface(668,546,SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface};
+    ASSERT_TRUE(canvas);
+    std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> graphics{
+        SDL_CreateSoftwareRenderer(canvas.get()),SDL_DestroyRenderer};
+    auto *renderer=graphics.get();
+    ASSERT_TRUE(renderer);
+    TownSupplyWeather live,restored;
+    ASSERT_TRUE(live.load(renderer,root));
+    ASSERT_TRUE(restored.load(renderer,root));
+    const auto capture=[&](const TownSupplyWeather &weather) {
+        SDL_SetRenderDrawColor(renderer,0,0,0,255);
+        SDL_RenderClear(renderer);
+        weather.drawIndoor(renderer);
+        SDL_RenderPresent(renderer);
+        const auto *p=static_cast<const Uint8 *>(canvas->pixels);
+        return std::vector<Uint8>(p,p+canvas->h*canvas->pitch);
+    };
+    constexpr auto morning=kInitialWorldMinute+59*kWorldMinutesPerDay;
+    // Day 60's first shower starts at 08:36, dries at 08:57 and the next
+    // begins at 10:02. Walk away during the rain and return after the runoff.
+    float clear{},washed{};
+    for (int k=1;k<=117;++k) {
+        live.advance(1.F,morning+k-1,k<49 || k>=67);
+        if (k!=35 && k!=47 && k!=67 && k!=117) continue;
+        SCOPED_TRACE(k);
+        restored.advance(1.F,morning+k-1,true);
+        const auto frame=capture(live);
+        EXPECT_TRUE(capture(restored)==frame);
+        EXPECT_FLOAT_EQ(live.rain(),restored.rain());
+        for (int i : {0,1}) {
+            EXPECT_FLOAT_EQ(live.glassTransmission(i),restored.glassTransmission(i));
+            EXPECT_GT(live.glassTransmission(i),0.F);
+            EXPECT_LT(live.glassTransmission(i),1.F);
+        }
+        const auto left=live.glassTransmission(0);
+        if (k==35) clear=left;
+        if (k==47) EXPECT_GT(live.rain(),0.F);
+        if (k==67) {
+            EXPECT_FLOAT_EQ(live.rain(),0.F);
+            EXPECT_GT(left,clear);
+            washed=left;
+        }
+        if (k==117) {
+            EXPECT_FLOAT_EQ(live.rain(),0.F);
+            EXPECT_LT(left,washed);
+        }
+        EXPECT_EQ(live.advance(0.F,morning+k,true).id,0U);
+        EXPECT_TRUE(capture(live)==frame);
+        for (auto [x,y] : std::array<std::pair<int,int>,3>{{{193,106},{206,113},{282,103}}})
+            EXPECT_EQ(frame[y*2*canvas->pitch+x*8],0);
+    }
+    live.advance(1.F,kInitialWorldMinute,true);
+    EXPECT_FLOAT_EQ(live.glassTransmission(0),1.F);
+    EXPECT_FLOAT_EQ(live.glassTransmission(1),1.F);
+}

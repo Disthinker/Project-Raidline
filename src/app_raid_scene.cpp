@@ -1190,7 +1190,9 @@ void App::renderAlphaRaidLoot(bool visibilityPass)
         if (const auto *corpse = std::get_if<RaidCorpseContainerAssetLocation>(&asset.location);
             corpse && corpse->deathPosition && corpse->spaceId == space) {
             const auto body = footprint(*corpse->deathPosition,{52,20});
-            const bool full = draw(body,[&](const SDL_FRect &r) { corpseBody(r,{191,164,150,255}); });
+            const auto paint=[&](const SDL_FRect &r) { corpseBody(r,{191,164,150,255}); };
+            const bool full=visibilityPass ? raidVisibilityV6_.drawRemains(renderer_,"loot/"+std::to_string(id),body,paint)
+                                           : draw(body,paint);
             mark(body,full);
             continue;
         }

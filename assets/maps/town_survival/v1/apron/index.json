@@ -1,0 +1,228 @@
+{
+  "house": [
+    {
+      "key": "common",
+      "file": "house-common.png",
+      "draw": [
+        0,
+        0,
+        640,
+        360
+      ],
+      "sha256": "eeda3a42ff2586e0c5a7ff846e4bf07cd41bce6e288c0c3cade47ee7d5476f29"
+    },
+    {
+      "key": "overdue",
+      "file": "house-overdue.png",
+      "draw": [
+        240,
+        227,
+        11,
+        8
+      ],
+      "sha256": "617e4ae5dee9543c572cd430a28a4a73da2d81cdbbcf4eb40e828457119580ff"
+    },
+    {
+      "key": "mail",
+      "file": "house-mail.png",
+      "draw": [
+        245,
+        232,
+        11,
+        8
+      ],
+      "sha256": "e00d4748a88e0a14b15ec0891e9636502fa7b66905536dd1adec06753d6682f3"
+    },
+    {
+      "key": "windrow-0",
+      "file": "house-windrow-0.png",
+      "draw": [
+        172,
+        226,
+        39,
+        14
+      ],
+      "sha256": "376d12a3c82f903e85ad234cfd59f8618d9c653bf3f7f4426bfe6525acd381ae"
+    },
+    {
+      "key": "windrow-1",
+      "file": "house-windrow-1.png",
+      "draw": [
+        177,
+        233,
+        39,
+        14
+      ],
+      "sha256": "023d51b0a988c7bd36054861554db2c0bcbb91a2dd91fb761cda8d48a4b53bae"
+    },
+    {
+      "key": "windrow-2",
+      "file": "house-windrow-2.png",
+      "draw": [
+        374,
+        226,
+        39,
+        14
+      ],
+      "sha256": "a148f932354411edf1983b9e707b06c3a972df30f63946c87abd02e50d2c1421"
+    }
+  ],
+  "clothes": [
+    {
+      "key": "common",
+      "file": "clothes-common.png",
+      "draw": [
+        0,
+        0,
+        640,
+        360
+      ],
+      "sha256": "8d31f667ff2ce06dfe3b69344e8eac1c22f74527f011f25cda34b9d2c903d49b"
+    },
+    {
+      "key": "old-paper",
+      "file": "clothes-old-paper.png",
+      "draw": [
+        386,
+        228,
+        11,
+        8
+      ],
+      "sha256": "e00d4748a88e0a14b15ec0891e9636502fa7b66905536dd1adec06753d6682f3"
+    },
+    {
+      "key": "hanger",
+      "file": "clothes-hanger.png",
+      "draw": [
+        211,
+        228,
+        18,
+        9
+      ],
+      "sha256": "d9d6586f7760efb670c0aad98e61a1ab76e8209d43fd3f0ecf0c179a9f7150e8"
+    },
+    {
+      "key": "outside-knit",
+      "file": "clothes-outside-knit.png",
+      "draw": [
+        226,
+        219,
+        23,
+        15
+      ],
+      "sha256": "0e5fd13bad9558637326a93250b5749eb4895a8ebc0afbdc844375e35ff791fe"
+    },
+    {
+      "key": "windrow-0",
+      "file": "clothes-windrow-0.png",
+      "draw": [
+        204,
+        216,
+        39,
+        14
+      ],
+      "sha256": "326ebf1ab7f41a2c7350d93f21022a7bf44af8518152dc454920ba44e7057837"
+    },
+    {
+      "key": "windrow-1",
+      "file": "clothes-windrow-1.png",
+      "draw": [
+        188,
+        222,
+        39,
+        14
+      ],
+      "sha256": "023d51b0a988c7bd36054861554db2c0bcbb91a2dd91fb761cda8d48a4b53bae"
+    },
+    {
+      "key": "windrow-2",
+      "file": "clothes-windrow-2.png",
+      "draw": [
+        406,
+        224,
+        39,
+        14
+      ],
+      "sha256": "a148f932354411edf1983b9e707b06c3a972df30f63946c87abd02e50d2c1421"
+    }
+  ],
+  "tools": [
+    {
+      "key": "common",
+      "file": "tools-common.png",
+      "draw": [
+        0,
+        0,
+        640,
+        360
+      ],
+      "sha256": "e3a07c3a5982c3f68b294fc7e92015c02970b3f7368f26231dfb60c190851bcc"
+    },
+    {
+      "key": "broken-pane",
+      "file": "tools-broken-pane.png",
+      "draw": [
+        396,
+        215,
+        53,
+        21
+      ],
+      "sha256": "518cbab9f23cc6ac1a09a40f16651313301405f62431fe0684862caabd6881e7"
+    },
+    {
+      "key": "flat-wrap",
+      "file": "tools-flat-wrap.png",
+      "draw": [
+        186,
+        216,
+        32,
+        19
+      ],
+      "sha256": "672edae24c8dd66411bbd67defc427375744bf994d598758240d562a9a3e7c45"
+    },
+    {
+      "key": "packing",
+      "file": "tools-packing.png",
+      "draw": [
+        208,
+        225,
+        11,
+        8
+      ],
+      "sha256": "617e4ae5dee9543c572cd430a28a4a73da2d81cdbbcf4eb40e828457119580ff"
+    },
+    {
+      "key": "windrow-0",
+      "file": "tools-windrow-0.png",
+      "draw": [
+        212,
+        222,
+        39,
+        14
+      ],
+      "sha256": "a148f932354411edf1983b9e707b06c3a972df30f63946c87abd02e50d2c1421"
+    },
+    {
+      "key": "windrow-1",
+      "file": "tools-windrow-1.png",
+      "draw": [
+        421,
+        215,
+        39,
+        14
+      ],
+      "sha256": "376d12a3c82f903e85ad234cfd59f8618d9c653bf3f7f4426bfe6525acd381ae"
+    },
+    {
+      "key": "windrow-2",
+      "file": "tools-windrow-2.png",
+      "draw": [
+        417,
+        222,
+        39,
+        14
+      ],
+      "sha256": "326ebf1ab7f41a2c7350d93f21022a7bf44af8518152dc454920ba44e7057837"
+    }
+  ]
+}

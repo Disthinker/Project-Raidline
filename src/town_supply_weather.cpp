@@ -1,6 +1,7 @@
 #include "town_supply_weather.h"
 
 #include "texture.h"
+#include "town_supply_aging.h"
 #include "world_clock.h"
 
 #include <SDL3/SDL.h>
@@ -63,23 +64,22 @@ struct Random {
         return static_cast<float>(state>>8)/16777216.F;
     }
 };
-float field(int x,int y,int w,int h,int seed)
-{
-    const auto n = [seed](int u,int v) { return noise(seed+u*433+v*5153); };
-    const int u=x/w,v=y/h;
-    const float a=smooth(float(x%w)/w),b=smooth(float(y%h)/h);
-    return std::lerp(std::lerp(n(u,v),n(u+1,v),a), std::lerp(n(u,v+1),n(u+1,v+1),a),b);
-}
+using town_supply_aging::field;
 
 struct Pose { int x,y,index; };
-struct Drop { float x,y,m,lock,phase,grip,speed{},age{}; };
+struct Drop {
+    float x,y,m,lock,phase,grip,speed{},age{};
+    int firstY{}, markX{}, markY{}, seed{};
+};
 struct Trail { int x,y,life,age{}; };
 struct Streak { float x,y,vx,vy,alpha; int length; };
-struct Cell { bool glass{}; float coat{},earth{},rinsed{}; };
+struct Cell { bool glass{}; float coat{},earth{}; };
+struct Trace { float clear{}, bank{}, silt{}, tip{}, seal{}; };
+using Traces = std::array<Trace,cells>;
 
 // first, inclusive / last, exclusive. The shop has its own forecast, not a
 // gameplay change to the global world clock or a weather-dependent save.
-struct Interval { int begin{},end{}; };
+struct Interval { int begin{},end{},next{}; };
 Interval period(std::uint32_t day,int today,bool visitor)
 {
     const auto seed=mix(day ^ (visitor ? 13265U : 490779U));
@@ -88,10 +88,10 @@ Interval period(std::uint32_t day,int today,bool visitor)
         const int duration=visitor ? visitFrames :
             (!day && !i ? 30 : 18+static_cast<int>(mix(seed+2*i)%34))*fps;
         const int end=begin+duration;
-        if (end>dayTicks-9*fps) return {dayTicks,dayTicks};
+        if (end>dayTicks-9*fps) return {dayTicks,dayTicks,dayTicks};
         const int rest=visitor ? 12+static_cast<int>(mix(seed+2*i+1)%35)
                                : 22+static_cast<int>(mix(seed+2*i+1)%55);
-        if (today<end+rest*fps) return {begin,end};
+        if (today<end+rest*fps) return {begin,end,std::min(dayTicks,end+rest*fps)};
         begin=end+rest*fps;
     }
 }
@@ -103,6 +103,8 @@ struct TownSupplyWeather::State {
     Texture glassLayer;
     SDL_Renderer *renderer{};
     std::array<Cell,cells> mask{};
+    Traces washed{}, sediment{};
+    std::array<float,2> transmission{1,1};
     std::array<SDL_Color,cells> pixels{};
     std::vector<Drop> drops;
     std::vector<Trail> trails;
@@ -112,13 +114,20 @@ struct TownSupplyWeather::State {
     double remainder{};
     bool started{},hall{};
     int pose{-1},runoff{};
-    float wet{},wind{},age{};
+    float wet{},wind{},age{},dry{},remaining{};
+    Interval shower{};
+    std::uint64_t stormStart{}, lastHistory{};
+    int beadX{},beadY{};
 
     bool glass(int x,int y) const {
         return paneAt(x,y)>=0 && mask[indexOf(x,y)].glass;
     }
     bool read(SDL_Renderer *r,const std::filesystem::path &root);
     void forecast();
+    void seekWater();
+    void section(Traces &,int x,int y,int size,float amount,int seed);
+    void endMark(Traces &,int x,int y,float amount);
+    void history();
     void updateWater();
     void film();
     void mark(int x,int y,std::uint32_t rgb,float a);
@@ -170,7 +179,7 @@ bool TownSupplyWeather::State::read(SDL_Renderer *r,const std::filesystem::path 
         c.glass=true;
         const float large=field(x,y,9,7,3334), stain=field(x,y,4,8,127);
         const float cloud=nearest(9*(.56F*large+.32F*stain+.12F*field(x,y,3,3,166)))/9.F;
-        const float edge=clamp((5-std::min({x-pane,pane+24-x,y-glassTop})+(cloud-.5F)*4)/5);
+        const float edge=clamp((5-std::min({x-pane,pane+(pane==208?23:24)-x,y-glassTop})+(cloud-.5F)*4)/5);
         const float sill=clamp((y-114+large*4)/6);
         c.coat=std::min(.92F,nearest(10*(.31F+.49F*cloud+.19F*edge+.16F*sill))/10.F);
         c.earth=nearest(7*(.7F*cloud+.3F*stain))/7.F;
@@ -187,13 +196,113 @@ void TownSupplyWeather::State::forecast()
     const auto day=static_cast<std::uint32_t>(ticks/dayTicks);
     const auto visit=period(day,today,true);
     pose=today>=visit.begin && today<visit.end ? today-visit.begin : -1;
-    const auto shower=period(day,today,false);
+    shower=period(day,today,false);
+    const auto start=ticks-today+shower.begin;
+    if (stormStart!=start) {
+        stormStart=start;
+        // The shortest dry interval is longer than all active drops. Seed
+        // each shower independently so a reload need only replay one storm.
+        const auto seed=day || shower.begin!=8*fps ? mix(static_cast<std::uint32_t>(start)) : 0U;
+        rain={13265U ^ seed}; beads={313903U ^ seed};
+        drops.clear(); trails.clear(); streaks.clear();
+        washed.fill({});
+    }
+    dry=clamp((today-shower.end)/290.F);
+    remaining=1-smooth(float(today-shower.end)/std::max(1,shower.next-shower.end));
     const int since=today-shower.begin;
     runoff=today>=shower.end ? std::max(0,180-(today-shower.end)) : 0;
     const float t=static_cast<float>(today)/fps;
     wind=44.F*std::sin(t*.82F)+17.F*std::cos(t*1.57F+.6F)+6.F*std::sin(t*3.6F);
     const float intensity=.73F+.14F*std::sin(t*.67F)+.11F*std::sin(t*1.32F);
     wet=since>=0 && today<shower.end ? intensity*smooth(since/78.F)*smooth((shower.end-today)/95.F) : 0.F;
+}
+
+void TownSupplyWeather::State::seekWater()
+{
+    stormStart=0;
+    lastHistory=0;
+    forecast();
+    if (!renderer || ticks<=stormStart) return;
+    const auto target=ticks;
+    // Reconstruct actual runoff and dry edges, without replaying visitor
+    // sounds. A drop lives <=8.4 s, its last visible trail <0.6 s.
+    const auto end=std::min(target,stormStart+(shower.end-shower.begin)+9*fps);
+    for (ticks=stormStart+1; ticks<=end; ++ticks) {
+        forecast();
+        updateWater();
+    }
+    ticks=target;
+    forecast();
+}
+
+void TownSupplyWeather::State::section(Traces &t,int x,int y,int size,float amount,int seed)
+{
+    if (!glass(x,y)) return;
+    const int lit=seed%2?x-1:x+size, dim=seed%2?x+size:x-1;
+    const float chalk=field(x,y,4,5,seed+212), edge=field(x,y,4,3,seed+540);
+    for (int i=0;i<size;++i) if (glass(x+i,y)) {
+        auto &v=t[indexOf(x+i,y)].clear;
+        v=std::max(v,amount);
+    }
+    if (chalk>.23F && glass(lit,y)) {
+        auto &v=t[indexOf(lit,y)].bank;
+        v=std::max(v,amount*(.66F+.4F*chalk));
+    }
+    if (field(x,y,5,2,seed+417)>.35F && edge>.31F && glass(dim,y)) {
+        auto &v=t[indexOf(dim,y)].silt;
+        v=std::max(v,amount*(.45F+.41F*edge));
+    }
+}
+
+void TownSupplyWeather::State::endMark(Traces &t,int x,int y,float amount)
+{
+    constexpr const char *shape[]={".h.","hco","lco",".o."};
+    for (int j=0;j<4;++j) for (int i=0;i<3;++i) {
+        const int u=x+i-1,v=y+j-1;
+        if (!glass(u,v)) continue;
+        auto &cell=t[indexOf(u,v)];
+        switch (shape[j][i]) {
+        case 'h': cell.tip=std::max(cell.tip,amount); break;
+        case 'l': cell.tip=std::max(cell.tip,.62F*amount); break;
+        case 'o': cell.seal=std::max(cell.seal,amount); break;
+        case 'c': cell.clear=std::max(cell.clear,1.15F*amount); break;
+        }
+    }
+}
+
+// A heavier bead in the first shower of each day leaves a longer-lived
+// mineral trail. Evaluate that same path on the live pane and on restore.
+// The review's hand-picked storm dates aren't part of the game's weather.
+void TownSupplyWeather::State::history()
+{
+    if (!age) return;
+    const auto day=ticks/dayTicks;
+    const auto first=period(static_cast<std::uint32_t>(day),0,false);
+    const auto stopped=day*dayTicks+first.begin+9*fps;
+    const auto key=std::min(ticks,stopped)+1;
+    if (lastHistory==key) return;
+    lastHistory=key;
+    sediment.fill({});
+    beadY=0;
+    for (std::uint64_t i=day>20?day-20:0; i<=day; ++i) {
+        const auto date=static_cast<std::uint32_t>(i);
+        const auto start=i*dayTicks+period(date,0,false).begin+3*fps;
+        if (start>ticks) continue;
+        const auto seed=mix(date+8423);
+        const int x=panes[seed%4]+3+int(mix(seed+1)%18), y=93+int(mix(seed+2)%6);
+        const int length=9+int(mix(seed+3)%10);
+        const int step=static_cast<int>(std::min<std::uint64_t>((ticks-start)/9,length));
+        for (int j=0;j<=step;++j) {
+            const int col=x+nearest(1.27F*std::sin(j*.39F+float(seed%43)));
+            if (!glass(col,y+j)) break;
+            const float span=11+9*mask[indexOf(col,y+j)].earth;
+            const float amount=.84F*clamp(1-float(i==day?0:day-i)/span);
+            if (amount<=0) continue;
+            section(sediment,col,y+j,1+int(j>length/2),amount,x*67+y);
+            if (j==length) endMark(sediment,col,y+j,amount);
+            else if (j==step && i==day) { beadX=col; beadY=y+j; }
+        }
+    }
 }
 
 void TownSupplyWeather::State::updateWater()
@@ -235,15 +344,21 @@ void TownSupplyWeather::State::updateWater()
             a.y+=a.speed/fps;
             if (a.speed>4 && a.m>.42F) {
                 trails.push_back({x,y,12+static_cast<int>(beads()*24)});
-                if (a.m>.59F && glass(x,y)) {
-                    auto &rinse=mask[indexOf(x,y)].rinsed;
-                    rinse=std::min(1.F,rinse+.115F*a.m);
+                if (a.m>.56F && glass(x,y)) {
+                    if (!a.firstY) { a.firstY=a.markY=y; a.seed=x*67+y; }
+                    for (int row=a.markY+1;row<=y;++row)
+                        section(washed,x,row,a.m>1.12F?2:1,clamp((a.m-.18F)*.92F)*clamp((row-a.firstY)*.56F),a.seed);
+                    a.markX=x; a.markY=y;
                 }
                 a.m-=.0037F;
             }
             if (a.speed>9 && a.m<.9F && beads()<.02F) {a.speed=0;a.lock=.1F+beads()*.55F;}
         }
-        if (a.m<.16F || a.age>8.4F || !glass(nearest(a.x),nearest(a.y))) drops.erase(drops.begin()+i);
+        if (a.m<.16F || a.age>8.4F || !glass(nearest(a.x),nearest(a.y))) {
+            if (a.markY-a.firstY>=4 && a.markY<=117 && a.seed%3==0)
+                endMark(washed,a.markX,a.markY,.68F);
+            drops.erase(drops.begin()+i);
+        }
     }
     for (auto &t : trails) ++t.age;
     std::erase_if(trails,[](const auto &t){return t.age>=t.life;});
@@ -263,20 +378,34 @@ void TownSupplyWeather::State::mark(int x,int y,std::uint32_t rgb,float a)
 
 void TownSupplyWeather::State::film()
 {
+    history();
     pixels.fill({});
+    std::array<float,2> blocked{};
     for (int y=glassTop;y<glassTop+height;++y) for (int x=glassLeft;x<glassLeft+width;++x) {
-        const auto &c=mask[indexOf(x,y)];
+        const auto j=indexOf(x,y);
+        const auto &c=mask[j];
         if (!c.glass) continue;
+        const auto &t=washed[j], &old=sediment[j];
+        const float trace=t.clear*remaining;
+        const float clean=std::max(old.clear*(1-.6F*trace),trace);
+        const float bank=std::max(old.bank*(1-trace),t.bank*remaining*(.76F+.24F*dry))*(1-.92F*clean);
+        const float silt=std::max(old.silt*(1-trace),t.silt*remaining*(.55F+.45F*dry))*(1-.96F*clean);
+        const float fog=clamp(age*(c.coat+.05F)*(1-.95F*clean));
+        blocked[x>=257]+=.88F*fog;
         const bool actor=pose>=0 && x>=257;
-        const float tint=age*(c.coat+.05F)*(1-.95F*c.rinsed)*(actor?.70F:1.F);
         const unsigned v=static_cast<unsigned>(141+49*c.earth);
-        mark(x,y,((v+9)<<16)|((v+1)<<8)|(v-16),tint);
-        // The muddy lip remains only beside a moving bead's washed path.
-        if (c.rinsed>0) {
-            if (x>glassLeft && mask[indexOf(x-1,y)].rinsed==0) mark(x-1,y,0xf8ebc5,age*c.rinsed*.56F);
-            if (x<glassLeft+width-1 && mask[indexOf(x+1,y)].rinsed==0) mark(x+1,y,0x6c634f,age*c.rinsed*.58F);
-        }
+        mark(x,y,((v+9)<<16)|((v+1)<<8)|(v-16),fog*(actor?.70F:1.F));
+        mark(x,y,0xf8ebc5,1.09F*age*bank);
+        mark(x,y,0x6c634f,.92F*age*silt);
+        mark(x,y,0xf7eece,age*std::max(t.tip*remaining,old.tip*(1-trace)));
+        mark(x,y,0x574f3f,.95F*age*std::max(t.seal*remaining,old.seal*(1-trace)));
         mark(x,y,0x324658,wet*.24F);
+    }
+    // Count the opening in the denominator but never coat a crack or hole.
+    transmission={1-blocked[0]/(49*height),1-blocked[1]/(50*height)};
+    if (age && beadY) {
+        mark(beadX,beadY+1,0x12202c,.75F);
+        mark(beadX,beadY,0xe2f4fe,.88F);
     }
     for (const auto &s : streaks)
         for (int j=0;j<s.length;++j)
@@ -338,6 +467,10 @@ bool TownSupplyWeather::load(SDL_Renderer *renderer,const std::filesystem::path 
 
 void TownSupplyWeather::clear() { state_.reset(); }
 float TownSupplyWeather::rain() const { return state_ ? state_->wet : 0.F; }
+float TownSupplyWeather::glassTransmission(int window) const
+{
+    return state_ && window>=0 && window<2 ? state_->transmission[window] : 1.F;
+}
 int TownSupplyWeather::frame() const { return state_ ? state_->pose : -1; }
 
 TownSupplyWeatherEvents TownSupplyWeather::advance(float dt,std::uint64_t worldMinutes,bool inHall)
@@ -356,10 +489,6 @@ TownSupplyWeatherEvents TownSupplyWeather::advance(float dt,std::uint64_t worldM
         s.ticks=(elapsed%(kWorldMinutesPerDay*36500))*fps;
         s.started=true;
         s.remainder=0;
-        s.drops.clear();s.trails.clear();s.streaks.clear();
-        s.rain={13265};s.beads={313903};
-        for (auto &cell:s.mask) cell.rinsed=0;
-        s.forecast();
     }
     const float age=1.F-std::pow(1.F-clamp(float(worldMinutes/kWorldMinutesPerDay)/59.F),1.37F);
     const bool aged=age!=s.age;
@@ -367,22 +496,13 @@ TownSupplyWeatherEvents TownSupplyWeather::advance(float dt,std::uint64_t worldM
     s.lastMinute=worldMinutes;
     s.remainder+=double(dt)*fps;
     // A discontinuous seek must not replay audio or simulate an unbounded
-    // backlog. Prime the last few seconds for visible runoff on return.
+    // backlog. Reconstruct just the current shower at its absolute phase.
     const bool jump=dt>1.F;
-    if (s.remainder>10*fps) {
-        s.ticks+=static_cast<std::uint64_t>(std::fmod(s.remainder,double(dayTicks)*36500));
-        s.remainder=0;
-        s.drops.clear();s.trails.clear();s.streaks.clear();
-        s.forecast();
+    if (jump) {
+        s.ticks+=static_cast<std::uint64_t>(std::fmod(std::floor(s.remainder),double(dayTicks)*36500));
+        s.remainder-=std::floor(s.remainder);
     }
-    if ((seek || jump) && s.renderer && s.ticks>8*fps) {
-        s.ticks-=8*fps;
-        for (int i=0;i<8*fps;++i) {
-            ++s.ticks;
-            s.forecast();
-            s.updateWater();
-        }
-    }
+    if (seek || jump) s.seekWater();
     const int steps=static_cast<int>(s.remainder+1e-6);
     s.remainder-=steps;
     for (int i=0;i<steps;++i) {
@@ -436,7 +556,7 @@ void TownSupplyWeather::drawStreet(SDL_Renderer *renderer,Vec2 door) const
     SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
     const auto stamp=[&](int x,int y,int w,float a,bool shade=false) {
         if (a<.01F || x< -46 || x+w>418 || y< -114 || y>152 || w<=0) return;
-        const SDL_FRect rect{door.x+2.F*(x-186),door.y+2.F*(y-81),w*2.F,2};
+        const SDL_FRect rect{door.x+2.F*(x-186),door.y-58+2.F*(y-110),w*2.F,2};
         const auto alpha=static_cast<Uint8>(nearest(clamp(a)*255));
         if (shade) SDL_SetRenderDrawColor(renderer,39,55,62,alpha);
         else SDL_SetRenderDrawColor(renderer,210,231,238,alpha);

@@ -9,12 +9,29 @@
 #include <string_view>
 #include <vector>
 
+#include "town_scene.h"
+
+[[nodiscard]] bool survivalReachable(std::string_view id,Vec2 center,int index);
+[[nodiscard]] bool survivalGroundReachable(std::string_view id,Vec2 eye,Vec2 point);
+[[nodiscard]] bool survivalVisible(std::string_view id,Vec2 eye,Vec2 target);
+[[nodiscard]] Vec2 survivalSafeCenter(std::string_view id,Vec2 center);
 struct HomeTownDoor
 {
     std::string_view id;
     std::string_view name;
     Vec2 outdoorPoint;
     Vec2 insidePoint;
+};
+
+// Only authored furniture allows grazing. Structural walls, door leaves,
+// fortifications and dropped objects never inherit the rule by their size.
+enum class TownOcclusion { Solid, Low, Narrow, Tall };
+struct TownFixture {
+    std::string_view key;
+    Rect bounds;
+    TownOcclusion kind;
+    int left{},right{},front{};
+    float rear{}; // optional measured worktop / island contact
 };
 
 struct HomeTownRoom
@@ -27,6 +44,10 @@ struct HomeTownRoom
     std::string_view searchName;
     std::vector<Rect> walls;
     std::vector<HomeTownDoor> doors;
+    // Authored furniture is part of this room instance. Reordering the
+    // blocker list cannot change material or turn a partition into a prop.
+    std::vector<TownFixture> furniture{};
+
 };
 
 [[nodiscard]] std::span<const HomeTownRoom> homeTownRooms();

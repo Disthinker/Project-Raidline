@@ -1,4 +1,5 @@
 #include "app.h"
+#include "ui_town_survival.h"
 #include "base_siege_warning_layout.h"
 #include "developer_range_panel.h"
 #include <algorithm>
@@ -299,7 +300,8 @@ void App::renderBaseCombatVitals() {
   SDL_RenderLine(renderer_,1052,650,1066,650);
   SDL_RenderLine(renderer_,1059,643,1059,657);
   uiFinalText(renderer_,uiTextRenderer_,{1080,643,160,22},
-      fmt::format(fmt::runtime(zh?"生命 {}":"HP {}"),profile.currentHealth),14);
+      fmt::format(fmt::runtime(zh?"生命 {} / {}":"HP {} / {}"),profile.currentHealth,
+                  profile.homeFounding.town.survival.effectiveHealthLimit),14);
   const SDL_FRect track{1052,665,192,2};
   SDL_SetRenderDrawColor(renderer_,49,65,64,255);SDL_RenderFillRect(renderer_,&track);
   auto fill=track;fill.w*=std::clamp(profile.currentHealth/100.0F,0.0F,1.0F);
@@ -330,6 +332,18 @@ void App::renderBaseCombatVitals() {
   }
   if(!condition.empty())
     uiFinalText(renderer_,uiTextRenderer_,baseBottomHudLayout().condition,condition,12,2,{240,178,120,255});
+  if (profile.homeFounding.layoutVersion==kFixedHomeTownLayout &&
+      gameFlow_.baseWorld().siteDefinitionId()==kFoundingRegion.value() &&
+      !tacticalMapOpen_ && !inventoryOverlayState_.isOpen() && !pauseMenu_.isOpen()) {
+    const auto layout=baseBottomHudLayout();
+    const auto meters=ui_town_survival::hud(layout.vitals,condition.empty()?SDL_FRect{}:layout.condition);
+    std::optional<SDL_FPoint> pointer;
+    if (windowHasInputFocus_ && uiPointerInside_ && pointerWorldPosition_ &&
+        !profileInventoryInteraction_.pointerGestureActive())
+      pointer=SDL_FPoint{pointerWorldPosition_->x,pointerWorldPosition_->y};
+    ui_town_survival::draw(renderer_,uiTextRenderer_,meters,
+        ui_town_survival::project(profile.homeFounding.town.survival),pointer);
+  }
 }
 
 void App::renderBasePlayerActionHud() {

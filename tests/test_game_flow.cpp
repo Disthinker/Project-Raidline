@@ -486,6 +486,8 @@ TEST(GameFlowTest, TownFoodPickupPersistsInItsRoomAndAllThreeHomesAcceptDelivery
         ASSERT_TRUE(flow.gameSession().profile().homeFounding.town.supply.known[0]) << flow.takeTownNotice();
         ASSERT_EQ(flow.gameSession().profile().homeFounding.town.supply.remaining[0],1);
         useTownAction(flow,17);
+        ASSERT_EQ(flow.gameSession().profile().homeFounding.town.supply.remaining[0],1);
+        ASSERT_TRUE(flow.gameSession().operateTownSupply(0,"take",food.searchPoint).succeeded);
         const auto &supply=flow.gameSession().profile().homeFounding.town.supply;
         EXPECT_EQ(supply.remaining[0],0);
         EXPECT_EQ(supply.remaining[1],1);
@@ -624,7 +626,7 @@ TEST(GameFlowTest, TownFactoryRearAccessWideTowInterruptedCulvertAndReturn)
     visitTownRoom(reload,food);
     standInTown(reload,food.searchPoint);
     useTownAction(reload,17);
-    useTownAction(reload);
+    ASSERT_TRUE(reload.gameSession().operateTownSupply(0,"take",food.searchPoint).succeeded);
     leaveTownRoom(reload,food);
     const auto &plot=homePlotDefinitions(kFixedHomeTownLayout).front();
     standInTown(reload,plot.corePosition);

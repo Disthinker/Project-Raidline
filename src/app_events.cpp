@@ -459,14 +459,18 @@ void App::processEvents()
         if (routeFinalDiscretePointer(event)) continue;
         if (routeFinalFeedbackWheel(event)) continue;
         if (event.type == SDL_EVENT_MOUSE_WHEEL && event.wheel.y != 0.F &&
-            gameFlow_.state() == GameFlowState::Raid && windowHasInputFocus_ &&
-            !inventoryOverlayState_.isOpen() && !tacticalMapOpen_ && !quickWheelOpen() &&
+            (gameFlow_.state() == GameFlowState::Raid ||
+             (gameFlow_.state()==GameFlowState::Base && gameFlow_.townSupplyContext() &&
+              !baseConstructionPanelOpen_ && !fortificationBuildUi_.menu && !profileUiBusy())) &&
+            windowHasInputFocus_ && !inventoryOverlayState_.isOpen() && !tacticalMapOpen_ && !quickWheelOpen() &&
             !pauseMenu_.isOpen() && !developerWeaponPanelOpen_ && !developerRangePanelOpen_ &&
             !fireSupportOrdersOpen_ && !fieldIntelligenceTradeUi_.open && !selectedThrowable_ &&
             !raidSaveProtectionVisible() && !visibleWeaponOpticView())
         {
             const float delta = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
-            if (selectRaidSearchTarget(delta > 0.F ? -1 : 1)) continue;
+            const int step=delta>0.F?-1:1;
+            if (gameFlow_.state()==GameFlowState::Raid ? selectRaidSearchTarget(step) :
+                gameFlow_.cycleTownSupply(step)) continue;
         }
 
         if (event.type == SDL_EVENT_MOUSE_WHEEL &&
@@ -568,6 +572,14 @@ void App::processEvents()
             }
         }
 
+#ifndef NDEBUG
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
+            event.key.scancode == SDL_SCANCODE_F7 && !pauseMenu_.isOpen() &&
+            gameFlow_.state()==GameFlowState::Base && gameFlow_.baseWorld().townRoom()) {
+            townContactsOpen_=!townContactsOpen_;
+            continue;
+        }
+#endif
         if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
             event.key.scancode == SDL_SCANCODE_F9 &&
             (gameFlow_.state() == GameFlowState::Base ||

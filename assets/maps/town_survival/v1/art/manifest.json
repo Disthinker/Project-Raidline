@@ -1,0 +1,1025 @@
+{
+  "request_id": "MAIN-SURVIVAL12-INTEGRATE-ART-20261218-01",
+  "task_id": "home-town-survival-v1",
+  "version": "RL-HOME-TOWN-SURVIVAL-v1.2",
+  "baseline": "95a00052d0b12e15788c766f7517ddd6db733161",
+  "package": "town_survival_v1_art",
+  "sourceDecision": "D53 plus direct approval of the reviewed batch via MAIN-SURVIVAL12-INTEGRATE-ART-20261218-01",
+  "scope": "Local integration and joint playtest; not public release",
+  "pins": {
+    "review": "f3bb226d287638f6284d472831f65bccb5dceacc36987d85379dbf1f9563b572",
+    "readability": "9a9f2465d529c2574e928f1e2a87cd49955450efafe027a4f8d418d632fc32ce"
+  },
+  "unit": "native art grid",
+  "order": "Stable ascending sortY. Draw sortY=0 first. Actor drawn above all ties at its foot; partition lintel uses wall base. No actor included.",
+  "provenance": {
+    "base": "raidline-home-town-survival-v1/",
+    "indoor": "D52 house modular-v1.4; stores modular-v1.1; D53 drivers & rack overrides",
+    "facades": "modular-aftermath-v1; entry at physical gate bottom center",
+    "provisions": "provisions-r2",
+    "catalog": "Purchased local Comshadow derivatives; project internal use. Separate license review before external distribution. No source sheets.",
+    "catalogSHA256": [
+      "9004f2ace49e70be3ea0d50d535611de5ed6ff6387e515eb127419315e4a0b8e",
+      "9e8f40981122034e6303ddc2d38b5393149adf462a989c59f72fef9e31c50a94",
+      "91ef092337c36c26a886b6157aab603040f62ee808021d41a900bbbed8435e01",
+      "11c038316b68aac97c72021ae8eb70bc14dbcd5aacc08a77e2a5f5b932248ea4",
+      "82e33ffb4dfaaae4c8af2feba5e4111991932aa9ef980a1e58aaa4b5b1507267",
+      "1ebca97c59c6b6f096a135aef117645cabbeac60983d1671d683e3a05e8a886f",
+      "1661b8e2392e7b97ab791cbd66cc0f3c676d32bec40820a8dfa3459f11b7b56b",
+      "b6018ca71c54a90bcaa8b5ed8e8590bbd6e2a888f7223c7fdf08dcd29675105a",
+      "fd522e4106f065b4e5d2349ef2bfac6ea549c91ade77be74564b484a5b10f970"
+    ]
+  },
+  "files": {
+    "house/partition-0.png": {
+      "sha256": "d05b75839e536c4844343883f54d74c7997d3c9a0422f14985770c25fe9a064c",
+      "role": "foreground-wall",
+      "source": [
+        "art/modular-v1.4/aftermath/home/parts/shell.png"
+      ]
+    },
+    "house/partition-1.png": {
+      "sha256": "5277f1ec5bd4da58d5d29d80f927bca7fcd6821c619a0973a933c9848da438b9",
+      "role": "foreground-wall",
+      "source": [
+        "art/modular-v1.4/aftermath/home/parts/shell.png"
+      ]
+    },
+    "house/floor.png": {
+      "sha256": "9bbb5ba4a025759b7a79df87ab4583c2a07ba8e454b8e4a5ca3dd9d4d422f4d2",
+      "role": "floor",
+      "source": [
+        "art/modular-v1.4/aftermath/home/parts/shell.png"
+      ]
+    },
+    "house/north-wall.png": {
+      "sha256": "67efe226a5eec5f8bbd36f3a7166ce35eb8cff16be5174c76dac9c5fe9d921f0",
+      "role": "back-wall",
+      "source": [
+        "art/modular-v1.4/aftermath/home/parts/shell.png"
+      ]
+    },
+    "house/sky-bounce.png": {
+      "sha256": "a622aa35a45816594c870dfae68d1d2034d6217a42cb4ee3def501fdfed7f73c",
+      "role": "background",
+      "source": "art/modular-v1.4/aftermath/home/parts/sky-bounce.png"
+    },
+    "house/window-0.png": {
+      "sha256": "61b57ef753cfbad267fb3208bce594d23cf4fdfa74a3358ff7c57816bf756921",
+      "role": "background",
+      "source": "art/modular-v1.4/aftermath/home/parts/window-0.png"
+    },
+    "house/sill-window-0.png": {
+      "sha256": "76fcdc7d2f54b283f10460ad2d5cfc662f2be9865bc7507d835cbd0fd11564f9",
+      "role": "background",
+      "source": "art/modular-v1.4/aftermath/home/parts/sill-window-0.png"
+    },
+    "house/window-1.png": {
+      "sha256": "7b84c9691dc1ac7bbf5eee79d865b32850dde966b86f232a22ef784b2500a9cc",
+      "role": "background",
+      "source": "art/modular-v1.4/aftermath/home/parts/window-1.png"
+    },
+    "house/sill-window-1.png": {
+      "sha256": "76fcdc7d2f54b283f10460ad2d5cfc662f2be9865bc7507d835cbd0fd11564f9",
+      "role": "background",
+      "source": "art/modular-v1.4/aftermath/home/parts/sill-window-1.png"
+    },
+    "house/lintel-0.png": {
+      "sha256": "93e9643e6dc5ab1170d4c8f7b09c3dead104232a6c73f1f4a70b044a26897f86",
+      "role": "lintel",
+      "source": "art/modular-v1.4/aftermath/home/parts/lintel-0.png"
+    },
+    "house/lintel-1.png": {
+      "sha256": "c2179b1966714e857f8dfd9cddcd8e131ece82d815e0734cd7615e1f63a6a234",
+      "role": "lintel",
+      "source": "art/modular-v1.4/aftermath/home/parts/lintel-1.png"
+    },
+    "house/fridge-shadow.png": {
+      "sha256": "30b7edd0a9b23f4c2a64c37ff3a3d3cb2e5ba03c5f25919c90ab50b154ce40a0",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/fridge-shadow.png"
+    },
+    "house/fridge.png": {
+      "sha256": "9db081534663a748c150825167b84a3d5738f63946bc2cfedbb075431433d61a",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/fridge.png"
+    },
+    "house/kitchen-shadow.png": {
+      "sha256": "aa7e7be345172ecbec18192baaa5804303d2b46a2c237d89bdaa9cc55bacd942",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/kitchen-shadow.png"
+    },
+    "house/kitchen.png": {
+      "sha256": "13a0c457668dbff2cad4a4592fef3fa26a9d8365c7bb3dfde7bdaf50a1af5ce2",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/kitchen.png"
+    },
+    "house/pantry-shadow.png": {
+      "sha256": "8cb6e070bdfb646733e3d7447151dce81b84d0c5fdebbad03b991913f1022911",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/pantry-shadow.png"
+    },
+    "house/pantry.png": {
+      "sha256": "fd4279d5744a4030e4d5c293958f9ee7c952a9597d4563f5dd1326b1a0e12c59",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/pantry.png"
+    },
+    "house/dining-table-shadow.png": {
+      "sha256": "9b69afc773c3bbb69d1561455432dbe81c301f3bffdd2495b40d581decd3f68b",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/dining-table-shadow.png"
+    },
+    "house/dining-left-shadow.png": {
+      "sha256": "7d02a4ccb9c69a93821cea6ab878601b19f4bde9ad1641b1f5a9b6c474b11796",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/dining-left-shadow.png"
+    },
+    "house/dining-right-shadow.png": {
+      "sha256": "92e6e6b5af60c8b4c15d573cbb747a850c937cf613e798eecbca3dd93c06ee4d",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/dining-right-shadow.png"
+    },
+    "house/dining-table.png": {
+      "sha256": "7d8f1b0406bf70dfc71431b5fb5e8ea5fced1c653aa68a6ebb036c99245759c8",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/dining-table.png"
+    },
+    "house/dining-left.png": {
+      "sha256": "d7911d034130776a471878000f2b5136d70d33da6f48cfe288ad0b5aab42185e",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/dining-left.png"
+    },
+    "house/dining-right.png": {
+      "sha256": "0de526b9df3b5de7d3bc0899069e1fe1f6d877254fb179d3e4fd5d3e800436cd",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/dining-right.png"
+    },
+    "house/mirror-shadow.png": {
+      "sha256": "119a5a9b660940dc80ae516352afdf4f5b11317c7a54781882fa9dd8b01cd3cc",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/mirror-shadow.png"
+    },
+    "house/mirror.png": {
+      "sha256": "05cdc5099651496021d66d7ecf308d185aca66e292411e3acd1183a78af3b656",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/mirror.png"
+    },
+    "house/wc-shadow.png": {
+      "sha256": "8dab973eab8fa89b7c57e46a54ca216df118997d38961f5b93ca9ef0783d7d7b",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/wc-shadow.png"
+    },
+    "house/wc.png": {
+      "sha256": "54480649af41deaa6d209ecef583b3d920767b5256dcb36823cfd121658b7a9d",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/wc.png"
+    },
+    "house/shower-shadow.png": {
+      "sha256": "c81a1889b3d30fa2716fdbe91105317a87f0209096c33dcdb743dc9e674d5fb5",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/shower-shadow.png"
+    },
+    "house/shower.png": {
+      "sha256": "3ac74555300b94dfd7c99df3c8edfc537640c55b227d26564ea1136d7aae6988",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/shower.png"
+    },
+    "house/sleep-shadow.png": {
+      "sha256": "153ac63f8ea7bdcabe69efd9510aab3eeb166af2ac6e737fafd2051124332967",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/sleep-shadow.png"
+    },
+    "house/sleep.png": {
+      "sha256": "a8041bd8a7d045135a031f1b5db60791b6632d57803ada213ee48e7b085f154f",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/sleep.png"
+    },
+    "house/travel-case.png": {
+      "sha256": "8ee6c8b6d9b28941f0a09f38fbe7f1ceeb56356a027273568926ae18d7c8edfe",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/travel-case.png"
+    },
+    "house/nightstand-shadow.png": {
+      "sha256": "f36a088e1d29a1d9d841feae8b57f9812e84e3d05068b818ea7e0effa4ed82d4",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/nightstand-shadow.png"
+    },
+    "house/nightstand.png": {
+      "sha256": "5811fc363b2d288887893c198748ffd963f7e20781e693f36f6df9298d2defee",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/nightstand.png"
+    },
+    "house/bed-fern-shadow.png": {
+      "sha256": "7fd3f057cbd7ec6153cd17feab9aa3706d297dcb7400b36f3b71a55866a8706c",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/bed-fern-shadow.png"
+    },
+    "house/bed-fern.png": {
+      "sha256": "eeb8deefa36d2eaca9551eff5688994876fcc8f450cecd97386bdc57dfff37ff",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/bed-fern.png"
+    },
+    "house/rug.png": {
+      "sha256": "eb35ddc40e256f076f4f78bd5727bf47c6db7aa5a0a5ed389814e076b856d55c",
+      "role": "background",
+      "source": "art/modular-v1.4/aftermath/home/parts/rug.png"
+    },
+    "house/sofa-shadow.png": {
+      "sha256": "60a1df1f606f15ac97606fba83d504b82be06cdfa8f35376f781ac7141e9883a",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/sofa-shadow.png"
+    },
+    "house/sofa.png": {
+      "sha256": "204e183b941502273900e483580dcfaf5b1ab16b4b64d6a72ba2afd214009dc6",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/sofa.png"
+    },
+    "house/tea-table-shadow.png": {
+      "sha256": "907be6e9fcdfce38bfd115eae1b8191ecf8e5b79fcde33512a3550397f23395e",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/tea-table-shadow.png"
+    },
+    "house/tea-table.png": {
+      "sha256": "bb12e79d5698ddb612bd1b5869c5bddb8fd378f484e8c85ed24ed6ba0d0f3877",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/tea-table.png"
+    },
+    "house/window-plant-shadow.png": {
+      "sha256": "07d8362c196ae1f6caba281250d78be2d6b741122f9de308422622a5e3732d7d",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/window-plant-shadow.png"
+    },
+    "house/window-plant.png": {
+      "sha256": "01e0e7cff0834f21279336ff92e0813663db4f978a7f638e1a96837369407eeb",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/window-plant.png"
+    },
+    "house/shoe-rack-shadow.png": {
+      "sha256": "b18324d9dbe48545637f34f384398cbc2de369b8c1b043f32072217c7b2c94b7",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/shoe-rack-shadow.png"
+    },
+    "house/shoe-rack.png": {
+      "sha256": "630d09f868964812e9c869da535c0c8c7af4a6ee61d3af8a9a393363de01b597",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/shoe-rack.png"
+    },
+    "house/entry-plant-shadow.png": {
+      "sha256": "cf8d62b49817b39564f6cf04dff56b12fa3fae7d3ee5784915f8c4d73eb53f3d",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/entry-plant-shadow.png"
+    },
+    "house/entry-plant.png": {
+      "sha256": "eeb8deefa36d2eaca9551eff5688994876fcc8f450cecd97386bdc57dfff37ff",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/entry-plant.png"
+    },
+    "house/desk-shadow.png": {
+      "sha256": "56db3ca841f14290d6c30d42afc0f900149ee347ed1aa118307d95ad9fd939c1",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/desk-shadow.png"
+    },
+    "house/chair-shadow.png": {
+      "sha256": "68c314131b61ea7c94de06d848fa6115ae695f1a52a7b04dc83d40f8f6bd6166",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/chair-shadow.png"
+    },
+    "house/desk.png": {
+      "sha256": "45fb6411ef349bc3e08f2832a3e96a3aa557f7c387e4e92f956234e6856c8331",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/desk.png"
+    },
+    "house/chair.png": {
+      "sha256": "f40899fdb7733b1505a02e6d038ca59faae0b4ea6dbea3a4d6a5f91db8d2088e",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/chair.png"
+    },
+    "house/shelves-shadow.png": {
+      "sha256": "2ce3791bc39b74dd4f32c2f76b08f6a716dccd68da379d2d9afbe0c9d1d814dc",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/shelves-shadow.png"
+    },
+    "house/shelves.png": {
+      "sha256": "27101bfe123dedba749e1630d1566d60cf6cf923fcec67f8af6dc0c8b753a8b7",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/shelves.png"
+    },
+    "house/stand-shadow.png": {
+      "sha256": "7fbe44567c3700b1e72a49d1137df0a451ed208508eaae48b6d10afaeb22e3bf",
+      "role": "shadow",
+      "source": "art/modular-v1.4/aftermath/home/parts/stand-shadow.png"
+    },
+    "house/stand.png": {
+      "sha256": "01e0e7cff0834f21279336ff92e0813663db4f978a7f638e1a96837369407eeb",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/stand.png"
+    },
+    "house/forgotten-shirt.png": {
+      "sha256": "27dbb5e22ba54db10a5d944dcf30b46a6149b78432112ae2fb58a507796daba4",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/forgotten-shirt.png"
+    },
+    "house/itinerary.png": {
+      "sha256": "617e4ae5dee9543c572cd430a28a4a73da2d81cdbbcf4eb40e828457119580ff",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/itinerary.png"
+    },
+    "house/receipt.png": {
+      "sha256": "e00d4748a88e0a14b15ec0891e9636502fa7b66905536dd1adec06753d6682f3",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/receipt.png"
+    },
+    "house/envelope.png": {
+      "sha256": "617e4ae5dee9543c572cd430a28a4a73da2d81cdbbcf4eb40e828457119580ff",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/envelope.png"
+    },
+    "house/letter.png": {
+      "sha256": "e00d4748a88e0a14b15ec0891e9636502fa7b66905536dd1adec06753d6682f3",
+      "role": "object",
+      "source": "art/modular-v1.4/aftermath/home/parts/letter.png"
+    },
+    "house/folded-map.png": {
+      "sha256": "617e4ae5dee9543c572cd430a28a4a73da2d81cdbbcf4eb40e828457119580ff",
+      "role": "background",
+      "source": "art/modular-v1.4/aftermath/home/parts/folded-map.png"
+    },
+    "house/facade.png": {
+      "sha256": "eb728127b3c97147974b78a864f2f3e23d74dee42f576d49d8dcd969d39630c2",
+      "role": "building-only",
+      "source": [
+        "art/modular-aftermath-v1/home-street/parts/plaster.png",
+        "art/modular-aftermath-v1/home-street/parts/main-roof.png",
+        "art/modular-aftermath-v1/home-street/parts/ridge.png",
+        "art/modular-aftermath-v1/home-street/parts/skylight.png",
+        "art/modular-aftermath-v1/home-street/parts/curtain-0.png",
+        "art/modular-aftermath-v1/home-street/parts/sill-curtain-0.png",
+        "art/modular-aftermath-v1/home-street/parts/curtain-1.png",
+        "art/modular-aftermath-v1/home-street/parts/sill-curtain-1.png",
+        "art/modular-aftermath-v1/home-street/parts/porch.png",
+        "art/modular-aftermath-v1/home-street/parts/jamb.png",
+        "art/modular-aftermath-v1/home-street/parts/mailbox.png",
+        "art/modular-aftermath-v1/home-street/parts/uncollected.png",
+        "art/modular-aftermath-v1/home-street/parts/condenser.png",
+        "art/modular-aftermath-v1/home-street/parts/steps.png",
+        "art/modular-aftermath-v1/home-street/parts/plant-shadow.png",
+        "art/modular-aftermath-v1/home-street/parts/plant.png",
+        "art/modular-aftermath-v1/home-street/parts/garden-stain.png",
+        "art/modular-aftermath-v1/home-street/parts/doorpot-shadow.png",
+        "art/modular-aftermath-v1/home-street/parts/doorpot.png"
+      ]
+    },
+    "tools/floor.png": {
+      "sha256": "a53f9358bbb283757ce3a022974fa6173a77e33899515c98a94cf4e43ed7ef6c",
+      "role": "floor",
+      "source": [
+        "art/modular-v1.1/aftermath/tools/parts/shell.png"
+      ]
+    },
+    "tools/north-wall.png": {
+      "sha256": "a588eee18f88a5da47af2c00d798cb845a71098552362c6e7c769c11e824c2e7",
+      "role": "back-wall",
+      "source": [
+        "art/modular-v1.1/aftermath/tools/parts/shell.png"
+      ]
+    },
+    "tools/dust-lip.png": {
+      "sha256": "215c5b8c1305a2a677eb23539a222a7f2b8065c880e8704d5b5a109c96a2f093",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/dust-lip.png"
+    },
+    "tools/sky-bounce.png": {
+      "sha256": "a622aa35a45816594c870dfae68d1d2034d6217a42cb4ee3def501fdfed7f73c",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/sky-bounce.png"
+    },
+    "tools/window-0.png": {
+      "sha256": "61b57ef753cfbad267fb3208bce594d23cf4fdfa74a3358ff7c57816bf756921",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/window-0.png"
+    },
+    "tools/sill-window-0.png": {
+      "sha256": "76fcdc7d2f54b283f10460ad2d5cfc662f2be9865bc7507d835cbd0fd11564f9",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/sill-window-0.png"
+    },
+    "tools/window-1.png": {
+      "sha256": "7b84c9691dc1ac7bbf5eee79d865b32850dde966b86f232a22ef784b2500a9cc",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/window-1.png"
+    },
+    "tools/sill-window-1.png": {
+      "sha256": "76fcdc7d2f54b283f10460ad2d5cfc662f2be9865bc7507d835cbd0fd11564f9",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/sill-window-1.png"
+    },
+    "tools/corded-shadow.png": {
+      "sha256": "ebbc60699845ed101475327443015f62b6b67753f23bce55bb2130c7dbf89335",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/corded-shadow.png"
+    },
+    "tools/corded.png": {
+      "sha256": "f653881645fd913862e0e7c32ded08ffb2af0a06e68edd70d19c1e8e08956630",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/corded.png"
+    },
+    "tools/cases-shadow.png": {
+      "sha256": "ebbc60699845ed101475327443015f62b6b67753f23bce55bb2130c7dbf89335",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/cases-shadow.png"
+    },
+    "tools/cases.png": {
+      "sha256": "91052a22036e3a6bfc30210d22a92386482c3a8599d4ec971f76a8ab8a11c7ec",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/cases.png"
+    },
+    "tools/board-0.png": {
+      "sha256": "eca7cc56a8b3ba6290b102c6d490675be070a1eea8df67a6940d4cd2cbd8e79c",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/board-0.png"
+    },
+    "tools/drawers-0-shadow.png": {
+      "sha256": "9025651ee33176355b73b6c0a3f71bcabe9ecd0683e63f275e6f18a1a89899e1",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/drawers-0-shadow.png"
+    },
+    "tools/drawers-0.png": {
+      "sha256": "058bb22624ff032d1fa996838beef685fe7098f5ea759cd1d672ee307606d3f6",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/drawers-0.png"
+    },
+    "tools/board-1.png": {
+      "sha256": "4324d90d2c0971251f6ef567fcf4fc5ff0cc3fe5562b0159670ced58c4dc58bb",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/board-1.png"
+    },
+    "tools/drawers-1-shadow.png": {
+      "sha256": "9025651ee33176355b73b6c0a3f71bcabe9ecd0683e63f275e6f18a1a89899e1",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/drawers-1-shadow.png"
+    },
+    "tools/drawers-1.png": {
+      "sha256": "5d2b7bee55be4e33b49898e4fc7a6232830e67ff322e3354295d97f7bcaffa30",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/drawers-1.png"
+    },
+    "tools/board-2.png": {
+      "sha256": "6648a6870d96d6081d38e47dfa7b78c4bde04042c0cfe9ec2da0d31354904238",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/board-2.png"
+    },
+    "tools/drawers-2-shadow.png": {
+      "sha256": "9025651ee33176355b73b6c0a3f71bcabe9ecd0683e63f275e6f18a1a89899e1",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/drawers-2-shadow.png"
+    },
+    "tools/drawers-2.png": {
+      "sha256": "9fe543b30b0930a59113cb72368a0a89e6cd9eaa0b84dc171735791d12ad0a5a",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/drawers-2.png"
+    },
+    "tools/board-3.png": {
+      "sha256": "589a98cf9abc01343c8c957c800eb4821b867b6d55806f35a18e930170c7ed3f",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/board-3.png"
+    },
+    "tools/drawers-3-shadow.png": {
+      "sha256": "9025651ee33176355b73b6c0a3f71bcabe9ecd0683e63f275e6f18a1a89899e1",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/drawers-3-shadow.png"
+    },
+    "tools/drawers-3.png": {
+      "sha256": "058bb22624ff032d1fa996838beef685fe7098f5ea759cd1d672ee307606d3f6",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/drawers-3.png"
+    },
+    "tools/fasteners-shadow.png": {
+      "sha256": "883e36ac543ffcbb2067c55dcb427891be8b0f5e3e74af5b559c658577544a36",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/fasteners-shadow.png"
+    },
+    "tools/fasteners.png": {
+      "sha256": "edf169a7153ac6145ea07124ac51227fe39d220aef9ee633054429f90da3ca65",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/fasteners.png"
+    },
+    "tools/drivers-shadow.png": {
+      "sha256": "883e36ac543ffcbb2067c55dcb427891be8b0f5e3e74af5b559c658577544a36",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/drivers-shadow.png"
+    },
+    "tools/drivers.png": {
+      "sha256": "bc271d7dd0bb3449728bd92aa63ebedae2732fc64c4e05dc8217730311d6c241",
+      "role": "object",
+      "source": "review-v1.2/art-readability/tools/drivers.png"
+    },
+    "tools/boxes-shadow.png": {
+      "sha256": "883e36ac543ffcbb2067c55dcb427891be8b0f5e3e74af5b559c658577544a36",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/boxes-shadow.png"
+    },
+    "tools/boxes.png": {
+      "sha256": "cd6f4ee8bbadb4e1e98149c796fe0df3f562f7c9913675515c91e11439b30190",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/boxes.png"
+    },
+    "tools/goods-shadow.png": {
+      "sha256": "883e36ac543ffcbb2067c55dcb427891be8b0f5e3e74af5b559c658577544a36",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/goods-shadow.png"
+    },
+    "tools/goods.png": {
+      "sha256": "8775bb0dc0924d84a0e23fd8736af74e8f143114bde7c614967942d962c53107",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/goods.png"
+    },
+    "tools/bins-shadow.png": {
+      "sha256": "883e36ac543ffcbb2067c55dcb427891be8b0f5e3e74af5b559c658577544a36",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/bins-shadow.png"
+    },
+    "tools/bins.png": {
+      "sha256": "a0b5c22d607adda78a04de8f4735a4b36121f99eb981485755054c9c0032a7f2",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/bins.png"
+    },
+    "tools/retail-shadow.png": {
+      "sha256": "883e36ac543ffcbb2067c55dcb427891be8b0f5e3e74af5b559c658577544a36",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/retail-shadow.png"
+    },
+    "tools/retail.png": {
+      "sha256": "957ad6af7814e255c228a3f229d801fec2c776bf8e48f42a7a7ee41f4e169da2",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/retail.png"
+    },
+    "tools/register-shadow.png": {
+      "sha256": "2bb8ae6a2839f53ee79d32b53189c12a65df82bd2b14168b8d635f7fca86209f",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/register-shadow.png"
+    },
+    "tools/register.png": {
+      "sha256": "0dc8420c7111af101606dcd4e368cbb2b31df60ecfcddb33ddd350c50daff21d",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/register.png"
+    },
+    "tools/counter-shadow.png": {
+      "sha256": "312efcf065456166d23ebe33f56d81a044e74ccbaadc0e1639fe7f7330964e46",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/counter-shadow.png"
+    },
+    "tools/counter.png": {
+      "sha256": "188cfa127eaad7d4369a4f72bbecbfd3121abdf9fa1b4384b7f2a0bb90453a7d",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/counter.png"
+    },
+    "tools/pack-list.png": {
+      "sha256": "617e4ae5dee9543c572cd430a28a4a73da2d81cdbbcf4eb40e828457119580ff",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/pack-list.png"
+    },
+    "tools/plant-shadow.png": {
+      "sha256": "6b5bcf7916aa4dd58c1f21482b1dc1ff3a19af784e26d747dd867fa94ab3c423",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/plant-shadow.png"
+    },
+    "tools/plant.png": {
+      "sha256": "01e0e7cff0834f21279336ff92e0813663db4f978a7f638e1a96837369407eeb",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/plant.png"
+    },
+    "tools/basket-shadow.png": {
+      "sha256": "775f1a9d33de9c691916196aedbf5fd1d26a4d4c60cdb0813df31c929ac30668",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/tools/parts/basket-shadow.png"
+    },
+    "tools/basket.png": {
+      "sha256": "661431bd8911f914fead91819ca674c0bf243a2a52ba6937ebbb17c70f6f399e",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/tools/parts/basket.png"
+    },
+    "tools/discarded-tray.png": {
+      "sha256": "4ea0b1af8c05d031f2aa4ffb2d94be65748d08479475d2ed05640ae096d47e81",
+      "role": "floor-detail",
+      "source": [
+        "art/modular-v1.1/aftermath/tools/parts/discarded-tray.png"
+      ]
+    },
+    "tools/discarded-tray-edge-214.png": {
+      "sha256": "de770723774bb59a541f00900c363561832d2610fbc2897b104ced1893b83030",
+      "role": "resting-edge",
+      "source": [
+        "art/modular-v1.1/aftermath/tools/parts/discarded-tray.png"
+      ]
+    },
+    "tools/ticket.png": {
+      "sha256": "e00d4748a88e0a14b15ec0891e9636502fa7b66905536dd1adec06753d6682f3",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/ticket.png"
+    },
+    "tools/split-pack.png": {
+      "sha256": "550825137581b632e6e6ab0d77e531a55fe0a475aa73608939cbc0de0f94f49c",
+      "role": "floor-detail",
+      "source": [
+        "art/modular-v1.1/aftermath/tools/parts/split-pack.png"
+      ]
+    },
+    "tools/split-pack-edge-147.png": {
+      "sha256": "223a1413e9b8a7fc5733b0cd9867760595bf3fb9f065e2cbba15d89b7aea4f5c",
+      "role": "resting-edge",
+      "source": [
+        "art/modular-v1.1/aftermath/tools/parts/split-pack.png"
+      ]
+    },
+    "tools/screws.png": {
+      "sha256": "acd819c76611b691dd0e5516c3dc153b5ec4b815a5d10f10979b4a2dc0c10fb0",
+      "role": "floor-detail",
+      "source": [
+        "art/modular-v1.1/aftermath/tools/parts/screws.png"
+      ]
+    },
+    "tools/screws-edge-147.png": {
+      "sha256": "ac944a3e7ccf6b001c8d4711b45cf53b7765908b87721d8ae184380556eaa220",
+      "role": "resting-edge",
+      "source": [
+        "art/modular-v1.1/aftermath/tools/parts/screws.png"
+      ]
+    },
+    "tools/empty-insert.png": {
+      "sha256": "bcf9fe2d6ed4ca85e443729d789fc2c9f40931d8d7d8a500f2fb0bb0953516d0",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/empty-insert.png"
+    },
+    "tools/torn-sleeve.png": {
+      "sha256": "e00d4748a88e0a14b15ec0891e9636502fa7b66905536dd1adec06753d6682f3",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/torn-sleeve.png"
+    },
+    "tools/till-records.png": {
+      "sha256": "617e4ae5dee9543c572cd430a28a4a73da2d81cdbbcf4eb40e828457119580ff",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/tools/parts/till-records.png"
+    },
+    "tools/facade.png": {
+      "sha256": "b09033d9781ec852bc0af5a220f44c9983d34c2b8b41e2d86ad15f4230fd1f62",
+      "role": "building-only",
+      "source": [
+        "art/modular-aftermath-v1/tools-street/parts/steel.png",
+        "art/modular-aftermath-v1/tools-street/parts/skylight.png",
+        "art/modular-aftermath-v1/tools-street/parts/brick.png",
+        "art/modular-aftermath-v1/tools-street/parts/display.png",
+        "art/modular-aftermath-v1/tools-street/parts/runoff.png",
+        "art/modular-aftermath-v1/tools-street/parts/masonry.png",
+        "art/modular-aftermath-v1/tools-street/parts/glass-doors.png",
+        "art/modular-aftermath-v1/tools-street/parts/pipes.png",
+        "art/modular-aftermath-v1/tools-street/parts/ground-in.png",
+        "art/modular-aftermath-v1/tools-street/parts/downpipe.png",
+        "art/modular-aftermath-v1/tools-street/parts/steps.png",
+        "art/modular-aftermath-v1/tools-street/parts/roof-support.png",
+        "art/modular-aftermath-v1/tools-street/parts/sign.png"
+      ]
+    },
+    "clothes/partition-0.png": {
+      "sha256": "5cf3cd6253b6de687b53564e94c72f0e537ce2e8cf69a0f6bb6ba5b4358d6ab4",
+      "role": "foreground-wall",
+      "source": [
+        "art/modular-v1.1/aftermath/clothes/parts/shell.png",
+        "art/modular-v1.1/aftermath/clothes/parts/sky-bounce.png",
+        "art/modular-v1.1/aftermath/clothes/parts/fern-shadow.png"
+      ]
+    },
+    "clothes/floor.png": {
+      "sha256": "4187cde8d5d1c369460c483b00fe970368b6382b83517f90d2028e62d2f4d433",
+      "role": "floor",
+      "source": [
+        "art/modular-v1.1/aftermath/clothes/parts/shell.png"
+      ]
+    },
+    "clothes/north-wall.png": {
+      "sha256": "949842d819b449301c52fddc1b950ee3fd242834e89c4bfbd5be68392745bc99",
+      "role": "back-wall",
+      "source": [
+        "art/modular-v1.1/aftermath/clothes/parts/shell.png"
+      ]
+    },
+    "clothes/sky-bounce.png": {
+      "sha256": "a622aa35a45816594c870dfae68d1d2034d6217a42cb4ee3def501fdfed7f73c",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/sky-bounce.png"
+    },
+    "clothes/window-0.png": {
+      "sha256": "61b57ef753cfbad267fb3208bce594d23cf4fdfa74a3358ff7c57816bf756921",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/window-0.png"
+    },
+    "clothes/window-1.png": {
+      "sha256": "7b84c9691dc1ac7bbf5eee79d865b32850dde966b86f232a22ef784b2500a9cc",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/window-1.png"
+    },
+    "clothes/sill-window-1.png": {
+      "sha256": "76fcdc7d2f54b283f10460ad2d5cfc662f2be9865bc7507d835cbd0fd11564f9",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/sill-window-1.png"
+    },
+    "clothes/window-2.png": {
+      "sha256": "616e86c6858e04128f7ac55079a7ae63ebd3ecb68a0cfff656b2ce20e3816c91",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/window-2.png"
+    },
+    "clothes/sill-window-2.png": {
+      "sha256": "76fcdc7d2f54b283f10460ad2d5cfc662f2be9865bc7507d835cbd0fd11564f9",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/sill-window-2.png"
+    },
+    "clothes/lintel-0.png": {
+      "sha256": "c2179b1966714e857f8dfd9cddcd8e131ece82d815e0734cd7615e1f63a6a234",
+      "role": "lintel",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/lintel-0.png"
+    },
+    "clothes/staff-shadow.png": {
+      "sha256": "52d7b8817614ac34388a7c0261a4a9abe1654c458bc37dfd0c9df1bfca51d45a",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/staff-shadow.png"
+    },
+    "clothes/staff.png": {
+      "sha256": "3a8328d1ed34b6e5c7dc38795b16b235449f5214c0d7f0db332c3a4d296525f7",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/staff.png"
+    },
+    "clothes/staff-stool-shadow.png": {
+      "sha256": "f4987a9b31b9f2e0b2b9beb84cfc0ff3c98d67298971874d988e99e61ee406c8",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/staff-stool-shadow.png"
+    },
+    "clothes/staff-stool.png": {
+      "sha256": "f836d381c1bdd4d57bd8f791f56389cf176f8a8cfe28089975cc2617ef5179d9",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/staff-stool.png"
+    },
+    "clothes/change-shadow.png": {
+      "sha256": "513ccbb75436eaf1ea703f45814028118dd0b4d4e4bb19ba5c09b62693b63286",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/change-shadow.png"
+    },
+    "clothes/change.png": {
+      "sha256": "d67437b7ebeab06b9e144622840c7ad76156e853bd9ecf705e801fd485c2c9ad",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/change.png"
+    },
+    "clothes/mirror-shadow.png": {
+      "sha256": "6bab37d416e4b9a677f272e3cc844028271f68c1c15e3c89d70fafee79294ecc",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/mirror-shadow.png"
+    },
+    "clothes/mirror.png": {
+      "sha256": "415ec81f195bb11d5e26994530d528c4d4a59241ba563ba3b45d9136e88a016e",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/mirror.png"
+    },
+    "clothes/folded-shadow.png": {
+      "sha256": "883e36ac543ffcbb2067c55dcb427891be8b0f5e3e74af5b559c658577544a36",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/folded-shadow.png"
+    },
+    "clothes/folded.png": {
+      "sha256": "be0cd60aeaaec43268229c50ccc5e8122635ebe78c2c00273d25b9bdc541f445",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/folded.png"
+    },
+    "clothes/folded-denim-shadow.png": {
+      "sha256": "883e36ac543ffcbb2067c55dcb427891be8b0f5e3e74af5b559c658577544a36",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/folded-denim-shadow.png"
+    },
+    "clothes/folded-denim.png": {
+      "sha256": "4c305a5f94d88c447acf3ff4fdf5e7c96c6f6f938fd6e602529d865a27b453a4",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/folded-denim.png"
+    },
+    "clothes/fern-shadow.png": {
+      "sha256": "6b5bcf7916aa4dd58c1f21482b1dc1ff3a19af784e26d747dd867fa94ab3c423",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/fern-shadow.png"
+    },
+    "clothes/fern.png": {
+      "sha256": "01e0e7cff0834f21279336ff92e0813663db4f978a7f638e1a96837369407eeb",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/fern.png"
+    },
+    "clothes/rack-shadow.png": {
+      "sha256": "9025651ee33176355b73b6c0a3f71bcabe9ecd0683e63f275e6f18a1a89899e1",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/rack-shadow.png"
+    },
+    "clothes/rack.png": {
+      "sha256": "96baec6c01c9ea302644110a38fb68d58e28a1f0024b38ed63e7422b084c31d4",
+      "role": "object",
+      "source": "review-v1.2/art-readability/clothes/rack.png"
+    },
+    "clothes/rack-dress-shadow.png": {
+      "sha256": "9025651ee33176355b73b6c0a3f71bcabe9ecd0683e63f275e6f18a1a89899e1",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/rack-dress-shadow.png"
+    },
+    "clothes/rack-dress.png": {
+      "sha256": "bb36dd4c78f0ef7a6e4bf9c3c330a476f5208906ba02a50cbbe53f2088ae4107",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/rack-dress.png"
+    },
+    "clothes/coats-shadow.png": {
+      "sha256": "9025651ee33176355b73b6c0a3f71bcabe9ecd0683e63f275e6f18a1a89899e1",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/coats-shadow.png"
+    },
+    "clothes/coats.png": {
+      "sha256": "9cbe19cb257932ed78d11d6e9ffb3ac13e43056763e101c74c0aa77cf7fed57b",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/coats.png"
+    },
+    "clothes/denim-shadow.png": {
+      "sha256": "9025651ee33176355b73b6c0a3f71bcabe9ecd0683e63f275e6f18a1a89899e1",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/denim-shadow.png"
+    },
+    "clothes/denim.png": {
+      "sha256": "56b889df5ea547ba1f74ed1b01c2557f0e35ebd8ddfac46023d23b31d44aabc7",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/denim.png"
+    },
+    "clothes/bench-shadow.png": {
+      "sha256": "513ccbb75436eaf1ea703f45814028118dd0b4d4e4bb19ba5c09b62693b63286",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/bench-shadow.png"
+    },
+    "clothes/bench.png": {
+      "sha256": "e769a2f26e4b01b016b424a5fd55771b068160af652c0d19f5a03075894afc01",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/bench.png"
+    },
+    "clothes/stand-shadow.png": {
+      "sha256": "f4987a9b31b9f2e0b2b9beb84cfc0ff3c98d67298971874d988e99e61ee406c8",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/stand-shadow.png"
+    },
+    "clothes/stand.png": {
+      "sha256": "fb057d272a685c21b1a7d001d4bf96454ac1b24de102573de053973cb3f4f171",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/stand.png"
+    },
+    "clothes/register-shadow.png": {
+      "sha256": "2bb8ae6a2839f53ee79d32b53189c12a65df82bd2b14168b8d635f7fca86209f",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/register-shadow.png"
+    },
+    "clothes/register.png": {
+      "sha256": "0dc8420c7111af101606dcd4e368cbb2b31df60ecfcddb33ddd350c50daff21d",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/register.png"
+    },
+    "clothes/counter-shadow.png": {
+      "sha256": "312efcf065456166d23ebe33f56d81a044e74ccbaadc0e1639fe7f7330964e46",
+      "role": "shadow",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/counter-shadow.png"
+    },
+    "clothes/counter.png": {
+      "sha256": "188cfa127eaad7d4369a4f72bbecbfd3121abdf9fa1b4384b7f2a0bb90453a7d",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/counter.png"
+    },
+    "clothes/packing-slip.png": {
+      "sha256": "e00d4748a88e0a14b15ec0891e9636502fa7b66905536dd1adec06753d6682f3",
+      "role": "object",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/packing-slip.png"
+    },
+    "clothes/lost-card.png": {
+      "sha256": "e00d4748a88e0a14b15ec0891e9636502fa7b66905536dd1adec06753d6682f3",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/lost-card.png"
+    },
+    "clothes/dropped-knit.png": {
+      "sha256": "6d2b0d26e7191f42c6ac2cda2dc85718101aaa3d1b6e749d8264e5621bbcc2c0",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/dropped-knit.png"
+    },
+    "clothes/fallen-top.png": {
+      "sha256": "fde7d648e8a385ee3dd387ccd9ad20edabb2538cb9d8e906105cda7fa71c7917",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/fallen-top.png"
+    },
+    "clothes/hanger.png": {
+      "sha256": "d9d6586f7760efb670c0aad98e61a1ab76e8209d43fd3f0ecf0c179a9f7150e8",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/hanger.png"
+    },
+    "clothes/knitwear.png": {
+      "sha256": "25be3b99aff80806e1ade35905b1243a37bb8e4f9ab96f60c25e0c6ccd42c6d2",
+      "role": "floor-detail",
+      "source": [
+        "art/modular-v1.1/aftermath/clothes/parts/knitwear.png"
+      ]
+    },
+    "clothes/knitwear-edge-81.png": {
+      "sha256": "b7b82aa91bb7bfe29003ab274189b8b94cb45ad3ccce95bb14654a2d5ac7c6fa",
+      "role": "resting-edge",
+      "source": [
+        "art/modular-v1.1/aftermath/clothes/parts/knitwear.png"
+      ]
+    },
+    "clothes/loose-tag.png": {
+      "sha256": "e00d4748a88e0a14b15ec0891e9636502fa7b66905536dd1adec06753d6682f3",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/loose-tag.png"
+    },
+    "clothes/spare.png": {
+      "sha256": "d9d6586f7760efb670c0aad98e61a1ab76e8209d43fd3f0ecf0c179a9f7150e8",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/spare.png"
+    },
+    "clothes/empty-wrap.png": {
+      "sha256": "672edae24c8dd66411bbd67defc427375744bf994d598758240d562a9a3e7c45",
+      "role": "background",
+      "source": "art/modular-v1.1/aftermath/clothes/parts/empty-wrap.png"
+    },
+    "clothes/hem.png": {
+      "sha256": "e73b7093c25e87298d6c56bc38fc2a5de4af8a29f58cbc8255c3cdf2c24f5dce",
+      "role": "floor-detail",
+      "source": [
+        "art/modular-v1.1/aftermath/clothes/parts/hem.png"
+      ]
+    },
+    "clothes/hem-edge-208.png": {
+      "sha256": "f38ef56f1f9e31b1cc84bc26e7e8de265926b45b0405c4ea462c151bfc4ec167",
+      "role": "resting-edge",
+      "source": [
+        "art/modular-v1.1/aftermath/clothes/parts/hem.png"
+      ]
+    },
+    "clothes/hem-edge-210.png": {
+      "sha256": "5b74c3096e2c2a0f0ff87321463246f187deafeb395882801fa0173132ea9859",
+      "role": "resting-edge",
+      "source": [
+        "art/modular-v1.1/aftermath/clothes/parts/hem.png"
+      ]
+    },
+    "clothes/facade.png": {
+      "sha256": "821eb7427876069f6815c50821fd3374061f250fa7384aa8d42650f686d1fc59",
+      "role": "building-only",
+      "source": [
+        "art/modular-aftermath-v1/clothes-street/parts/parapet.png",
+        "art/modular-aftermath-v1/clothes-street/parts/stone.png",
+        "art/modular-aftermath-v1/clothes-street/parts/alcove.png",
+        "art/modular-aftermath-v1/clothes-street/parts/glass-doors.png",
+        "art/modular-aftermath-v1/clothes-street/parts/window-0.png",
+        "art/modular-aftermath-v1/clothes-street/parts/base-mark-window-0.png",
+        "art/modular-aftermath-v1/clothes-street/parts/awning-0.png",
+        "art/modular-aftermath-v1/clothes-street/parts/window-1.png",
+        "art/modular-aftermath-v1/clothes-street/parts/base-mark-window-1.png",
+        "art/modular-aftermath-v1/clothes-street/parts/awning-1.png",
+        "art/modular-aftermath-v1/clothes-street/parts/steps.png",
+        "art/modular-aftermath-v1/clothes-street/parts/plant-shadow.png",
+        "art/modular-aftermath-v1/clothes-street/parts/plant.png",
+        "art/modular-aftermath-v1/clothes-street/parts/sign.png"
+      ]
+    },
+    "items/inventory/item_canned_meal_r2_64x64.png": {
+      "sha256": "8be9aa358330d94e167040be03b6d105edfa9713d8ebac36fa2fb42e4567e2a0",
+      "role": "R2-inventory",
+      "source": "review-v1.2/art/../../art/provisions-r2/inventory/item_canned_meal_r2_64x64.png"
+    },
+    "items/native/item_canned_meal_r2_16x16.png": {
+      "sha256": "6c1043cd2033125658215aa8522d7e9549d89a0bbf2c73aabc4f0b07f3eeeec4",
+      "role": "R2-native",
+      "source": "review-v1.2/art/../../art/provisions-r2/native/item_canned_meal_r2_16x16.png"
+    },
+    "items/world/item_canned_meal_r2_32x32.png": {
+      "sha256": "53aafbc1720c2111771b63a673ee682b8067eac6b1717df17d9035412f3aa664",
+      "role": "R2-world",
+      "source": "review-v1.2/art/../../art/provisions-r2/world/item_canned_meal_r2_32x32.png"
+    },
+    "items/inventory/item_sealed_water_r2_64x64.png": {
+      "sha256": "da4ebc49a8d144cc01a0e9984b191658a7df265165542adc786f4b426d82bac9",
+      "role": "R2-inventory",
+      "source": "review-v1.2/art/../../art/provisions-r2/inventory/item_sealed_water_r2_64x64.png"
+    },
+    "items/native/item_sealed_water_r2_16x16.png": {
+      "sha256": "dd339f49e171db93516d5a60830d0ec52d40eaaa05ae4d44b6c5bf79901877be",
+      "role": "R2-native",
+      "source": "review-v1.2/art/../../art/provisions-r2/native/item_sealed_water_r2_16x16.png"
+    },
+    "items/world/item_sealed_water_r2_32x32.png": {
+      "sha256": "742601dcf9b7183f9b10a1b7e3c6b075291209120b0b7ae8bef3e3b8276b9ce3",
+      "role": "R2-world",
+      "source": "review-v1.2/art/../../art/provisions-r2/world/item_sealed_water_r2_32x32.png"
+    },
+    "index.json": {
+      "sha256": "809d1d9ff37d9fdefa3cdb2af8a11c6206c2ab08fa54e6a9df952742755a8762",
+      "role": "placement",
+      "source": [
+        "review-v1.2/art/index.json",
+        "review-v1.2/art-readability/index.json",
+        "review-v1.2/art/provisions.json"
+      ]
+    }
+  }
+}

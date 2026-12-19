@@ -168,10 +168,33 @@ protected:
       }
     return result;
   }
-  void expectCompleteText(SDL_FRect box,std::string_view expected,int font,float scale,UiTextAlign align=UiTextAlign::Left) {
+  using RenderTarget=std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)>;
+  void beginLogicalReference(RenderTarget &target,bool logical) {
+    if(logical) {
+      target.reset(SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,1280,720));
+      ASSERT_NE(target,nullptr);ASSERT_TRUE(SDL_SetTextureBlendMode(target.get(),SDL_BLENDMODE_NONE));
+      ASSERT_TRUE(SDL_SetTextureScaleMode(target.get(),SDL_SCALEMODE_NEAREST));
+      ASSERT_TRUE(SDL_SetRenderTarget(renderer,target.get()));
+    }
+  }
+  void endLogicalReference(const RenderTarget &target) {
+    if(target) {
+      ASSERT_TRUE(SDL_SetRenderTarget(renderer,nullptr));clear();
+      ASSERT_TRUE(SDL_RenderTexture(renderer,target.get(),nullptr,nullptr));
+    }
+  }
+  // World labels and interaction text share the 1280x720 scene grid.
+  // HUD overlays such as tutorial notices still rasterize at output size.
+  void expectWorldText(SDL_FRect box,std::string_view expected,int font,float scale,UiTextAlign align=UiTextAlign::Left) {
+    expectCompleteText(box,expected,font,scale,align,true);
+  }
+  void expectCompleteText(SDL_FRect box,std::string_view expected,int font,float scale,UiTextAlign align=UiTextAlign::Left,bool world=false) {
     ASSERT_TRUE(SDL_RenderPresent(renderer));const auto actual=glyphs(box,scale);
+    RenderTarget target(nullptr,SDL_DestroyTexture);
+    beginLogicalReference(target,world && scale!=1.F);
     clear();SDL_SetRenderDrawColor(renderer,222,231,226,255);
     A::text(*app).renderBox(renderer,box,expected,{font,align,1});
+    endLogicalReference(target);
     ASSERT_TRUE(SDL_RenderPresent(renderer));const auto reference=glyphs(box,scale);
     ASSERT_EQ(actual.size(),reference.size());EXPECT_GT(std::count(reference.begin(),reference.end(),true),12);
     const int width=static_cast<int>(std::ceil((box.x+box.w)*scale))-static_cast<int>(std::floor(box.x*scale));
@@ -344,7 +367,7 @@ TEST_F(UiFinalConsolidationTest, ActualBaseCompositionUsesShortFacilityNamesAndO
       const bool isDorm=facility->kind==BaseFacilityKind::Dormitory;
       const auto shortName=language==UiLanguage::SimplifiedChinese?(isDorm?"宿舍":"工坊"):(isDorm?"Dorm":"Workshop");
       const auto prompt=fmt::format(fmt::runtime(language==UiLanguage::SimplifiedChinese?"E · 打开 {}":"E · Open {}"),shortName);
-      expectCompleteText({450,678,380,22},prompt,13,scale,UiTextAlign::Center);
+      expectWorldText({450,678,380,22},prompt,13,scale,UiTextAlign::Center);
       // Walking keeps the real observation mask: the building's interior
       // label need not be visible from its entrance. Prove the complete short
       // name in the existing unmasked construction view at the normal 1x zoom.
@@ -357,7 +380,7 @@ TEST_F(UiFinalConsolidationTest, ActualBaseCompositionUsesShortFacilityNamesAndO
       const auto camera=A::baseCamera(*app);
       const SDL_FRect screen{bounds.x+std::lround(-camera.x),bounds.y+std::lround(-camera.y),bounds.w,bounds.h};
       ASSERT_GE(screen.x,0);ASSERT_GE(screen.y,0);ASSERT_LE(screen.x+screen.w,1280);ASSERT_LE(screen.y+screen.h,720);
-      expectCompleteText(screen,shortName,12,scale);
+      expectWorldText(screen,shortName,12,scale);
       A::closeConstructionView(*app);
     }
     // Selecting and zooming must retain the code glyphs/short names instead of
@@ -491,7 +514,7 @@ TEST_F(UiFinalConsolidationTest, ActualBaseGroundTargetKeepsPriorityOverTheNearb
     ASSERT_EQ(world.interactableFacility(),BaseFacilityKind::Dormitory);
     clear();A::drawFullBase(*app);save("declutter-ground-"+std::to_string(size.width)+"-"+uiLanguageCode(language));
     expectNoOldBasePanels(size.width/1280.0F);
-    expectCompleteText({450,678,380,22},language==UiLanguage::SimplifiedChinese?"E · 拾取 绷带 ×1":"E · Pick up Bandage ×1",
+    expectWorldText({450,678,380,22},language==UiLanguage::SimplifiedChinese?"E · 拾取 绷带 ×1":"E · Pick up Bandage ×1",
         13,size.width/1280.0F,UiTextAlign::Center);
     EXPECT_EQ(profileStateFingerprint(profile),before);
   }
@@ -509,12 +532,12 @@ TEST_F(UiFinalConsolidationTest, ActualBaseInjuryPerimeterAndDefenseKeepCompactV
     const float scale=size.width/1280.0F;const auto prefix="declutter-danger-"+std::to_string(size.width)+"-"+uiLanguageCode(language);
     EnemyLifecycleTestAccess::place(world,safe);const auto before=profileStateFingerprint(profile);
     ASSERT_TRUE(A::baseCombatStatusVisible(*app));clear();A::drawFullBase(*app);save(prefix+"-injured");
-    expectNoOldBasePanels(scale);expectCompleteText({1080,643,160,22},language==UiLanguage::SimplifiedChinese?"生命 86":"HP 86",14,scale);
+    expectNoOldBasePanels(scale);expectWorldText({1080,643,160,22},language==UiLanguage::SimplifiedChinese?"生命 86 / 100":"HP 86 / 100",14,scale);
     EXPECT_EQ(profileStateFingerprint(profile),before);
     EnemyLifecycleTestAccess::place(world,{parcel.position.x-500,parcel.position.y+parcel.size.y*.5F});
     ASSERT_NE(world.playerSafetyZone(),HomeRegionSafetyZone::SafeCore);ASSERT_TRUE(A::baseCombatStatusVisible(*app));
     clear();A::drawFullBase(*app);save(prefix+"-perimeter");expectNoOldBasePanels(scale);
-    expectCompleteText({1052,674,192,18},language==UiLanguage::SimplifiedChinese?"无枪械":"NO FIREARM",12,scale);
+    expectWorldText({1052,674,192,18},language==UiLanguage::SimplifiedChinese?"无枪械":"NO FIREARM",12,scale);
     EXPECT_EQ(profileStateFingerprint(profile),before);
   }
   EnemyLifecycleTestAccess::place(world,safe);
@@ -528,7 +551,7 @@ TEST_F(UiFinalConsolidationTest, ActualBaseInjuryPerimeterAndDefenseKeepCompactV
     EXPECT_TRUE(A::baseCombatStatusVisible(*app));clear();A::drawFullBase(*app);
     save("declutter-danger-"+std::to_string(size.width)+"-"+uiLanguageCode(language)+"-defense");
     expectNoOldBasePanels(size.width/1280.0F);
-    expectCompleteText({1080,643,160,22},language==UiLanguage::SimplifiedChinese?"生命 100":"HP 100",14,size.width/1280.0F);
+    expectWorldText({1080,643,160,22},language==UiLanguage::SimplifiedChinese?"生命 100 / 100":"HP 100 / 100",14,size.width/1280.0F);
     EXPECT_EQ(profileStateFingerprint(profile),defense);
   }
 }
@@ -661,22 +684,14 @@ TEST_F(UiFinalConsolidationTest, ActualCorpseLabelUsesObservedSideAndSurvivesThe
     save("corpse-observed-label-"+std::to_string(size.width)+"-"+uiLanguageCode(language));
     // Use the same pixel grid as the actual world pass. Only maps exceeding
     // the scaled viewport limit are first composited at logical resolution.
-    std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> target(nullptr,SDL_DestroyTexture);
-    if(A::usesLogicalTarget(*app)) {
-      target.reset(SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,1280,720));
-      ASSERT_NE(target,nullptr);ASSERT_TRUE(SDL_SetTextureBlendMode(target.get(),SDL_BLENDMODE_NONE));
-      ASSERT_TRUE(SDL_SetTextureScaleMode(target.get(),SDL_SCALEMODE_NEAREST));
-      ASSERT_TRUE(SDL_SetRenderTarget(renderer,target.get()));
-    }
+    RenderTarget target(nullptr,SDL_DestroyTexture);
+    beginLogicalReference(target,A::usesLogicalTarget(*app));
     clear();
     const auto referenceViewport=raidWorldDrawingViewport(static_cast<int>(screenX),static_cast<int>(screenY),1280,720);
     ASSERT_TRUE(SDL_SetRenderViewport(renderer,&referenceViewport));
     ui_raid_search::drawWorld(renderer,A::text(*app),rows,choice,view,avatar);
     ASSERT_TRUE(SDL_SetRenderViewport(renderer,nullptr));
-    if(target) {
-      ASSERT_TRUE(SDL_SetRenderTarget(renderer,nullptr));clear();
-      ASSERT_TRUE(SDL_RenderTexture(renderer,target.get(),nullptr,nullptr));
-    }
+    endLogicalReference(target);
     ASSERT_TRUE(SDL_RenderPresent(renderer));const auto reference=glyphs();
     save("corpse-reference-label-"+std::to_string(size.width)+"-"+uiLanguageCode(language));
     EXPECT_GT(std::count(reference.begin(),reference.end(),true),30);

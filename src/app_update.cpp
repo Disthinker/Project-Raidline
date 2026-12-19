@@ -1,5 +1,6 @@
 #include "developer_test_range.h"
 #include "app.h"
+#include "vfx_town_survival.h"
 #include "app_view_support.h"
 #include "authored_player_sprite.h"
 #include "content_registry.h"
@@ -21,8 +22,17 @@ void App::update(float deltaTime)
     const auto oldState=gameFlow_.state();
     updateGame(deltaTime);
     if (oldState==GameFlowState::Base && gameFlow_.state()!=oldState)
+    {
         gameAudio_.townSupply().clear();
-    gameAudio_.townSupply().setPaused(!supplySimulated_ || !windowHasInputFocus_ || pauseMenu_.isOpen());
+        gameAudio_.survival().clear();
+        if (survivalVfx_) survivalVfx_->clear();
+        survivalCabinet_=-1;
+    }
+    // Inventory freezes simulation, not the sound of a committed transaction.
+    const bool inventoryOnly=gameFlow_.state()==GameFlowState::Base && inventoryOverlayState_.isOpen();
+    const bool paused=(!supplySimulated_ && !inventoryOnly) || !windowHasInputFocus_ || pauseMenu_.isOpen();
+    gameAudio_.survival().setPaused(paused,inventoryOnly);
+    gameAudio_.townSupply().setPaused(paused,inventoryOnly);
     updateFieldKitMotion(deltaTime);
     if (!poseSampled_)
     {
@@ -54,6 +64,7 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         currentMuzzle_.reset();
         muzzleSpace_.clear();
         raidBloodVfx_.clear();
+        raidVisibilityV6_.reset();
     }
     if (scene == GameFlowState::Raid && deltaTime > 0.F) {
         const auto &world = gameSession_.world();
@@ -76,7 +87,7 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         }
         // Scene effects advance once, even when no held-item artwork is available.
         samplePlayerMuzzle(deltaTime);
-        if (playerWeaponLayer_.valid() && scene==GameFlowState::Raid) sampleFieldFootfall(input,deltaTime);
+        if (playerWeaponLayer_.valid() && deltaTime>0) sampleFieldFootfall(input,deltaTime);
     }
 }
 

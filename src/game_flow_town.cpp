@@ -84,7 +84,7 @@ std::string progressText(float seconds,float duration)
 
 bool townHomeRoom(std::string_view id)
 {
-    return id.starts_with("home_plot.");
+    return townScene(id).search==TownSearch::Homestead;
 }
 }
 
@@ -187,10 +187,10 @@ bool GameFlow::townSupplyContext() const
 {
     if (state_!=GameFlowState::Base || !activeTown(baseWorld_) || activeBaseFacility_ ||
         baseWorld_.baseDefenseActive() || townTowing_) return false;
-    if (const auto *room=baseWorld_.townRoom()) return room->id=="food";
+    if (const auto *room=baseWorld_.townRoom()) return interactiveTownRoom(room->id);
     if (const auto *door=baseWorld_.nearbyTownDoor()) {
         const auto *owner=baseWorld_.townDoorRoom(*door);
-        return owner && owner->id=="food";
+        return owner && interactiveTownRoom(owner->id);
     }
     const auto &profile=gameSession_.profile();
     return !profile.homeFounding.town.returnedFood && atHomeCore(baseWorld_,profile);
@@ -207,14 +207,14 @@ std::string GameFlow::townInteractionPrompt() const
         return std::string("按住 E ")+workLabel(town.clearanceSeconds)+progressText(town.clearanceSeconds+townClearRemainder_,kHomeTownClearTotalSeconds);
     if (townTowing_) return "E 松开牵引设备";
     if (const auto *door=baseWorld_.nearbyTownDoor()) {
-        if (room) return std::string(room->id=="food" ? "F 从" : "E 从")+std::string(door->name)+"离开";
+        if (room) return std::string(interactiveTownRoom(room->id) ? "F 从" : "E 从")+std::string(door->name)+"离开";
         if (const auto *owner=baseWorld_.townDoorRoom(*door)) {
             if (townHomeRoom(owner->id) && profile.homeFounding.established && owner->id!=baseWorld_.plotId())
                 return "院门已锁 · 公共路通行";
-            return std::string(owner->id=="food" ? "F 进入" : "E 进入")+std::string(owner->name)+" · "+std::string(door->name);
+            return std::string(interactiveTownRoom(owner->id) ? "F 进入" : "E 进入")+std::string(owner->name)+" · "+std::string(door->name);
         }
     }
-    if (room && room->id=="food") return townSupplyPrompt();
+    if (room && interactiveTownRoom(room->id)) return townSupplyPrompt();
     if (room && room->id==baseWorld_.plotId()) {
         if (canReach(baseWorld_,room->searchPoint)) return "E 打开家用仓库";
         if (room->id=="home_plot.town_b" && !town.freightRoomRestored && canReach(baseWorld_,kHomeTownWarehouseAnnex))
@@ -222,9 +222,10 @@ std::string GameFlow::townInteractionPrompt() const
     }
     if (!room && canReach(baseWorld_,kHomeTownMarketStall))
         return town.depletedRooms.contains("market") ? "摊位已搜空" : "按住 E 搜寻集市摊位"+progressText(townHoldSeconds_,.7F);
-    if (room && !townHomeRoom(room->id) && canReach(baseWorld_,room->searchPoint))
+    if (room && townScene(room->id).search==TownSearch::Cache && canReach(baseWorld_,room->searchPoint))
         return town.depletedRooms.contains(std::string(room->id)) ? "已搜空" : "按住 E 搜寻"+std::string(room->searchName)+progressText(townHoldSeconds_,room->id=="police" ? 2.5F : .7F);
-    if (!room && !town.returnedFood && atHomeCore(baseWorld_,profile)) return "F 带粮入库";
+    if (!room && !town.returnedFood && atHomeCore(baseWorld_,profile))
+        return needsTownEmergencyMeal(profile) ? "F 领取应急口粮到随身装备（仅一次）" : "F 带粮入库";
     if (!room && canReach(baseWorld_,town.deviceRepaired ? town.devicePosition : kFactoryDevice,kTowReach))
         return town.deviceRepaired ? "E 牵引设备 · 经厂前宽路去东口" : town.depletedRooms.contains("factory")
             ? "按住 E 修复牵引设备"+progressText(townHoldSeconds_,2.F) : "先到厂内搜寻设备操作台";
@@ -251,6 +252,7 @@ void GameFlow::updateTownAction(BaseInput &input,float seconds)
         return;
     }
     cancelTownSupply();
+    supplyPreferred_=-1;
     if (townTowing_) {
         input.sprint=false;
         input.movementSpeedMultiplier=std::min(input.movementSpeedMultiplier,.72F);
@@ -304,7 +306,7 @@ void GameFlow::updateTownAction(BaseInput &input,float seconds)
             townNotice_=gameSession_.restoreTownWarehouse({kHomeTownWarehouseAnnex.x,kHomeTownWarehouseAnnex.y+192.F}).message;
             townHoldSeconds_=0;
         }
-    } else if ((room && !townHomeRoom(room->id) && canReach(baseWorld_,room->searchPoint)) ||
+    } else if ((room && townScene(room->id).search==TownSearch::Cache && canReach(baseWorld_,room->searchPoint)) ||
                (!room && canReach(baseWorld_,kHomeTownMarketStall))) {
         const auto cache=room ? room->id : std::string_view("market");
         if (town.depletedRooms.contains(std::string(cache))) return;

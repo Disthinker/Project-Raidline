@@ -2,6 +2,8 @@
 #include "test_temp_directory.h"
 #include "app.h"
 #include "ui_app_persistence_wait.h"
+#include "home_town_progress.h"
+#include "home_founding_domain.h"
 #include "ui_localization.h"
 #include "alpha_content_ids.h"
 
@@ -637,4 +639,28 @@ TEST(UiItemContextLayoutTest, NewLabelsHaveChineseTranslations) {
     EXPECT_EQ(localizeUiText(UiLanguage::SimplifiedChinese, "ITEM ACTION NO LONGER AVAILABLE"),
               "物品状态已变化，请重新打开菜单");
 }
+}
+
+TEST(TownSurvivalUi, TownUseAppearsOnlyOnCarriedFoodAndDrinks) {
+    const auto &registry=publishedContentRegistry();
+    auto p=makeNewHomeProfile("town-provision-ui",registry,kFixedHomeTownLayout);
+    for (const auto *name:{"item.loot.canned_meal","item.loot.sealed_water","item.loot.cola_basic",
+                          "item.loot.cleaning_supplies"}) {
+        const auto &item=registry.item(ItemDefinitionId{name});
+        ASSERT_TRUE(storeTownLoot(p,registry,item,1));
+        AssetInstanceId id{};
+        for (const auto &[key,a]:p.assets.records()) if (a.definitionId==item.definitionId) id=key;
+        ASSERT_NE(id,0U);
+        const auto hasUse=[&](bool raid) {
+            const auto actions=projectUiItemActions(p,registry,id,raid);
+            return std::any_of(actions.begin(),actions.end(),[](const auto &action) {
+                return action.id==UiItemAction::ConsumeProvision;
+            });
+        };
+        EXPECT_EQ(hasUse(false),std::string_view{name}!="item.loot.cleaning_supplies");
+        EXPECT_FALSE(hasUse(true));
+        p.assets.findMutable(id)->location=StoredAssetLocation{ProfileContainerId::stash(),{0,0}};
+        EXPECT_FALSE(hasUse(false));
+        ASSERT_TRUE(p.assets.erase(id));
+    }
 }

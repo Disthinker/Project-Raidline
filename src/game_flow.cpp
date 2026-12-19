@@ -307,7 +307,7 @@ BaseGroundAccess GameFlow::baseGroundAccess() const noexcept
         84.0F};
     if (const auto *room=baseWorld_.townRoom()) {
         access.townRoomId=room->id;
-        if (room->id=="food" && !townSupplyLineOfSight(playerCenter, drop,
+        if (!townGroundReachable(room->id,playerCenter,drop,
                 gameSession_.profile().homeFounding.town.supply.doorOpen))
             access.dropPosition=playerCenter;
     }
@@ -575,12 +575,11 @@ std::vector<BaseGroundAssetProjection> GameFlow::baseGroundAssets() const
     auto projected = projectBaseGroundAssets(
         gameSession_.profile(),
         RegionalBaseSiteDefinitionId{baseWorld_.siteDefinitionId()}, baseGroundAccess().townRoomId);
-    if (const auto *room = baseWorld_.townRoom(); room && room->id == "food")
-    {
-        const auto center = baseGroundAccess().playerCenter;
-        const auto open = gameSession_.profile().homeFounding.town.supply.doorOpen;
-        std::erase_if(projected, [&](const auto &asset) {
-            return !townSupplyLineOfSight(center, asset.position, open);
+    if (const auto *room=baseWorld_.townRoom()) {
+        const auto center=baseGroundAccess().playerCenter;
+        const bool open=gameSession_.profile().homeFounding.town.supply.doorOpen;
+        std::erase_if(projected,[&](const auto &asset) {
+            return !townGroundReachable(room->id,center,asset.position,open);
         });
     }
     return projected;

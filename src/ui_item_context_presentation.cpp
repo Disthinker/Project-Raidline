@@ -1,4 +1,5 @@
 #include "ui_item_context_presentation.h"
+#include "home_town_progress.h"
 #include "ui_item_details_presentation.h"
 #include "medical_domain.h"
 #include "weapon_ammo_domain.h"
@@ -137,6 +138,9 @@ std::vector<UiItemActionEntry> projectUiItemActions(
         result = {{UiItemAction::HelmetDetails, "HELMET DETAILS"}};
     else if (definition.definitionId == kFreightCrateKeyId)
         result = {{UiItemAction::FreightKeyDetails, "FREIGHT CRATE KEY DETAILS"}};
+    if (!inRaid && townProvisionAvailable(profile,id))
+        result.push_back({UiItemAction::ConsumeProvision,
+            townProvisionIsDrink(asset->definitionId.value()) ? "饮用" : "食用"});
     if (inRaid && profile.pendingRaid && profile.pendingRaid->backpackRecoveryEnabled &&
         equippedAsset(profile, EquipmentSlotKind::Backpack) == id)
         result.push_back({UiItemAction::DropBackpack, "DROP BACKPACK"});

@@ -324,6 +324,7 @@ add_library(raidline_domain STATIC
     src/base_wish_expedition.cpp
     src/home_founding_domain.cpp
     src/home_town_progress.cpp
+    src/player_survival.cpp
     src/home_town_supply.cpp
     src/home_town_rooms.cpp
     src/home_founding_domain.h
@@ -611,6 +612,10 @@ add_library(raidline_sdl_client STATIC
     src/app_base_scene.cpp
     src/app_base_construction.cpp
     src/app_home_town.cpp
+    src/town_survival_art.cpp
+    src/ui_town_survival.cpp
+    src/vfx_town_survival.cpp
+    src/town_survival_sound.cpp
     src/town_supply_art.cpp
     src/town_supply_weather.cpp
     src/app_home_supply.cpp
@@ -734,6 +739,7 @@ add_library(raidline_sdl_client STATIC
     src/ui_field_canvas.h
     src/ui_field_ledger.h
     src/app_field_kit.cpp
+    src/ui_field_item_info.cpp
     src/app_weapon_details.cpp
 )
 find_package(Freetype REQUIRED)
@@ -799,6 +805,6 @@ include(cmake/RaidlineTests.cmake)
 target_sources(ClientUiTests PRIVATE tests/test_app_home_supply.cpp)
 target_sources(BaseUiTests PRIVATE tests/test_town_supply_art.cpp tests/test_town_supply_weather.cpp)
 target_sources(GameAudioTest PRIVATE tests/test_town_supply_sound.cpp)
-target_sources(BaseServiceTests PRIVATE tests/test_home_town_first_supply.cpp)
+target_sources(BaseServiceTests PRIVATE tests/test_home_town_first_supply.cpp tests/test_player_survival.cpp)
 target_sources(BaseSimulationTests PRIVATE tests/test_home_town_supply_space.cpp)
 target_sources(SessionServiceTests PRIVATE tests/test_home_town_supply_flow.cpp)

@@ -28,8 +28,10 @@ layoutProfileCompartments(const ItemDefinition &definition, float startX,
                           float startY, float maximumX, float cellSize,
                           bool useSingleBackpackLabel);
 
-// Client-only projection. Only warehouse views follow isolated storage pages;
-// other containers retain their continuous physical dimensions.
+// Continuous carried grids have no page edge. Dividers on every paged grid
+// must fall between whole footprints, even for pre-existing return crates.
+[[nodiscard]] InventoryGridSize wholeItemWindow(const ProfileState &profile,
+    const ContentRegistry &content, ProfileContainerId container);
 struct ProfileInventoryViewport
 {
     InventoryGridSize size{};

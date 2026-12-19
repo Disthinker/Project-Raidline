@@ -1,6 +1,7 @@
 #include "test_software_render_target.h"
 #include "test_temp_directory.h"
 #include "app.h"
+#include "app_inventory_layout.h"
 #include "authored_player_sprite.h"
 #include "ui_app_persistence_wait.h"
 #include "alpha_content_ids.h"
@@ -600,6 +601,67 @@ TEST_F(InventoryPresentationUiTest,
     pointer(InventoryPointerEventType::LeftButtonUp, {836.0F, 138.5F});
     EXPECT_EQ(profile().revision, revision + 1);
 }
+TEST(InventoryWholePageTest, OldReturnsAndRotatedLootAppearAndRespondOnExactlyOnePage)
+{
+    using namespace raidline::view;
+    const auto &content=publishedContentRegistry();
+    auto profile=makeNewAlphaProfile("whole-pages",content);
+    profile.assets=AssetRegistry{};
+    const auto bin=ProfileContainerId::baseIntake();
+    const auto &def=content.item(alpha_content::rifle);
+    const auto a=profile.assets.create(def,StoredAssetLocation{bin,{7,0}});
+    const auto b=profile.assets.create(def,StoredAssetLocation{bin,{0,7}});
+    profile.assets.findMutable(b)->orientation=ItemOrientation::Degrees90;
+    const auto fingerprint=profileStateFingerprint(profile);
+    ProfileInventoryPresentation state;
+    state.returns=true;
+    auto viewport=*profileGridViews(profile,true,{},&state).front().viewport;
+    ASSERT_TRUE(viewport.isolatedPages);
+    ASSERT_NE(viewport.window.width,8);
+    ASSERT_NE(viewport.window.height,8);
+    for (const auto id:{a,b}) {
+        int hits=0;
+        std::string pageCounts;
+        const auto *asset=profile.assets.find(id);
+        const auto start=std::get<StoredAssetLocation>(asset->location).origin;
+        const auto shape=inventoryFootprint(def,asset->orientation);
+        for (int n=0;n<viewport.pageCount();++n) {
+            viewport.selectPage(n);
+            state.remember(bin,viewport.origin);
+            const auto grid=profileGridViews(profile,true,{},&state).front();
+            const auto rect=grid.viewport->bounds(start,shape);
+            const SDL_FRect body{rect.x,rect.y,rect.width,rect.height};
+            if (body.x>=grid.clip->x+grid.clip->w || body.x+body.w<=grid.clip->x ||
+                body.y>=grid.clip->y+grid.clip->h || body.y+body.h<=grid.clip->y) {
+                pageCounts+="0,0 ";
+                continue;
+            }
+            int count=0;
+            for (int row=0;row<shape.height;++row)
+                for (int col=0;col<shape.width;++col) {
+                    auto hit=profileAssetHitAt(profile,{body.x+(col+.5F)*body.w/shape.width,
+                        body.y+(row+.5F)*body.h/shape.height},true,{},&state);
+                    if (hit && hit->asset->instanceId==id) ++count;
+                }
+            EXPECT_EQ(count,shape.width*shape.height);
+            pageCounts+=std::to_string(shape.width*shape.height)+","+std::to_string(count)+" ";
+            ++hits;
+            EXPECT_GE(body.x,grid.clip->x);
+            EXPECT_GE(body.y,grid.clip->y);
+            EXPECT_LE(body.x+body.w,grid.clip->x+grid.clip->w);
+            EXPECT_LE(body.y+body.h,grid.clip->y+grid.clip->h);
+            for (const float r:{.1F,.9F}) {
+                auto hit=profileAssetHitAt(profile,{body.x+r*body.w,body.y+r*body.h},true,{},&state);
+                ASSERT_TRUE(hit);
+                EXPECT_EQ(hit->asset->instanceId,id);
+            }
+        }
+        RecordProperty(id==a?"horizontal":"vertical",pageCounts);
+        EXPECT_EQ(hits,1);
+    }
+    EXPECT_EQ(fingerprint,profileStateFingerprint(profile));
+}
+
 TEST_F(InventoryPresentationUiTest, PageEdgeRejectsWholeAndRotatedFootprints)
 {
     const auto fingerprint = profileStateFingerprint(profile());
@@ -868,7 +930,7 @@ TEST_F(InventoryPresentationUiTest, LegacyStorageIsWithdrawOnlyAndHidesAfterLast
     click({1190.0F, 76.0F});
     EXPECT_FALSE(A::view(*app).legacyOverflow);
 }
-TEST_F(InventoryPresentationUiTest, LegacyHoverKeepsDraggedSourceAndContinuousOldItemsCanBeLocated)
+TEST_F(InventoryPresentationUiTest, LegacyHoverKeepsSourceAndOldItemsAreLocatedWholeWithoutPanning)
 {
     auto p = profile();
     const auto oldRifle = p.assets.create(
@@ -885,14 +947,27 @@ TEST_F(InventoryPresentationUiTest, LegacyHoverKeepsDraggedSourceAndContinuousOl
     ASSERT_TRUE(A::gesture(*app).source());
     EXPECT_EQ(A::gesture(*app).source()->instanceId, rifle);
     A::cancel(*app);
+    // The old coordinate used to open a context menu on a clipped piece.
     A::right(*app, {1159.75F, 541.0F});
+    ASSERT_FALSE(A::menu(*app));
+    const auto bin=ProfileContainerId::legacyOverflow();
+    const auto vp=raidline::view::profileGridViews(profile(),true,{},&A::view(*app)).front().viewport;
+    ASSERT_TRUE(vp);
+    ASSERT_TRUE(vp->isolatedPages);
+    const auto shape=inventoryFootprint(publishedContentRegistry().item(alpha_content::rifle),
+                                        ItemOrientation::Degrees0);
+    auto reveal=*vp;
+    reveal.reveal({6,7},shape);
+    ASSERT_GT(reveal.page(),0);
+    page(reveal.page());
+    EXPECT_EQ(A::view(*app).originFor(bin),reveal.origin);
+    const auto cell=reveal.bounds({6,7},shape);
+    A::right(*app,{cell.x+cell.width-1,cell.y+cell.height-1});
     ASSERT_TRUE(A::menu(*app));
-    EXPECT_EQ(A::menu(*app)->instanceId, oldRifle);
-    page(1); // Closes the menu, retaining access to the old item's other cells.
-    click({836.0F, 541.0F});
-    EXPECT_TRUE(A::view(*app).returnContainer);
-    EXPECT_EQ(*A::view(*app).returnContainer,
-              ProfileContainerId::legacyOverflow());
+    EXPECT_EQ(A::menu(*app)->instanceId,oldRifle);
+    page(-1);
+    EXPECT_FALSE(A::menu(*app));
+    EXPECT_FALSE(A::view(*app).returnContainer);
     EXPECT_EQ(profileStateFingerprint(profile()), fingerprint);
 }
 TEST_F(InventoryPresentationUiTest,

@@ -126,10 +126,9 @@ void App::describeProfileInventoryDestination(AssetInstanceId id,
              location.container.ownerAssetId ||
          equippedAsset(profile, EquipmentSlotKind::Backpack) ==
              location.container.ownerAssetId);
-    const auto width = personal ? 9 : 8;
-    const int page =
-        location.origin.y / 8 * ((size.width + width - 1) / width) +
-        location.origin.x / width + 1;
+    const auto window=personal?size:wholeItemWindow(profile,publishedContentRegistry(),location.container);
+    const int page=location.origin.y/window.height*((size.width+window.width-1)/window.width)+
+        location.origin.x/window.width+1;
     const char *container =
         location.container.kind == ProfileContainerKind::Stash ? "STASH"
         : location.container.kind == ProfileContainerKind::LegacyOverflow
@@ -178,7 +177,8 @@ bool App::handleProfilePresentationEvent(
                 source ? std::optional<AssetInstanceId>{source->instanceId}
                        : std::nullopt,
                 external, &profilePresentation_, activeProfileCanvas(),
-                raid && external ? &gameSession_ : nullptr));
+                raid && external ? &gameSession_ : nullptr,
+                visual ? std::optional{visual->footprint} : std::nullopt));
     };
     if (press && !profileInventoryInteraction_.pointerGestureActive())
     {
@@ -311,7 +311,10 @@ bool App::handleProfilePresentationEvent(
         auto viewport = *selected->viewport;
         if (pageDelta || restorePage)
             viewport.selectPage(viewport.page() + pageDelta);
-        else
+        else if (viewport.isolatedPages && selected->container.kind!=ProfileContainerKind::Stash) {
+            const auto step=navigation->columns!=0?navigation->columns:navigation->rows;
+            viewport.selectPage(viewport.page()+(step>0?1:step<0?-1:0));
+        } else
             viewport.pan(navigation->columns, navigation->rows);
         profilePresentation_.remember(selected->container, viewport.origin);
         profilePresentation_.returnContainer.reset();
@@ -656,6 +659,7 @@ void App::handleProfileContextMenuClick(MousePosition position, bool inRaid) {
         return;
     }
     case UiItemAction::UnloadMagazine:
+    case UiItemAction::ConsumeProvision:
     case UiItemAction::UseMedical:
     case UiItemAction::ChamberRound:
         executeProfileContextAction(id, inRaid);

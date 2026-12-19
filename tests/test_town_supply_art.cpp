@@ -3,6 +3,8 @@
 #include "home_founding_types.h"
 #include "home_town_rooms.h"
 #include "town_supply_art.h"
+#include "town_reveal.h"
+#include "town_survival_art.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3_image/SDL_image.h>
@@ -144,6 +146,64 @@ TEST_F(TownSupplyArtPackTest, UnlockingOrBreakingDoesNotDiscloseStockUntilCrossi
     }
 }
 
+TEST_F(TownSupplyArtPackTest, DayAgesNativeMaterialsButPreservesSearchStatesPrivacyAndCleanRestores)
+{
+    HomeTownSupply supply;
+    supply.doorOpen=true;
+    const Vec2 hall{292,274}, stock{292,270};
+    const auto render=[&](std::uint64_t day, Vec2 center) {
+        EXPECT_TRUE(art.drawInterior(renderer.get(),supply,center,day));
+        return pixels();
+    };
+    const auto changed=[](const Frame &a,const Frame &b,SDL_Rect area) {
+        int count=0;
+        for (int y=area.y;y<area.y+area.h;++y) for (int x=area.x;x<area.x+area.w;++x) {
+            const int p=y*2*width+x*2;
+            if (a[p]!=b[p]) ++count;
+        }
+        return count;
+    };
+    const auto clean=render(0,hall);
+    const auto stockClean=render(0,stock);
+    const auto young=render(14,hall);
+    const auto late=render(59,hall);
+    EXPECT_GT(changed(clean,young,{20,81,108,25}),0);
+    EXPECT_GT(changed(young,late,{20,81,108,25}),0);
+    EXPECT_GT(changed(clean,late,{181,125,52,12}),0);
+    EXPECT_GT(changed(clean,late,{73,160,17,59}),0);
+    EXPECT_GT(changed(clean,late,{69,107,45,6}),0);
+    EXPECT_GT(changed(clean,late,{246,167,66,9}),0);
+    EXPECT_EQ(changed(clean,late,{181,92,25,29}),0);
+    EXPECT_EQ(changed(clean,late,{284,92,25,29}),0);
+    EXPECT_EQ(changed(clean,late,{12,11,166,63}),0);
+    EXPECT_EQ(changed(clean,late,{87,243,40,16}),0);
+    EXPECT_TRUE(render(600,hall)==late);
+    const auto revealed=render(59,stock);
+    EXPECT_GT(changed(stockClean,revealed,{22,19,41,46}),0);
+    EXPECT_GT(changed(stockClean,revealed,{121,19,45,44}),0);
+    for (std::size_t i=0;i<6;++i) {
+        supply.opened[i]=true;
+        const auto opened=render(59,stock);
+        EXPECT_TRUE(opened!=revealed);
+        supply.known[i]=true;
+        EXPECT_TRUE(opened==render(59,stock));
+        supply.remaining[i]=0;
+        const auto empty=render(59,stock);
+        EXPECT_TRUE(empty!=opened && empty!=revealed);
+        if (i>=4) EXPECT_TRUE(late==render(59,hall));
+        supply={};
+        supply.doorOpen=true;
+    }
+    EXPECT_TRUE(late==render(59,hall));
+    EXPECT_TRUE(clean==render(0,hall));
+    EXPECT_TRUE(young==render(14,hall));
+    EXPECT_TRUE(late==render(59,hall));
+    TownSupplyArt fresh;
+    ASSERT_TRUE(fresh.load(renderer.get(),root));
+    ASSERT_TRUE(fresh.drawInterior(renderer.get(),supply,hall,59));
+    EXPECT_TRUE(late==pixels());
+}
+
 TEST_F(TownSupplyArtPackTest, ShelfAndLintelOnlyCoverActorsBehindTheirDepth)
 {
     HomeTownSupply s;
@@ -214,7 +274,7 @@ TEST_F(TownSupplyArtPackTest, FacadeStaysSouthOfTheRoadAndWithinTheStoreFrontage
     ASSERT_TRUE(SDL_RenderClear(renderer.get()));
     const auto before = pixels();
     const auto door = findHomeTownRoom("food")->doors.front().outdoorPoint;
-    const SDL_Rect viewport{-2450,-3700,12800,7200};
+    const SDL_Rect viewport{-2450,-3900,12800,7200};
     ASSERT_TRUE(SDL_SetRenderViewport(renderer.get(),&viewport));
     ASSERT_TRUE(art.drawStreet(renderer.get(),door));
     const auto after = pixels();
@@ -222,11 +282,14 @@ TEST_F(TownSupplyArtPackTest, FacadeStaysSouthOfTheRoadAndWithinTheStoreFrontage
     for (int y = 0; y < height; ++y)
         for (int x = 0; x < width; ++x) {
             if (before[y*width+x] == after[y*width+x]) continue;
-            if (y+3700 < 3780 || y+3700 >= 3990 || x+2450 < 2565 || x+2450 >= 3013)
-                FAIL() << "outside storefront at " << x+2450 << "," << y+3700;
+            if (y+3900 < 3980 || y+3900 >= 4380 || x+2450 < 2565 || x+2450 >= 3013)
+                FAIL() << "outside storefront at " << x+2450 << "," << y+3900;
             ++changed;
         }
-    EXPECT_EQ(changed,448U*210U);
+    EXPECT_GT(changed,448U*385U);
+    EXPECT_NE(before[120*width+320],after[120*width+320]); // roof
+    EXPECT_NE(before[465*width+335],after[465*width+335]); // door
+    EXPECT_EQ(before[490*width+335],after[490*width+335]); // no old slab
 }
 
 TEST_F(TownSupplyArtPackTest, SpriteClipKeepsLitShelfAndExtendedGunInsideTheOriginalLens)
@@ -246,7 +309,7 @@ TEST_F(TownSupplyArtPackTest, SpriteClipKeepsLitShelfAndExtendedGunInsideTheOrig
             ++calls;
             EXPECT_TRUE(SDL_SetRenderDrawColor(r,255,0,255,255));
             EXPECT_TRUE(SDL_RenderFillRect(r,&gunAndBody));
-        }));
+        },false));
         EXPECT_GT(calls,0);
         SDL_Rect afterClip{};
         ASSERT_TRUE(SDL_GetRenderClipRect(r,&afterClip));
@@ -258,6 +321,12 @@ TEST_F(TownSupplyArtPackTest, SpriteClipKeepsLitShelfAndExtendedGunInsideTheOrig
         EXPECT_EQ(frame[index(160,348)],lit[index(160,348)]); // no bright re-stamp
         EXPECT_NE(frame[index(106,348)],lit[index(106,348)]); // gun beyond the body
         EXPECT_EQ(frame[index(80,348)],lit[index(80,348)]);   // outside the lens
+        ASSERT_TRUE(art.clipAvatar(r,{}, {164,344},[&] {
+            SDL_RenderFillRect(r,&gunAndBody);
+        },true));
+        auto revealed=pixels();
+        EXPECT_NE(revealed[index(160,348)],lit[index(160,348)]);
+        EXPECT_EQ(revealed[index(80,348)],lit[index(80,348)]);
     }
     ASSERT_TRUE(SDL_SetRenderScale(r,1.F,1.F));
     ASSERT_TRUE(SDL_SetRenderClipRect(r,nullptr));
@@ -270,7 +339,7 @@ TEST_F(TownSupplyArtPackTest, SpriteClipKeepsLitShelfAndExtendedGunInsideTheOrig
         ASSERT_TRUE(art.clipAvatar(r,s,center,[&] {
             EXPECT_TRUE(SDL_SetRenderDrawColor(r,255,0,255,255));
             EXPECT_TRUE(SDL_RenderFillRect(r,nullptr));
-        }));
+        },false)); // Reference hard clipping when reveal is explicitly disabled.
         EXPECT_FALSE(SDL_RenderClipEnabled(r));
         const auto frame = pixels();
         if (center.x == 90) {
@@ -281,4 +350,127 @@ TEST_F(TownSupplyArtPackTest, SpriteClipKeepsLitShelfAndExtendedGunInsideTheOrig
         }
     }
 }
+TEST_F(TownSupplyArtPackTest, PartitionDitherActuallyReplacesWallInkAndPreservesOtherRooms)
+{
+    auto *r=renderer.get();
+    TownSurvivalArt interiors;
+    ASSERT_TRUE(interiors.load(r,root.parent_path().parent_path().parent_path()/"town_survival/v1/art"));
+    for (const auto id : {std::string_view{"house"},std::string_view{"clothes"}}) {
+        SCOPED_TRACE(id);
+        const Vec2 p=id=="house" ? Vec2{486,250} : Vec2{488,202};
+        ASSERT_TRUE(interiors.interior(r,id,p));
+        const auto before=pixels();
+        TownReveal pose;
+        TownFade fade;
+        pose.fade=&fade;
+        pose.prepare=true;
+        pose.ink={{int(p.x)-12,int(p.y)-34,24,70}};
+        ASSERT_TRUE(interiors.clipAvatar(r,id,p,[]{},&pose));
+        ASSERT_TRUE(fade.touching);
+        interiors.revealFloor(r,id,fade.holes);
+        const auto after=pixels();
+        std::vector<bool> holes(after.size());
+        for(const auto &h:fade.holes)
+            for(int y=h.y;y<h.y+h.h;++y)
+                for(int x=h.x;x<h.x+h.w;++x) holes.at(y*width+x)=true;
+        int changed=0;
+        for(size_t i=0;i<after.size();++i) {
+            if(after[i]==before[i]) continue;
+            ASSERT_TRUE(holes[i]);
+            ++changed;
+        }
+        // A transparent floor hole would leave the partition fully opaque
+        // even though the mask is valid and the actor is visible.
+        EXPECT_GT(changed,500);
+        const int sample=int(p.y)*width+int(p.x)+12;
+        EXPECT_NE(after[sample],before[sample]);
+    }
+}
+
+TEST_F(TownSupplyArtPackTest, StockPartitionAndLintelRevealOnlyLocalBodyAndKeepRoomPrivate)
+{
+    auto *r = renderer.get();
+    for (bool broken : {false,true}) {
+        HomeTownSupply supply;
+        supply.doorOpen=true;
+        supply.doorBroken=broken;
+        for (Vec2 p : {Vec2{90,160}, Vec2{292,210}, Vec2{164,330}}) {
+            SCOPED_TRACE(p.x);
+            ASSERT_TRUE(townSupplyPositionValid(p,true));
+            TownFade fade;
+            TownReveal pose;
+            pose.fade=&fade;
+            pose.prepare=true;
+            const int x=int(p.x), y=int(p.y);
+            const auto tick=[&] {
+                fade.tick(1.F/60);
+                ASSERT_TRUE(art.clipAvatar(r,supply,p,[]{},true,&pose));
+            };
+            // A weapon extending into the obstacle cannot trigger a reveal.
+            pose.ink={{x-6,y-110,12,4}};
+            tick();
+            ASSERT_TRUE(fade.holes.empty());
+            pose.ink={{x-10,y-34,20,70}};
+            for(int k=0;k<6;++k) tick();
+            EXPECT_TRUE(fade.touching);
+            EXPECT_NEAR(fade.level,1.F,1.e-5F);
+            ASSERT_FALSE(fade.holes.empty());
+            const auto stable=fade.holes;
+            ASSERT_TRUE(art.clipAvatar(r,supply,p,[]{},true,&pose));
+            ASSERT_EQ(stable.size(),fade.holes.size());
+            for (size_t i=0;i<stable.size();++i) {
+                EXPECT_TRUE(SDL_RectsEqual(&stable[i],&fade.holes[i]));
+                EXPECT_GE(stable[i].x,x-66);
+                EXPECT_LE(stable[i].x+stable[i].w,x+66);
+            }
+            pose.prepare=false;
+            ASSERT_TRUE(SDL_SetRenderDrawColor(r,11,13,17,255));
+            ASSERT_TRUE(SDL_RenderClear(r));
+            const auto lit=pixels();
+            ASSERT_TRUE(art.clipAvatar(r,supply,p,[&]{
+                SDL_SetRenderDrawColor(r,255,0,255,255);
+                SDL_RenderFillRect(r,nullptr);
+            },true,&pose));
+            const auto actual=pixels();
+            for(const auto h:stable)
+                EXPECT_NE(actual[h.y*width+h.x],lit[h.y*width+h.x]);
+            if(x==292){
+                EXPECT_NE(actual[178*width+294],lit[178*width+294]);
+            }
+            if(x==90){
+                EXPECT_NE(actual[188*width+90],lit[188*width+90]);
+                EXPECT_EQ(actual[188*width+198],lit[188*width+198]);
+            }
+            pose.prepare=true;
+            pose.ink={{x-6,y-110,12,4}};
+            for(int k=0;k<9;++k) tick();
+            EXPECT_TRUE(fade.holes.empty());
+        }
+        const Vec2 outside{292,274};
+        auto hidden=supply;
+        hidden.opened[4]=hidden.opened[5]=true;
+        hidden.remaining[4]=hidden.remaining[5]=0;
+        const auto view=[&](const HomeTownSupply &state){
+            draw(state,outside);
+            TownFade fade;
+            TownReveal pose;
+            pose.fade=&fade; pose.prepare=true; pose.ink={{282,240,20,70}};
+            EXPECT_TRUE(art.clipAvatar(r,state,outside,[]{},true,&pose));
+            art.revealFloor(r,"food",fade.holes);
+            return pixels();
+        };
+        EXPECT_TRUE(view(supply)==view(hidden));
+    }
+}
 } // namespace
+
+#include "vision_reference.h"
+TEST(TownSupplyArtTest, ForegroundCenterIsClearAndOuterWorldPatternRecovers) {
+    for(int y=0;y<4;++y) for(int x=0;x<4;++x) {
+        EXPECT_TRUE(vision::reveal(0,0,x,y));
+        EXPECT_FALSE(vision::reveal(0,0,x,y,1.,0.));
+        EXPECT_FALSE(vision::reveal(24,0,x,y));
+        EXPECT_EQ(vision::reveal(21,0,x,y),vision::reveal(21,0,x+4,y+4));
+    }
+    EXPECT_FALSE(vision::reveal(30,0,160,130,35./26.,.7777778F));
+}

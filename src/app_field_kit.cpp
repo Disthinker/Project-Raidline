@@ -1,5 +1,6 @@
 #include "app.h"
-#include "ui_raid_search.h"
+#include "ui_field_item_info.h"
+#include "ui_town_survival.h"
 #include "content_registry.h"
 #include "frontier_scene_projection.h"
 
@@ -21,14 +22,56 @@ void fill(SDL_Renderer *renderer, SDL_FRect box, SDL_Color c) {
     SDL_RenderFillRect(renderer,&box);
 }
 
-std::string fieldItemName(const ItemDefinition &def, UiLanguage lang, bool inRaid) {
-    if (inRaid && def.category==ItemCategory::Loot) {
-        const bool zh=lang==UiLanguage::SimplifiedChinese;
-        if (def.definitionId.value()=="item.loot.sealed_water") return zh?"饮用水":"Water";
-        if (def.definitionId.value()=="item.loot.toilet_paper") return zh?"卫生纸":"Paper";
-        if (!zh && def.definitionId==kFreightCrateSupplyId) return "Components";
-        if (!zh && def.definitionId.value()=="item.loot.scrap_parts") return "Scrap";
-    }
+std::string fieldItemName(const ItemDefinition &def, UiTextRenderer &text, float width) {
+    // The narrowest rotated footprint has 28 px of ink. Prefer the complete
+    // name where it fits. Do not derive an alias from a clipped UTF-8 prefix.
+    const auto lang=text.language();
+    const auto full=localizeUiText(lang,def.displayName);
+    if (!ui_town_survival::isProvisionIcon(def.definitionId.value()) &&
+        text.measure(full,12)<=width-4) return full;
+    struct Name { std::string_view id, zh, en; };
+    static constexpr Name names[]{
+        {"item.component.weapon_flashlight_basic", "枪灯", "Light"}, {"item.component.auxiliary_flashlight", "副手电", "Lamp"},
+        {"item.component.laser_indicator", "激光器", "Laser"}, {"item.battery.universal", "电池", "Cell"},
+        {"item.device.night_vision_basic", "夜视仪", "NVG"}, {"item.component.suppressor_5_45", "消音器", "Can"},
+        {"item.component.optic_1_5x_5_45", "1.5倍", "1.5x"}, {"item.component.optic_4x_5_45", "4倍镜", "4x"},
+        {"item.component.precision_barrel", "枪管", "Barrel"}, {"item.component.rail_handguard", "轨护木", "Rail"},
+        {"item.component.vertical_grip", "竖握把", "Grip"}, {"item.loot.book_basic", "旧书", "Book"},
+        {"item.loot.toilet_paper", "卫生纸", "Paper"}, {"item.ammunition.9mm_basic", "9mm弹", "9mm"},
+        {"item.ammunition.9mm_enhanced", "9mm+", "9mm+"}, {"item.ammunition.5_45x39_standard", "5.45弹", "5.45"},
+        {"item.ammunition.5_45x39_enhanced", "5.45+", "5.45+"}, {"item.ammunition.5_45x39_expanding", "扩张弹", "Expand"},
+        {"item.ammunition.7_62x51_standard", "7.62弹", "7.62"}, {"item.ammunition.7_62x51_enhanced", "7.62+", "7.62+"},
+        {"item.magazine.9mm_30", "9mm匣", "9 mag"}, {"item.magazine.9mm_15_pistol", "短弹匣", "15rd"},
+        {"item.magazine.5_45x39_30", "5.45匣", "5.45M"}, {"item.magazine.7_62x51_20", "7.62匣", "7.62M"},
+        {"item.magazine.7_62x51_100_box", "100发弹箱", "100-rd box"}, {"item.weapon.dmr_7_62x51_service", "精确步枪", "7.62 DMR"},
+        {"item.weapon.carbine_5_45_compact", "卡宾枪", "Carbine"}, {"item.medical.bandage_basic", "绷带", "Wrap"},
+        {"item.medical.bandage_roll_basic", "绷带卷", "Roll"}, {"item.medical.tourniquet_basic", "止血带", "TQ"},
+        {"item.medical.field_splint", "夹板", "Splint"}, {"item.medical.painkiller_basic", "止痛药", "Pills"},
+        {"item.maintenance.weapon_kit_basic", "修枪包", "Repair"}, {"item.maintenance.armor_kit_basic", "修甲包", "Patch"},
+        {"item.protective_gear.helmet_scout", "侦察盔", "Scout"}, {"item.protective_gear.helmet_heavy", "重型头盔", "Heavy helm"},
+        {"item.protective_gear.body_armor_light", "轻型护甲", "Light vest"}, {"item.loot.scrap_parts", "废零件", "Scrap"},
+        {"item.loot.electronics", "电子元件", "Electronics"}, {"item.loot.sealed_water", "饮用水", "Water"},
+        {"item.loot.canned_meal", "罐头", "Food"}, {"item.loot.cleaning_supplies", "清洁剂", "Soap"},
+        {"item.loot.compact_game_set", "游戏盒", "Game"}, {"item.loot.first_aid_stock", "急救品", "Aid"},
+        {"item.loot.industrial_fasteners", "紧固件", "Bolts"}, {"item.loot.copper_wire_spool", "铜线卷", "Wire"},
+        {"item.loot.machine_tool_set", "机修工具", "Tool set"}, {"item.loot.precision_components", "精密件", "Parts"},
+        {"item.loot.raw_intelligence_document", "情报", "Intel"}, {"item.loot.freight_crate_key", "钥匙", "Key"},
+        {"item.loot.armor_repair_blueprint", "蓝图", "Plan"}, {"item.intelligence.hospital_floorplan", "楼层图", "Map"},
+        {"item.loot.freight_breach_wedges", "破拆楔", "Wedge"}, {"item.throwable.frag_grenade_basic", "手雷", "Frag"},
+        {"item.throwable.smoke_canister", "烟雾弹", "Smoke"}, {"item.throwable.fire_bottle", "燃烧瓶", "Fire"},
+        {"item.utility.proximity_alarm", "警戒器", "Alarm"}, {"item.component.x_comp_grip", "竞锋柄", "X grip"},
+        {"item.component.g_mag25", "25发匣", "G25"}, {"item.component.s12k_mag10", "10发匣", "10rd"},
+        {"item.component.mp5_drum50", "弹鼓", "Drum"}, {"item.component.panoramic_red_dot", "红点镜", "Dot"},
+        {"item.component.ar_bastion_grip", "壁垒柄", "AR"}, {"item.component.stock_416_light", "轻枪托", "Stock"},
+        {"item.component.ak_service_grip", "AK柄", "AK"}, {"item.component.ak_mag30", "30发匣", "AK30"},
+        {"item.component.ak_mag40", "40发匣", "AK40"}, {"item.component.m14_mag20", "20发匣", "20rd"},
+        {"item.component.m14_tactical_frame", "M14架", "Frame"}, {"item.component.service_vertical_grip", "直握把", "V grip"},
+        {"item.component.lr01_scope", "LR-01", "LR-01"}, {"item.component.pkm_belt_box", "弹链箱", "Belt"},
+        {"item.loot.lockpick", "撬锁器", "Pick"}, {"item.medical.medkit_alpha", "急救包", "Medkit"},
+    };
+    const auto *entry=std::ranges::find(names,def.definitionId.value(),&Name::id);
+    if (entry!=std::end(names))
+        return std::string{lang==UiLanguage::SimplifiedChinese ? entry->zh : entry->en};
     return compactUiItemName(def,lang);
 }
 
@@ -81,17 +124,25 @@ void supplyMark(SDL_Renderer *renderer, SDL_FRect area, std::string_view id) {
         }
         block(10,7,2,1,brass); block(12,9,2,1,brass);
         block(1,7,3,3,0x9c4631); block(2,7,2,1,0xe2774c);
+    } else if (id=="item.loot.lockpick") {
+        block(1,2,12,2,ink); block(2,2,10,1,bone); block(11,1,2,2,bone);
+        block(0,1,6,4,ink); block(1,2,4,2,brass);
+        block(2,6,11,3,ink); block(3,7,9,1,0xc4c0b7); block(11,7,1,3,bone);
+        block(1,6,5,4,ink); block(2,7,3,2,0x88665a);
+    } else if (id=="item.loot.cola_basic") {
+        block(3,0,8,12,ink); block(4,1,6,10,bone);
+        block(4,2,6,8,0x9a4233); block(5,2,1,8,0xc86149);
+        block(4,6,3,1,bone); block(6,5,4,1,bone);
     } else if (id=="item.loot.toilet_paper") {
         block(2,2,10,9,ink); block(3,1,8,11,ink);
         block(3,3,8,8,0xa3977e); block(3,3,6,7,bone); block(3,4,1,5,0xffedc9);
         block(2,2,10,2,bone); block(3,1,8,3,0xf2e6c7); block(5,2,4,2,0x61432d);
         block(9,5,3,5,0xc5b999); block(11,8,2,2,bone);
-    } else if (id=="item.loot.sealed_water" || id=="item.loot.cleaning_supplies") {
-        const bool water=id=="item.loot.sealed_water";
-        block(5,0,4,2,water?0x599cac:0xc98643); block(5,2,4,2,0xa7bab2);
-        block(3,4,8,8,ink); block(4,3,6,8,water?0x487880:0x969059);
+    } else if (id=="item.loot.cleaning_supplies") {
+        block(5,0,4,2,0xc98643); block(5,2,4,2,0xa7bab2);
+        block(3,4,8,8,ink); block(4,3,6,8,0x969059);
         block(4,4,5,2,0x95bcbb); block(4,6,6,3,bone);
-        block(6,7,4,1,water?0x4e8a93:0xae6e39); block(4,4,1,6,0xd8e1d4);
+        block(6,7,4,1,0xae6e39); block(4,4,1,6,0xd8e1d4);
     } else if (id=="item.loot.scrap_parts" || id=="item.loot.industrial_fasteners") {
         block(0,4,7,7,ink); block(1,3,5,7,rust); block(2,4,3,4,ink);
         block(0,3,6,2,brass); block(1,3,4,1,bone);
@@ -105,11 +156,10 @@ void supplyMark(SDL_Renderer *renderer, SDL_FRect area, std::string_view id) {
         for (int i=2;i<12;i+=2) block(i,9,1,2,0xe2b963);
         block(3,3,6,6,ink); block(4,4,4,4,0x837a65); block(4,4,3,2,bone);
         block(10,4,2,2,0xd59758); block(10,7,2,1,bone); block(1,3,1,4,0x91af83);
-    } else if (id=="item.loot.canned_meal" || id=="item.loot.copper_wire_spool") {
+    } else if (id=="item.loot.copper_wire_spool") {
         block(2,1,10,11,ink); block(3,2,8,8,rust); block(3,1,8,2,bone);
         block(3,10,8,1,0xa7a18c); block(4,4,5,5,brass);
         for (int i=4;i<10;i+=2) block(3,i,7,1,0xe6985f);
-        if (id=="item.loot.canned_meal") block(4,5,5,3,bone);
     } else if (id=="item.loot.raw_intelligence_document" || id=="item.loot.book_basic" ||
                id=="item.loot.armor_repair_blueprint") {
         block(2,1,10,11,ink); block(2,0,9,11,0x905442); block(4,0,7,10,bone);
@@ -222,37 +272,56 @@ void App::renderFieldKitItem(const AssetRecord &asset, SDL_FRect bounds, bool sh
     const auto &def=content.item(asset.definitionId);
     const auto *assembled=def.weaponUse ? gunsmithArt_.sprite(renderer_,gameSession_.profileForInventoryPresentation(),
                                                               content,asset.instanceId) : nullptr;
-    const Texture *image=assembled ? &assembled->texture : inventoryIconFor(asset.definitionId);
-    SDL_FRect art=bounds;
-    const bool compactLabel=showName && bounds.h>=32;
-    if (compactLabel) art.h-=15;
-    if (image && image->valid()) {
-        const auto source=assembled ? assembled->content : image->contentBounds();
-        const auto fit=fitInventoryTexture(source.w,source.h,
-            {art.x,art.y,art.w,art.h},asset.orientation,1);
-        const SDL_FRect dst{std::round(fit.x),std::round(fit.y),std::round(fit.width),std::round(fit.height)};
-        SDL_ScaleMode prior{};
-        SDL_GetTextureScaleMode(image->get(),&prior);
-        SDL_SetTextureScaleMode(image->get(),SDL_SCALEMODE_NEAREST);
-        SDL_RenderTextureRotated(renderer_,image->get(),&source,&dst,
-            90.0*static_cast<int>(asset.orientation),nullptr,SDL_FLIP_NONE);
-        SDL_SetTextureScaleMode(image->get(),prior);
-    } else if (const auto* equipped=std::get_if<EquippedAssetLocation>(&asset.location)) {
-        fieldKit_->drawSlotGuide(equipped->slot,art,{209,203,183,255});
-    } else if (def.smokeUse || def.fireZoneUse || def.alarmUse) {
-        renderAreaThrowableIcon(def,art,255);
-    } else if (fieldKitProjection_.inRaid && def.category==ItemCategory::Loot) {
-        supplyMark(renderer_,art,def.definitionId.value());
+    const auto &id=asset.definitionId.value();
+    // Published legacy identifiers are not a visual approval. In particular,
+    // seven medical definitions map to the same generic first-aid bag.
+    const auto &path=def.inventoryTexturePath;
+    const bool retired=path.ends_with("item_medkit_basic_v1_128x128.png") ||
+        path.ends_with("item_rifle_basic_v1_256x128.png") ||
+        path.ends_with("item_cola_basic_v1_64x64.png");
+    const Texture *image=retired ? nullptr :
+        assembled ? &assembled->texture : inventoryIconFor(asset.definitionId);
+    const auto drawArt=[&](SDL_FRect art) {
+        if (image && image->valid()) {
+            const auto source=assembled ? assembled->content : image->contentBounds();
+            const auto fit=fitInventoryTexture(source.w,source.h,
+                {art.x,art.y,art.w,art.h},asset.orientation,1);
+            const SDL_FRect dst{std::round(fit.x),std::round(fit.y),std::round(fit.width),std::round(fit.height)};
+            SDL_ScaleMode prior{};
+            SDL_GetTextureScaleMode(image->get(),&prior);
+            SDL_SetTextureScaleMode(image->get(),SDL_SCALEMODE_NEAREST);
+            SDL_RenderTextureRotated(renderer_,image->get(),&source,&dst,
+                90.0*static_cast<int>(asset.orientation),nullptr,SDL_FLIP_NONE);
+            SDL_SetTextureScaleMode(image->get(),prior);
+        } else if (const auto* equipped=std::get_if<EquippedAssetLocation>(&asset.location)) {
+            fieldKit_->drawSlotGuide(equipped->slot,art,{209,203,183,255});
+        } else if (def.smokeUse || def.fireZoneUse || def.alarmUse) {
+            renderAreaThrowableIcon(def,art,255);
+        } else if ((fieldKitProjection_.inRaid && def.category==ItemCategory::Loot) ||
+                   id=="item.loot.cola_basic" || id=="item.loot.lockpick" ||
+                   id=="item.loot.cleaning_supplies") {
+            // Temporary inventory marks, shared by the shelf, drag and carried views.
+            if (!ui_town_survival::isProvisionIcon(id)) supplyMark(renderer_,art,id);
+        }
+    };
+    if (showName) {
+        // The already identified town source uses the same reserved title,
+        // art inset and overlay as one whole carried item. Never label a drag ghost.
+        namespace info=ui_field_item_info;
+        const Clip clip(renderer_,bounds);
+        static_cast<void>(info::draw(renderer_,uiTextRenderer_,bounds,bounds,{true},
+            [&] {
+                auto value=info::project(asset,def,fieldItemName(def,uiTextRenderer_,bounds.w));
+                if (!showQuantity) value.count.reset();
+                return value;
+            },drawArt));
+        return;
     }
-    if (compactLabel) {
-        const auto name=fieldItemName(def,uiTextRenderer_.language(),fieldKitProjection_.inRaid);
-        const SDL_FRect strip{bounds.x,bounds.y+bounds.h-16,bounds.w,16};
-        label(renderer_,uiTextRenderer_,strip,name,11,brightText,UiTextAlign::Center);
-    }
+    drawArt(bounds);
     if (showQuantity && asset.quantity>1) {
         const auto value=fmt::format("{}",asset.quantity);
         const float width=std::min(bounds.w,uiTextRenderer_.measure(value,12)+6);
-        SDL_FRect qty{bounds.x+bounds.w-width,bounds.y,width,18};
+        SDL_FRect qty{bounds.x+bounds.w-width,bounds.y+bounds.h-18,width,18};
         label(renderer_,uiTextRenderer_,qty,value,12,brightText,UiTextAlign::Center);
     }
     if (showQuantity && asset.currentMaximumDurability>0 && bounds.w>45) {
@@ -319,6 +388,16 @@ void App::renderFieldKitContents(const ProfileState &profile, bool includeStash)
                             pointerWorldPosition_ ? pointerWorldPosition_->y : -1};
     const bool allowSlotHover=fieldKitActive() && windowHasInputFocus_ && uiPointerInside_ && !inventoryWeaponComponentsOpen_ &&
         !profileContextMenu_ && !profileDetailsAsset_ && !pauseMenu_.isOpen();
+    if (!page.inRaid && gameFlow_.state()==GameFlowState::Base &&
+        gameFlow_.baseWorld().layout().layoutVersion==kFixedHomeTownLayout) {
+        // Pending inventory previews can lag behind the live survival tick.
+        const auto& live=gameSession_.profile().homeFounding.town.survival;
+        const bool inspect=allowSlotHover && pointerWorldPosition_ && fieldKitOpenProgress_>=1.f &&
+            !profileInventoryInteraction_.pointerGestureActive() && !townSupplyPress_ &&
+            !profileUiBusy() && !baseFacilityContextMenu_;
+        ui_town_survival::draw(renderer_,uiTextRenderer_,ui_town_survival::kit(),
+            ui_town_survival::project(live),inspect ? std::optional{cursor} : std::nullopt);
+    }
     for (const auto &slot : page.slots) {
         const auto b=slot.bounds;
         const auto it=page.equipped.find(slot.slot);
@@ -387,16 +466,15 @@ void App::renderFieldKitContents(const ProfileState &profile, bool includeStash)
         text({drop.x,drop.y+8,drop.w,25},"DROP TO BASE GROUND",15,brightText,UiTextAlign::Center);
     }
     const auto personal=bounds("carried-clip");
-    const auto searchBox=page.inRaid && page.external ?
+    const bool searching=page.inRaid && page.external.has_value();
+    const bool takenEmpty=searching && gameSession_.raidSearchEmptiedByTransfer(*page.external);
+    const auto searchBox=searching ?
         raidline::frontier::box(gameSession_,*page.external) : std::nullopt;
     bool carried=false;
     for (const auto &grid : page.grids) {
         if (!grid.carried && !includeStash && !page.external) continue;
         const auto &v=grid.viewport;
         const auto c=grid.clip;
-        const float listX=v.x+v.size.width*v.cellSize+12;
-        const float listW=personal.x+personal.w-listX;
-        const bool showList=grid.carried && listW>=99 && !grid.items.empty();
         if (grid.carried) {
             carried=true;
             Clip clip(renderer_,personal);
@@ -408,22 +486,6 @@ void App::renderFieldKitContents(const ProfileState &profile, bool includeStash)
             text({personal.x+personal.w-93,v.y-27,90,24},
                  fmt::format("{} / {}{}",grid.occupied,capacity,zh?" 格":""),
                  13,secondaryText,UiTextAlign::Right);
-            if (showList) {
-                const int limit=std::max(1,int(v.size.height*v.cellSize/24));
-                const auto count=std::min(grid.items.size(),static_cast<std::size_t>(limit));
-                fill(renderer_,{listX,v.y+2,2,float(count)*24},{110,91,66,255});
-                for (std::size_t i=0;i<count;++i) {
-                    const auto &item=grid.items[i];
-                    const auto *asset=profile.assets.find(item.id);
-                    if (!asset) continue;
-                    const auto &stored=std::get<StoredAssetLocation>(asset->location);
-                    const float y=v.y+float(i)*24;
-                    const std::string position=fmt::format("{}{}",char('A'+stored.origin.x),stored.origin.y+1);
-                    fill(renderer_,{listX+4,y+23,listW-4,1},{72,65,54,255});
-                    text({listX+7,y+3,31,21},position,12,{199,166,119,255});
-                    text({listX+36,y,listW-36,24},compactUiItemName(content.item(asset->definitionId),uiTextRenderer_.language()),14,mainText);
-                }
-            }
         } else {
             std::string_view title=grid.heading;
             if (searchBox) {
@@ -440,28 +502,18 @@ void App::renderFieldKitContents(const ProfileState &profile, bool includeStash)
             }
             text(bounds("stash-title"),title,page.external && !zh ? 16 : 24,mainText);
             const int capacity=v.size.width*v.size.height;
-            if (searchBox) {
-                if (searchBox->state==raidline::frontier::SearchState::Empty &&
-                    gameSession_.raidSearchEmptiedByTransfer(*page.external))
+            // A page or compartment can be empty while the same root holds
+            // other items. Only a committed last withdrawal earns the note.
+            if (searching) {
+                if (takenEmpty)
                     text(bounds("stash-count"),zh?"空":"Empty",16,{212,197,169,255},UiTextAlign::Right);
             } else {
                 text(bounds("stash-count"),fmt::format("{} / {}{}",grid.occupied,capacity,zh?" 格":""),
                      14,secondaryText,UiTextAlign::Right);
             }
-            if (!searchBox && !page.hasReturns && !page.hasLegacy && capacity>0) {
+            if (!searching && !page.hasReturns && !page.hasLegacy && capacity>0) {
                 const auto area=bounds("stash-grid");
-                const float indent=page.compartmentCount>1 ? 170.f : 0.f;
-                capacityLine(renderer_,{area.x+indent,area.y-20,area.w-indent,3},grid.occupied,capacity);
-                if (page.external) {
-                    const bool empty=!grid.occupied;
-                    const auto caption=empty && page.compartmentCount>1 ? (zh?"本区为空":"COMPARTMENT EMPTY") :
-                        empty ? (zh?"已搜空":"EMPTY") :
-                        grid.items.empty() ? (zh?"本页为空":"PAGE EMPTY") :
-                        !zh && grid.items.size()==1 ? "1 ITEM ON PAGE" :
-                        fmt::format(fmt::runtime(zh?"本页  {}  件":"{} ITEMS ON PAGE"),grid.items.size());
-                    text({area.x,area.y+area.h+3,area.w,22},caption,13,
-                         empty ? SDL_Color{239,165,130,255} : secondaryText,UiTextAlign::Center);
-                }
+                capacityLine(renderer_,{area.x,area.y-20,area.w,3},grid.occupied,capacity);
             }
         }
         Clip clip(renderer_,c);
@@ -477,39 +529,34 @@ void App::renderFieldKitContents(const ProfileState &profile, bool includeStash)
             const SDL_FRect rim{v.x,v.y,v.size.width*step,v.size.height*step};
             color(renderer_,rule);
             SDL_RenderRect(renderer_,&rim);
-        } else if (searchBox && searchBox->state==raidline::frontier::SearchState::Empty)
+        } else if (takenEmpty)
             emptySearchGrid(renderer_,c);
-        for(const auto &item:grid.items) {
-            // Identification changes without a profile revision. Keep the cached
-            // layout but resolve the reveal state on every draw.
-            if (page.inRaid && page.external && !grid.carried && !gameSession_.raidSearchKnown(item.id)) {
-                ui_raid_search::drawUnknown(renderer_,item.bounds,c,item.id==gameSession_.raidSearchCurrent(),
-                                            gameSession_.raidSearchElapsed(),fieldKitReducedMotion_);
-                continue;
-            }
-            if (const auto *asset=profile.assets.find(item.id)) {
-                const auto b=item.bounds;
-                SDL_FRect inset{b.x+1,b.y+1,b.w-2,b.h-2};
-                const bool listed=showList && grid.items.size()<=static_cast<std::size_t>(std::max(1,int(v.size.height*v.cellSize/24)));
-                const bool searchLabel=searchBox && !grid.carried && inset.h>=32;
-                if (searchLabel) {
-                    const auto name=fieldItemName(content.item(asset->definitionId),uiTextRenderer_.language(),true);
-                    // A 12 px line needs at least 17 px in UiTextRenderer.
-                    text({b.x+3,b.y,b.w-5,17},name,12,{238,228,207,255});
-                    inset.y+=16;
-                    inset.h-=16;
-                }
-                renderFieldKitItem(*asset,inset,!listed && !searchLabel,true);
-                if (!grid.carried && page.external) {
-                    SDL_FRect visible{};
-                    if (SDL_GetRectIntersectionFloat(&b,&c,&visible) && (visible.w<b.w || visible.h<b.h)) {
-                        const SDL_FRect marker{visible.x+2,visible.y+2,36,15};
-                        fill(renderer_,marker,{86,58,44,244});
-                        text(marker,zh?"跨页":"CONT.",12,mainText,UiTextAlign::Center);
+        namespace info = ui_field_item_info;
+        const bool source=searching && !grid.carried;
+        const auto current=source ? gameSession_.raidSearchCurrent() : 0;
+        for (const auto &item : grid.items) {
+            // Reveal state changes without a profile revision. The renderer
+            // checks it before resolving any item metadata or inventory art.
+            const info::Reveal reveal{!source || gameSession_.raidSearchKnown(item.id),
+                current==item.id, source ? gameSession_.raidSearchElapsed() : 0.F, fieldKitReducedMotion_};
+            const AssetRecord *asset=nullptr;
+            const auto result=info::draw(renderer_,uiTextRenderer_,item.bounds,c,reveal,
+                [&]() -> std::optional<info::Known> {
+                    asset=profile.assets.find(item.id);
+                    if (!asset) return {};
+                    const auto &def=content.item(asset->definitionId);
+                    // No demand marker without a real outstanding request.
+                    auto value=info::project(*asset,def,fieldItemName(def,uiTextRenderer_,item.bounds.w));
+                    if (def.maximumCharges && !def.medicalUse) {
+                        // Battery milliseconds and repair units are not uses.
+                        value.count.reset();
+                        if (asset->quantity>1) value.count=asset->quantity;
                     }
-                }
-                accentItem(item.id,b);
-            }
+                    return value;
+                },
+                [&](SDL_FRect art) { renderFieldKitItem(*asset,art,false,false); });
+            if (result==info::Result::Drawn || result==info::Result::ReviewLabel)
+                accentItem(item.id,item.bounds);
         }
     }
     if (!carried && !page.equipped.contains(EquipmentSlotKind::ChestRig) && !page.equipped.contains(EquipmentSlotKind::Backpack))

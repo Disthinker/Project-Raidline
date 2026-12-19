@@ -72,7 +72,7 @@ std::optional<ProfileDropTarget> profileDropTargetAt(
     std::optional<AssetInstanceId> draggedAssetId,
     std::optional<AssetInstanceId> externalContainerId = std::nullopt,
     const ProfileInventoryPresentation *presentation = nullptr, const UiFieldCanvas *canvas = nullptr,
-    const GameSession *raidSearch = nullptr);
+    const GameSession *raidSearch = nullptr, std::optional<InventoryFootprint> dragShape = std::nullopt);
 SDL_FRect profileBaseGroundDropRect(const UiFieldCanvas *canvas = nullptr) noexcept;
 SDL_FRect profileGroundContainerPickupRect() noexcept;
 double orientationAngle(

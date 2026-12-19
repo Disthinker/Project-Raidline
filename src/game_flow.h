@@ -81,6 +81,12 @@ public:
     [[nodiscard]] bool townSupplyContext() const;
     // Only currently reachable targets. 0..5 are containers, 6 is the lock.
     [[nodiscard]] int townSupplyTarget() const;
+    [[nodiscard]] std::vector<int> townSupplyTargets() const;
+    bool cycleTownSupply(int direction);
+    [[nodiscard]] float townSupplyFailure() const { return supplyFailure_; }
+    [[nodiscard]] float townSupplyElapsed() const { return supplySeconds_; }
+    void updateTownSupply(BaseInput &input, float seconds);
+    void cancelTownSupply() noexcept;
     [[nodiscard]] float townSupplyProgress() const;
     [[nodiscard]] std::string takeTownNotice();
     [[nodiscard]] std::optional<Rect> townTowBounds() const noexcept;
@@ -192,11 +198,12 @@ private:
     [[nodiscard]] bool enterPersistentBase();
     [[nodiscard]] bool restoreTownSpace();
     void updateTownAction(BaseInput &input, float seconds);
-    void updateTownSupply(BaseInput &input, float seconds);
-    void cancelTownSupply() noexcept;
+
     void syncTownSupplyHits();
     [[nodiscard]] std::string townSupplyPrompt() const;
     int supplyTarget_{-1};
+    int supplyPreferred_{-1};
+    float supplyFailure_{};
     float supplySeconds_{};
     std::vector<ShotId> supplyResolvedShots_;
     bool supplySwingResolved_{};

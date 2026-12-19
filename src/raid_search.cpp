@@ -12,17 +12,32 @@
 
 float RaidSearch::itemSeconds(const ItemDefinition &item) noexcept
 {
-    // One duration per stack. Protected quest items have no resale value.
+    // Identify one stack at a time. A change to the market or to item
+    // quality must not change what the player can recognize at a glance.
     const auto &id = item.definitionId;
+    const auto key = id.value();
+    // Distinct silhouettes, then familiar packages and loose supplies.
+    if (id == alpha_content::bandage || id == alpha_content::tourniquet || id == kRaidFieldSplintId ||
+        key == "item.loot.toilet_paper" || key == "item.loot.sealed_water" || item.category == ItemCategory::Battery)
+        return .30F;
+    if (id == alpha_content::lootCola || id == alpha_content::lootScrap || key == "item.loot.canned_meal" ||
+        key == "item.loot.book_basic" || key == "item.loot.industrial_fasteners" || key == "item.medical.bandage_roll_basic")
+        return .45F;
+    // Distinguish close mechanical variants, or verify a matching key,
+    // technical document, tool assortment or part specification.
+    if (id == kFreightCrateSupplyId || (item.category == ItemCategory::Weapon &&
+        item.equipmentSlot != EquipmentSlotKind::Sidearm))
+        return 1.20F;
     if (id == kFreightCrateKeyId || id == kArmorRepairBlueprintId ||
-        id == kRaidFuelCanId || id == alpha_content::medkit)
+        id == kRaidFuelCanId || id == alpha_content::medkit || id == alpha_content::lootElectronics ||
+        id == kBlockadeSalvageItemId || id == kFieldIntelligenceDocumentId ||
+        id == kHospitalFirstAidStockId || id == kHospitalFloorplanItemId ||
+        item.category == ItemCategory::Weapon || item.category == ItemCategory::WeaponComponent ||
+        item.category == ItemCategory::Maintenance)
         return .85F;
-    const auto value = item.marketRecyclePrice;
-    if (value <= 10) return .30F;
-    if (value <= 20) return .45F;
-    if (value < 35) return .60F;
-    if (value < 70) return .85F;
-    return 1.20F;
+    // Read an ordinary label, caliber or contents. Also the neutral default
+    // until a new definition has a more specific identification rule.
+    return .60F;
 }
 
 namespace

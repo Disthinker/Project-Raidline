@@ -107,7 +107,7 @@ struct TownSupplySound::State {
     float releaseGain{};
     Ramp intensity, distance{1.F,1.F,0};
     bool listenerSet{};
-    bool paused{};
+    bool paused{},inventoryOnly{};
 
     void start(std::size_t i) {
         auto &clip=clips[i];
@@ -232,10 +232,12 @@ void TownSupplySound::setAction(int target) noexcept {
     s.start(s.actions[target]);
 }
 
-void TownSupplySound::setPaused(bool paused) noexcept {
+void TownSupplySound::setPaused(bool paused,bool inventoryOnly) noexcept {
     std::scoped_lock lock{mutex_};
-    if (!state_ || state_->paused==paused) return;
+    if (!state_) return;
     auto &s=*state_;
+    s.inventoryOnly=inventoryOnly;
+    if(s.paused==paused) return;
     s.paused=paused;
     if (!paused) return;
     for (std::size_t i=1;i<s.voices.size();++i) s.voices[i]={};
@@ -280,6 +282,7 @@ void TownSupplySound::mix(std::span<float> output,float masterGain) noexcept {
     for (std::size_t i=0;i<s.voices.size();++i) {
         auto &v=s.voices[i];
         if (!v.data || i==growl || i==knock) continue;
+        if (s.inventoryOnly && i<spatialCount) continue;
         const float volume=masterGain*s.clips[i].gain;
         for (float &sample:output) {
             if (i==rain && !s.intensity.left && s.intensity.current==0.F) break;
@@ -291,6 +294,7 @@ void TownSupplySound::mix(std::span<float> output,float masterGain) noexcept {
             }
         }
     }
+    if (s.inventoryOnly) return;
     for (float &sample:output) {
         if (!s.voices[growl].data && !s.voices[knock].data && !s.distance.left && !s.releaseLeft) break;
         const float attenuation=s.distance.step()*masterGain;

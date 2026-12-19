@@ -1,4 +1,6 @@
 #include "app.h"
+#include "authored_player_sprite.h"
+#include "town_survival_art.h"
 #include "home_town_rooms.h"
 #include "home_town_progress.h"
 
@@ -53,32 +55,51 @@ void App::renderHomeTownInterior(const HomeTownRoom &room)
     const Vec2 center{world.playerPosition().x+world.playerSize().x*.5F,
                       world.playerPosition().y+world.playerSize().y*.5F};
     const bool shop = room.id == "food";
-    if (shop && townSupplyArt_.drawInterior(renderer_, gameSession_.profile().homeFounding.town.supply, center)) {
+    const auto &profile = gameSession_.profile();
+    const auto expose=[&] {
+        if(!playerWeaponLayer_.valid()) return;
+        if(townFadeRoom_!=room.id) { townFadeRoom_=room.id; townFade_={}; }
+        TownReveal pose;
+        auto current=playerWeaponDraw_;
+        if(!current.count) {
+            AuthoredWeaponPoseFrame idle;
+            idle.motion=world.playerMotionFrame();
+            current=playerWeaponLayer_.compose(idle);
+        }
+        playerWeaponLayer_.revealPose(renderer_,playerAvatarBounds(world.playerPosition(),world.playerSize()),current,pose);
+        pose.fade=&townFade_;
+        pose.prepare=true;
+        if(shop) {
+            if(townSupplyArt_.clipAvatar(renderer_,profile.homeFounding.town.supply,center,[]{},true,&pose))
+                townSupplyArt_.revealFloor(renderer_,room.id,townFade_.holes);
+        } else if(survivalArt_ && survivalArt_->clipAvatar(renderer_,room.id,center,[]{},&pose))
+            survivalArt_->revealFloor(renderer_,room.id,townFade_.holes);
+    };
+    if (survivalArt_ && survivalArt_->interior(renderer_,room.id,center)) { expose(); return; }
+    if (shop && townSupplyArt_.drawInterior(renderer_, profile.homeFounding.town.supply, center,
+                                            projectWorldClock(profile.worldClock).completedDays)) {
+        expose();
         if (!townSupplyInStock(center)) townSupplyWeather_.drawIndoor(renderer_);
         return;
     }
     const SDL_FRect floor{0, 0, room.size.x, room.size.y};
+    if (furnishedTownRoom(room.id) || townScene(room.id).search==TownSearch::Unspecified) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER,"Missing town interior: %.*s",int(room.id.size()),room.id.data());
+        fill(renderer_,floor,{13,14,14,255});
+        uiMessage_="室内场景绘制失败";
+        return;
+    }
     fill(renderer_, floor, {87, 83, 72, 255});
     const auto material = room.id == "clinic" || room.id == "pharmacy" ?
         FrontierSurfaceArt::SampleMaterial::Paver : FrontierSurfaceArt::SampleMaterial::Concrete;
     frontierSurfaceArt_.drawMaterialSample(renderer_, material, floor);
     for (const Rect &wall : room.walls) {
-        if (shop && wall.position.y < 188 && !townSupplyInStock(center)) continue;
         const SDL_FRect face{wall.position.x, wall.position.y, wall.size.x, wall.size.y};
         fill(renderer_, face, {54, 58, 54, 255});
         fill(renderer_, {face.x, face.y, face.w, std::min(face.h, 5.0F)}, {141, 138, 117, 255});
     }
     for (const auto &door : room.doors) threshold(renderer_, door.insidePoint, room.risk,
         doorOpened(gameSession_.profile().homeFounding.town, room, door));
-    if (shop) {
-        const auto &supply=gameSession_.profile().homeFounding.town.supply;
-        if (!townSupplyInStock(center))
-            fill(renderer_, {0,0,room.size.x,188}, {28,31,31,255});
-        const auto leaf=supply.doorOpen?kTownSupplyOpenLeaf:townSupplyDoorBounds();
-        if (!supply.doorBroken)
-            fill(renderer_,{leaf.position.x,leaf.position.y,leaf.size.x,leaf.size.y},{118,92,66,255});
-        return;
-    }
     const auto p = room.searchPoint;
     fill(renderer_, {p.x - 22, p.y - 12, 44, 24}, {69, 60, 44, 255});
     const auto &town = gameSession_.profile().homeFounding.town;
@@ -106,6 +127,8 @@ void App::renderHomeTownStreetDetails(Rect view)
     }
     for (const auto &room : homeTownRooms())
         for (const auto &door : room.doors) {
+            if (survivalArt_ && visible(view,door.outdoorPoint,640) &&
+                survivalArt_->street(renderer_,room.id,door.outdoorPoint)) continue;
             if (room.id=="food" && visible(view, door.outdoorPoint, 640) &&
                 townSupplyArt_.drawStreet(renderer_, door.outdoorPoint)) {
                 townSupplyWeather_.drawStreet(renderer_,door.outdoorPoint);
@@ -133,7 +156,7 @@ void App::renderHomeTownSigns(Rect view, bool useVisibility)
     };
     if (const auto *room = gameFlow_.baseWorld().townRoom()) {
         for (const auto &door : room->doors) label(door.insidePoint, door.name);
-        if (room->id!="food") label(room->searchPoint, room->searchName);
+        if (!interactiveTownRoom(room->id)) label(room->searchPoint, room->searchName);
         if (room->id == "home_plot.town_b") label(kHomeTownWarehouseAnnex, "仓房隔间");
         return;
     }
@@ -178,6 +201,7 @@ void App::renderHomeTownRoomMap(const HomeTownRoom &room, SDL_FRect panel, SDL_F
     const bool hideStock=shop&&!townSupplyInStock(here);
     for (const auto &wall : room.walls) {
         if (hideStock && wall.position.y<188) continue;
+        if (!survivalVisible(room.id,here,wall.position)) continue;
         const auto p = project(wall.position);
         fill(renderer_, {p.x,p.y,wall.size.x*scale,wall.size.y*scale}, {124, 126, 109, 255});
     }
@@ -187,7 +211,9 @@ void App::renderHomeTownRoomMap(const HomeTownRoom &room, SDL_FRect panel, SDL_F
         uiFinalTextAt(renderer_,uiTextRenderer_,p.x+6,p.y-8,name,130,13,1);
     };
     for (const auto &door : room.doors) marker(door.insidePoint, door.name, doorColor(room.risk));
-    if (!shop) marker(room.searchPoint,room.searchName,{210,181,107,255});
+    if (!shop) {
+        if (!survivalInterior(room.id)) marker(room.searchPoint,room.searchName,{210,181,107,255});
+    }
     else {
         if (hideStock)
             fill(renderer_,{start.x,start.y,room.size.x*scale,188*scale},{28,31,31,255});

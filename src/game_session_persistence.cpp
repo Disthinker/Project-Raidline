@@ -128,10 +128,11 @@ HomeTownActionResult GameSession::searchHomeTownRoom(std::string_view roomId)
     return result;
 }
 
-HomeTownActionResult GameSession::operateTownSupply(int index, std::string_view action, Vec2 center, int damage)
+HomeTownActionResult GameSession::operateTownSupply(int index, std::string_view action, Vec2 center, int damage,
+        AssetInstanceId source, std::optional<StoredAssetLocation> destination, std::optional<GridPosition> cell)
 {
     if (profileUiCommitPending() || baseDefenseActive() || state_!=GameSessionState::BetweenRaids ||
-        profile_.homeFounding.town.roomId!="food") return {false,"当前无法操作便利店"};
+        !interactiveTownRoom(profile_.homeFounding.town.roomId)) return {false,"当前无法操作容器"};
     if (action=="melee") {
         if (!basePlayerWorld_) return {false,"没有有效挥击"};
         const auto &swing=basePlayerWorld_->melee().result();
@@ -144,17 +145,25 @@ HomeTownActionResult GameSession::operateTownSupply(int index, std::string_view 
     if (basePlayerWorld_) {
         const auto *room=basePlayerWorld_->townRoom();
         const auto p=basePlayerWorld_->playerPosition(), size=basePlayerWorld_->playerSize();
-        if (!room || room->id!="food" || basePlayerWorld_->siteDefinitionId()!=kFoundingRegion.value() ||
+        if (!room || room->id!=town.roomId || basePlayerWorld_->siteDefinitionId()!=kFoundingRegion.value() ||
             p.x+size.x*.5F!=center.x || p.y+size.y*.5F!=center.y)
             return {false,"当前位置已变化"};
         town.playerPosition=center;
         town.roomEnemies[town.roomId]=basePlayerWorld_->townRoomEnemySnapshots();
     }
-    auto result=operateHomeTownSupply(candidate,publishedContentRegistry(),index,action,center,damage);
+    auto result=operateHomeTownSupply(candidate,publishedContentRegistry(),index,action,center,damage,source,destination,cell);
     if (!result.succeeded || profile_.revision==candidate.revision) return result;
     if (!captureBasePlayerEffects(candidate) || !validHomeTownProgress(candidate.homeFounding))
         return {false,"无法保存当前动作"};
-    if (!commitProfileCandidate(std::move(candidate))) return {false,persistenceMessage_};
+    // This transaction captures the current town, including the cost of this swing.
+    // Drain previously queued writes, but do not enqueue a second, pre-impact copy.
+    // A rejected transaction leaves the live movement/effort due for checkpoint.
+    const bool pendingTown=townProgressDirty_;
+    townProgressDirty_=false;
+    if (!commitProfileCandidate(std::move(candidate))) {
+        townProgressDirty_=pendingTown;
+        return {false,persistenceMessage_};
+    }
     return result;
 }
 
@@ -195,6 +204,8 @@ HomeTownActionResult GameSession::saveHomeTownProgress(const HomeTownProgress &t
     candidate.homeFounding.town=town;
     candidate.homeFounding.town.depletedRooms=previous.depletedRooms;
     candidate.homeFounding.town.supply=previous.supply;
+    candidate.homeFounding.town.survival=previous.survival;
+    candidate.homeFounding.town.emergencyMealIssued=previous.emergencyMealIssued;
     candidate.homeFounding.town.returnedFood=previous.returnedFood;
     candidate.homeFounding.town.freightRoomRestored=previous.freightRoomRestored;
     if (previous.roomId!=town.roomId) candidate.basePlayerEffects.reset();

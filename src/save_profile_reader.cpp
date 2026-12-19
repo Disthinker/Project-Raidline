@@ -11,6 +11,7 @@
 #include "chest_rig_layout_migration.h"
 #include "combat_runtime_checkpoint_json.h"
 #include "home_town_rooms.h"
+#include "home_town_spatial.h"
 #include "home_town_supply.h"
 #include "player_effects_serialization.h"
 #include "raid_corpse_search.h"
@@ -973,7 +974,8 @@ void readTownSupply(const Json &town, HomeTownSupply &supply)
             throw std::invalid_argument{"town supply integer outside contract"};
         return v.get<std::uint32_t>();
     };
-    if (number(town.at("supply_version"),1)!=1)
+    const auto version=number(town.at("supply_version"),3);
+    if (version==0)
         throw std::invalid_argument{"unsupported town supply version"};
     const auto &value=town.at("supply");
     supply.doorOpen=value.at("door_open").get<bool>();
@@ -981,13 +983,23 @@ void readTownSupply(const Json &town, HomeTownSupply &supply)
     supply.doorDamage=static_cast<int>(number(value.at("door_damage"),kTownSupplyDoorHealth));
     supply.attempts=number(value.at("attempts"),std::numeric_limits<std::uint32_t>::max());
     const auto &slots=value.at("containers");
-    if (!slots.is_object() || slots.size()!=kTownSupplyKeys.size())
+    if (!slots.is_object() || slots.size()!=(version==1 ? 6U : kTownSupplyKeys.size()-1))
         throw std::invalid_argument{"invalid town supply containers"};
     for (std::size_t i=0; i<kTownSupplyKeys.size(); ++i) {
+        if (kTownSupplyKeys[i].empty() || (version==1 && i>=6)) continue;
         const auto &slot=slots.at(std::string{kTownSupplyKeys[i]});
         supply.opened[i]=slot.at("opened").get<bool>();
         supply.known[i]=slot.at("known").get<bool>();
         supply.remaining[i]=static_cast<int>(number(slot.at("remaining"),1));
+        if(slot.contains("deposits")!=(version==3)) throw std::invalid_argument{"missing or unexpected town grid"};
+        if(version==3) {
+            const auto &grid=slot.at("deposits");
+            if(!grid.is_array() || grid.size()>48) throw std::invalid_argument{"invalid town grid"};
+            for(const auto &p:grid)
+                supply.deposits[i].push_back({p.at("id").get<std::string>(),
+                    static_cast<int>(number(p.at("x"),7)),static_cast<int>(number(p.at("y"),5)),
+                    static_cast<std::uint32_t>(number(p.at("count"),std::numeric_limits<std::uint32_t>::max()))});
+        }
     }
     if (!validTownSupply(supply)) throw std::invalid_argument{"inconsistent town supply state"};
 }
@@ -1034,6 +1046,57 @@ void migrateTownSupply(ProfileState &profile)
         if (ground && ground->townRoomId=="food")
             std::get<BaseGroundAssetLocation>(profile.assets.findMutable(id)->location).position=toHall(ground->position);
     }
+}
+
+// Only map positions in the three replaced rooms of pre-v2 saves. Keep all
+// existing asset identities, room history and defeated enemy states.
+void migrateTownInteriors(ProfileState &p)
+{
+    auto &t=p.homeFounding.town;
+    const auto convert=[](std::string_view old,Vec2 point) {
+        const Vec2 extent=old=="house" ? Vec2{640,500} :
+                          old=="clothes" ? Vec2{720,560} : Vec2{1120,800};
+        if (!(point.x>=0 && point.y>=0 && point.x<=extent.x && point.y<=extent.y))
+            throw std::invalid_argument{"invalid legacy room coordinates"};
+        return survivalSafeCenter(old=="supermarket"?"tools":old,point);
+    };
+    for (const auto id:{"house","clothes","supermarket"}) {
+        const std::string_view old=id;
+        const std::string name=old=="supermarket"?"tools":id;
+        if (t.depletedRooms.erase(id)) {
+            const auto index=old=="house"?7:old=="clothes"?10:9;
+            t.supply.opened[index]=t.supply.known[index]=true;
+            t.supply.remaining[index]=0;
+        }
+        if (t.roomId==old) {
+            t.roomId=name;
+            if (t.hasPlayerPosition) t.playerPosition=convert(old,t.playerPosition);
+            if (auto &body=p.basePlayerEffects; body && body->scope.activity==WeaponActionActivity::BaseDaily &&
+                body->scope.baseSiteDefinitionId==kFoundingRegion) {
+                const auto c=convert(old,{body->playerPosition.x+20,body->playerPosition.y+26});
+                body->worldSize=findHomeTownRoom(name)->size;
+                body->playerPosition={c.x-20,c.y-26};
+            }
+        }
+        if (auto states=t.roomEnemies.extract(id); !states.empty()) {
+            states.key()=name;
+            for (auto &enemy:states.mapped()) {
+                const auto c=convert(old,enemy.position);
+                enemy.position=old=="supermarket" ? Vec2{300,186} : Vec2{c.x-20,c.y-25};
+            }
+            if (!t.roomEnemies.insert(std::move(states)).inserted)
+                throw std::invalid_argument{"conflicting room histories"};
+        }
+        for (const auto &[assetId,asset]:p.assets.records()) {
+            const auto *g=std::get_if<BaseGroundAssetLocation>(&asset.location);
+            if (g && g->townRoomId==old) {
+                auto &at=std::get<BaseGroundAssetLocation>(p.assets.findMutable(assetId)->location);
+                at.position=convert(old,g->position);
+                at.townRoomId=name;
+            }
+        }
+    }
+    if (t.openedDoors.erase("supermarket/front")) t.openedDoors.emplace("tools/front");
 }
 
 struct ProfileReader
@@ -1112,7 +1175,30 @@ void ProfileReader::readHeader(ProfileState &profile) const
             t.openedDoors=v.at("opened_doors").get<std::set<std::string>>();
             t.depletedRooms=v.at("depleted").get<std::set<std::string>>();
             t.returnedFood=v.at("returned_food").get<bool>(); t.deviceRepaired=v.at("device_repaired").get<bool>();
+            t.emergencyMealIssued=v.value("emergency_meal_issued",false);
             t.freightRoomRestored=v.value("freight_room_restored",false);
+            // Earlier town saves lack both keys. Never repair partial or invalid state by refilling.
+            if (v.contains("survival_version") || v.contains("survival")) {
+                const auto &version=v.at("survival_version");
+                if (!version.is_number_unsigned() || (version!=1 && version!=2))
+                    throw std::invalid_argument{"unsupported survival version"};
+                const auto &n=v.at("survival");
+                t.survival={n.at("satiety").get<double>(),n.at("water").get<double>(),
+                            n.at("stamina").get<double>(),n.at("delay").get<double>(),
+                            n.at("winded").get<bool>()};
+                if (version==2) {
+                    const auto &limit=n.at("health_limit");
+                    if (!limit.is_number_unsigned() || limit.get<std::uint64_t>()>kTownFullHealth)
+                        throw std::invalid_argument{"invalid survival health limit"};
+                    t.survival.effectiveHealthLimit=limit.get<int>();
+                    t.survival.staminaLimit=n.at("stamina_limit").get<double>();
+                    t.survival.deprivationSeconds=n.at("deprivation_seconds").get<double>();
+                } else if (n.contains("health_limit") || n.contains("stamina_limit") || n.contains("deprivation_seconds")) {
+                    throw std::invalid_argument{"survival fields require version 2"};
+                }
+                if (!validPlayerSurvival(t.survival))
+                    throw std::invalid_argument{"invalid survival values"};
+            }
             t.devicePosition={v.at("device_x").get<float>(),v.at("device_y").get<float>()};
             t.clearanceSeconds=v.at("clearance_seconds").get<float>();
             for (const auto &[room,records]:v.at("room_enemies").items()) {
@@ -3312,6 +3398,25 @@ SaveLoadResult deserializeParsedProfileEnvelope(
                 readTownSupply(town,profile.homeFounding.town.supply);
             else
                 migrateTownSupply(profile);
+            if (town.value("supply_version",0)<2) migrateTownInteriors(profile);
+            auto &state=profile.homeFounding.town;
+            if (const auto *room=findHomeTownRoom(state.roomId); room && furnishedTownRoom(state.roomId)) {
+                const auto restore=[&](Vec2 c){
+                    if(room->id=="food")c=restoreTownIslandStop(c,state.supply.doorOpen);
+                    return restoreTownCounterStop(*room,c);
+                };
+                if (state.hasPlayerPosition)
+                    state.playerPosition=restore(state.playerPosition);
+                if (auto &body=profile.basePlayerEffects; body &&
+                    body->scope.activity==WeaponActionActivity::BaseDaily &&
+                    body->scope.baseSiteDefinitionId==kFoundingRegion) {
+                    constexpr Vec2 half{kHomePlayerSize.x*.5F,kHomePlayerSize.y*.5F};
+                    const Vec2 at{body->playerPosition.x+half.x,body->playerPosition.y+half.y};
+                    const auto safe=restore(at);
+                    if (safe.x!=at.x || safe.y!=at.y)
+                        body->playerPosition={safe.x-half.x,safe.y-half.y};
+                }
+            }
         }
         if (!features.fracture && profile.basePlayerEffects && profile.basePlayerEffects->medical &&
             profile.basePlayerEffects->medical->effect == MedicalUseEffect::StabilizeFracture)

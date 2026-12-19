@@ -107,6 +107,20 @@ TEST_F(TownSupplySoundTest, OptionalBankDoesNotOpenADeviceAndBadReloadIsAtomic) 
     EXPECT_EQ(energy(Audio::render(sound,4096)),0.);
 }
 
+TEST_F(TownSupplySoundTest, InventoryFreezesRainButPlaysOneCommittedPickup) {
+    sound.setZone(Zone::Street,1.F);
+    sound.setPaused(false,true);
+    EXPECT_EQ(energy(Audio::render(sound,4096)),0.);
+    ASSERT_TRUE(sound.play("pickup",14));
+    EXPECT_FALSE(sound.play("pickup",14));
+    EXPECT_GT(energy(Audio::render(sound,9600)),0.);
+    sound.setPaused(true);
+    EXPECT_FALSE(sound.play("pickup",15));
+    EXPECT_EQ(energy(Audio::render(sound,4800)),0.);
+    sound.setPaused(false);
+    EXPECT_GT(energy(Audio::render(sound,4800)),0.);
+}
+
 TEST_F(TownSupplySoundTest, ZoneTransitionsRetainRainPhaseAndPauseFreezesCursor) {
     for (auto *s:{&sound,&other}) s->setZone(Zone::Street,1.F);
     ASSERT_EQ(Audio::render(sound,23001),Audio::render(other,23001));

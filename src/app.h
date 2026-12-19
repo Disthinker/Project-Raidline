@@ -1,6 +1,10 @@
 #pragma once
 
 #include "town_supply_art.h"
+#include "town_reveal.h"
+#include <memory>
+class TownSurvivalArt;
+class VfxTownSurvival;
 #include "town_supply_weather.h"
 
 #include <array>
@@ -529,6 +533,21 @@ private:
     };
     std::unique_ptr<UiFieldCanvas> fieldKit_;
     FieldKitProjection fieldKitProjection_;
+    struct TownSupplyCell {
+        int index{};
+        const ItemDefinition *item{};
+        SDL_FRect bounds{};
+        bool stocked{};
+        GridPosition origin{};
+        std::uint32_t quantity{};
+        ProfileRevision revision{};
+    };
+    std::optional<TownSupplyCell> townSupplyPress_;
+    [[nodiscard]] std::optional<TownSupplyCell> townSupplyCell(std::optional<MousePosition> at = std::nullopt) const;
+    [[nodiscard]] SDL_FRect townSupplyGrid(int index) const;
+    bool handleTownSupplyInventory(const InventoryUiEvent &event);
+    void renderTownSupplyCell(const TownSupplyCell &cell);
+    bool renderTownSupplyDrag(const ProfileState &, const ProfileDragSource &, const InventoryDragVisual &);
     std::optional<AssetInstanceId> fieldKitSelection_;
     AssetInstanceId fieldKitDetailId_{};
     AssetInstanceId fieldKitReceiptId_{};
@@ -769,6 +788,7 @@ private:
     bool developerMapFogEnabled_{true};
     bool developerInfiniteAmmoEnabled_{};
     bool developerCrisisRevealEnabled_{};
+    bool townContactsOpen_{};
     bool developerPerformanceOverlayOpen_{};
     FramePacingConfiguration framePacingConfiguration_{};
     SoftwareFramePacer softwareFramePacer_{};
@@ -782,6 +802,7 @@ private:
     std::filesystem::path assetRoot_;
     bool urbanWildlifeArtLoadAttempted_{};
     Texture backgroundTexture_;
+    int browsingTown_{-1};
     Texture playerAtlas_;
     AuthoredWeaponLayer playerWeaponLayer_;
     AuthoredWeaponPoseClock playerWeaponPose_;
@@ -794,7 +815,12 @@ private:
     VfxFireBottle fireBottle_;
     HybridGroundFire hybridGroundFire_;
     SearchBoxArt searchBoxArt_;
+    std::shared_ptr<TownSurvivalArt> survivalArt_;
+    std::shared_ptr<VfxTownSurvival> survivalVfx_;
+    int survivalCabinet_{-1};
     TownSupplyArt townSupplyArt_;
+    TownFade townFade_;
+    std::string townFadeRoom_;
     TownSupplyWeather townSupplyWeather_;
     bool supplySimulated_{};
     std::uint64_t supplySoundSerial_{};

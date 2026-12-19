@@ -37,7 +37,9 @@ BaseMedicalServicePlan queryBaseMedicalService(
             profile.revision);
     }
 
-    const int missingHealth = 100 - profile.currentHealth;
+    // Paid treatment repairs the limit and fills health. Price each missing
+    // point once, including points ordinary medical supplies cannot restore.
+    const int missingHealth = kTownFullHealth - profile.currentHealth;
     const BleedingSeverity bleeding = profile.medicalStatus.bleeding;
     const bool fracture = profile.medicalStatus.legFractured;
     if (missingHealth == 0 && !hasPain(profile.medicalStatus))
@@ -135,7 +137,8 @@ BaseMedicalServiceReceipt executeBaseMedicalService(
 
     ProfileState candidate = profile;
     candidate.currency -= plan.quotedCurrency;
-    candidate.currentHealth = 100;
+    candidate.homeFounding.town.survival.effectiveHealthLimit = kTownFullHealth;
+    candidate.currentHealth = playerHealthLimit(candidate);
     candidate.medicalStatus.bleeding = BleedingSeverity::None;
     candidate.medicalStatus.lightBleedingRemainingMs = 0;
     candidate.medicalStatus.bleedingDamageRemainingMs = 0;

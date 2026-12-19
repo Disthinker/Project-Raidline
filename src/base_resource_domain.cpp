@@ -263,7 +263,7 @@ bool ownsBaseAccessibleDefinition(
     for (const auto &[id, asset] : profile.assets.records())
     {
         static_cast<void>(id);
-        if (asset.definitionId == definitionId &&
+        if (asset.definitionId == definitionId && !townMealReserved(profile,asset) &&
             assetIsBaseAccessible(profile, asset.instanceId))
         {
             return true;
@@ -325,7 +325,7 @@ BaseResourcePlan queryBaseResourceContribution(
             "allocation item does not exist",
             profile.revision);
     }
-    if (!assetIsBaseAccessible(profile, asset->instanceId))
+    if (townMealReserved(profile,*asset) || !assetIsBaseAccessible(profile, asset->instanceId))
     {
         return planFailure(
             DomainErrorCode::IllegalDestination,
@@ -468,6 +468,7 @@ BaseSupplyReadinessProjection projectBaseSupplyReadiness(
         const auto assignment = profile.baseSupplyPolicy.assignments.find(
             asset.definitionId);
         if (assignment == profile.baseSupplyPolicy.assignments.end() ||
+            townMealReserved(profile,asset) ||
             ownersWithChildren.contains(asset.instanceId))
         {
             continue;
@@ -738,6 +739,7 @@ BaseDailyDemandResult applyBaseDailyDemandWithSupplyThrough(
                     record.definitionId);
             if (assignment == profile.baseSupplyPolicy.assignments.end() ||
                 assignment->second != category ||
+                townMealReserved(profile,record) ||
                 !assetIsBaseAccessible(profile, assetId) ||
                 hasChildren(profile, assetId))
             {
@@ -966,7 +968,7 @@ std::vector<BasePriorityProjection> projectBasePriorities(
         {
             for (const auto &[assetId, asset] : profile.assets.records())
             {
-                if (!assetIsBaseAccessible(profile, assetId) ||
+                if (townMealReserved(profile,asset) || !assetIsBaseAccessible(profile, assetId) ||
                     hasChildren(profile, assetId))
                     continue;
                 const ItemDefinition &item = content.item(asset.definitionId);
@@ -1058,7 +1060,7 @@ BasePriorityPlan queryBasePrioritySubmission(
         if (asset == nullptr)
             return failure(DomainErrorCode::MissingAsset,
                 "priority item does not exist");
-        if (!assetIsBaseAccessible(profile, assetId))
+        if (townMealReserved(profile,*asset) || !assetIsBaseAccessible(profile, assetId))
             return failure(DomainErrorCode::IllegalDestination,
                 "only Base-accessible personal assets can fulfill a Base priority");
         if (hasChildren(profile, assetId))

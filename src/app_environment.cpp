@@ -42,7 +42,7 @@ void App::drawRaidEnvironment(Rect visible, bool v6, bool indoors)
     if (!scene || scene->outdoors == indoors) return;
 
     const auto observed = [&](Vec2 point) {
-        return v6 ? raidVisibilityV6_.visiblePoint(point)
+        return v6 ? raidVisibilityV6_.surfaceVisible(point)
                   : world.raidBoundsObservable({point, {1.F, 1.F}});
     };
     if (scene->outdoors)

@@ -75,9 +75,10 @@ MedicOrderStatus GameSession::planMedicTreatment(bool ordered, MedicTreatment &p
     const bool playerReachable = world_->medicCanReach(std::nullopt);
     const auto bleeding = playerReachable ? profile_.medicalStatus.bleeding : BleedingSeverity::None;
     const int threshold = ordered ? kFireSupportMaxHealth : 60;
-    bool wounded = profile_.currentHealth > 0 && (profile_.currentHealth < threshold ||
+    const int playerThreshold = std::min(threshold, playerHealthLimit(profile_));
+    bool wounded = profile_.currentHealth > 0 && (profile_.currentHealth < playerThreshold ||
         profile_.medicalStatus.bleeding != BleedingSeverity::None);
-    int lowest = playerReachable && profile_.currentHealth < threshold ? profile_.currentHealth : threshold;
+    int lowest = playerReachable && profile_.currentHealth < playerThreshold ? profile_.currentHealth : threshold;
     for (const auto role : {RaidSquadRole::Fire, RaidSquadRole::Support, RaidSquadRole::Sniper})
     {
         const int health = world_->squadHealth(role).value_or(0);
@@ -160,7 +161,8 @@ void GameSession::advanceMedicTreatment(float seconds)
     action.patientHealth = currentHealth;
     const auto use = content.item(asset->definitionId).medicalUse;
     const bool healing = use && use->effect == MedicalItemEffect::RestoreHealth;
-    if (!use || (healing ? currentHealth >= kFireSupportMaxHealth :
+    const int healthLimit = action.patient ? kFireSupportMaxHealth : playerHealthLimit(profile_);
+    if (!use || (healing ? currentHealth >= healthLimit :
         (action.patient || !stopsBleeding(use->effect, profile_.medicalStatus.bleeding))))
     {
         stop();
@@ -179,7 +181,7 @@ void GameSession::advanceMedicTreatment(float seconds)
         }
         else if (healing)
         {
-            const int restored = std::min(100 - profile_.currentHealth, static_cast<int>(use->effectMagnitude));
+            const int restored = std::min(healthLimit - profile_.currentHealth, static_cast<int>(use->effectMagnitude));
             profile_.currentHealth += restored;
             static_cast<void>(world_->restorePlayerHealth(restored));
         }

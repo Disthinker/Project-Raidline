@@ -116,6 +116,37 @@ layoutProfileCompartments(const ItemDefinition &definition, float startX,
     return result;
 }
 
+InventoryGridSize wholeItemWindow(const ProfileState &profile,
+    const ContentRegistry &content, ProfileContainerId container)
+{
+    const auto size=profileContainerSize(profile,content,container);
+    if ((size.width<=8 && size.height<=8) ||
+        (container.kind==ProfileContainerKind::Stash && profile.stashLayoutVersion==1))
+        return {8,8};
+
+    // Project the saved grid as-is. No repacking, no new asset instances and
+    // no need to consult the identification state of concealed loot.
+    const auto items=assetsInContainer(profile,container);
+    const auto axis=[&](int length,bool horizontal) {
+        if (length<=8) return 8;
+        const auto fits=[&](int stride) {
+            for (const auto *a:items) {
+                const auto p=std::get<StoredAssetLocation>(a->location).origin;
+                const auto f=inventoryFootprint(content.item(a->definitionId),a->orientation);
+                const int start=horizontal?p.x:p.y;
+                const int span=horizontal?f.width:f.height;
+                if (start%stride+span>stride) return false;
+            }
+            return true;
+        };
+        for (int n=8;n>=4;--n) if (fits(n)) return n;
+        // Staggered footprints can rule out every regular-width cut.
+        for (int n=9;n<length;++n) if (fits(n)) return n;
+        return length;
+    };
+    return {axis(size.width,true),axis(size.height,false)};
+}
+
 int ProfileInventoryViewport::pageCount() const noexcept
 {
     return ((size.width + window.width - 1) / window.width) *

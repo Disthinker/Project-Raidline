@@ -1,6 +1,7 @@
 #pragma once
 
 #include "content_registry.h"
+#include "player_survival.h"
 #include <array>
 #include <cstdint>
 #include <map>
@@ -23,11 +24,25 @@ struct HomeTownEnemyState {
 };
 
 inline constexpr int kTownSupplyDoorHealth = 100;
+// The initial drop stays at (0,0) for compatibility. Deposits are
+// already identified and never create a second roll of the initial loot.
+struct TownDeposit {
+    std::string item;
+    int x{}, y{};
+    std::uint32_t quantity{1};
+    friend bool operator==(const TownDeposit &,const TownDeposit &)=default;
+};
+
 struct HomeTownSupply {
-  // Runtime order is fixed by the six authored containers. Saves use stable keys.
-  std::array<bool, 6> opened{};
-  std::array<bool, 6> known{};
-  std::array<int, 6> remaining{1, 1, 1, 1, 1, 1};
+    std::array<std::vector<TownDeposit>,12> deposits{};
+    [[nodiscard]] bool empty(std::size_t i) const {
+        return !remaining[i] && deposits[i].empty();
+    }
+
+  // Indices 0..5 are the store. 6 remains reserved for the door gesture. Saves use names.
+  std::array<bool, 12> opened{};
+  std::array<bool, 12> known{};
+  std::array<int, 12> remaining{1,1,1,1,1,1,0,1,1,1,1,1};
   bool doorOpen{};
   bool doorBroken{};
   int doorDamage{};
@@ -43,6 +58,8 @@ struct HomeTownProgress {
   std::map<std::string,std::vector<HomeTownEnemyState>> roomEnemies;
   std::set<std::string> depletedRooms;
   HomeTownSupply supply{};
+  PlayerSurvival survival{};
+  bool emergencyMealIssued{};
   bool returnedFood{};
   bool freightRoomRestored{};
   bool deviceRepaired{};
@@ -51,7 +68,7 @@ struct HomeTownProgress {
   friend bool operator==(const HomeTownProgress& a,const HomeTownProgress& b) {
     return a.roomId==b.roomId && a.playerPosition.x==b.playerPosition.x && a.playerPosition.y==b.playerPosition.y &&
       a.hasPlayerPosition==b.hasPlayerPosition && a.openedDoors==b.openedDoors && a.roomEnemies==b.roomEnemies &&
-      a.depletedRooms==b.depletedRooms && a.supply==b.supply && a.returnedFood==b.returnedFood && a.freightRoomRestored==b.freightRoomRestored && a.deviceRepaired==b.deviceRepaired &&
+      a.depletedRooms==b.depletedRooms && a.supply==b.supply && a.survival==b.survival && a.emergencyMealIssued==b.emergencyMealIssued && a.returnedFood==b.returnedFood && a.freightRoomRestored==b.freightRoomRestored && a.deviceRepaired==b.deviceRepaired &&
       a.devicePosition.x==b.devicePosition.x && a.devicePosition.y==b.devicePosition.y && a.clearanceSeconds==b.clearanceSeconds;
   }
 };

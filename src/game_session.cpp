@@ -974,7 +974,7 @@ bool GameSession::advanceContinuousHealing(
         (nextElapsed / action.durationSeconds) + 0.0001F));
     const int requested = std::min(
         std::max(0, targetHealing - action.healedAmount),
-        100 - profile_.currentHealth);
+        playerHealthLimit(profile_) - profile_.currentHealth);
     if (requested <= 0)
     {
         return true;
@@ -1012,7 +1012,7 @@ bool GameSession::advanceContinuousHealing(
         return false;
     }
     candidate.currentHealth = std::min(
-        100,
+        playerHealthLimit(candidate),
         profile_.currentHealth + requested);
     ++candidate.revision;
     const ProfileValidationResult validation = validateProfileState(

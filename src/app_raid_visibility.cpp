@@ -75,7 +75,9 @@ void App::renderRaidTerrainLighting(Rect visible, bool fieldPrepared)
         if (p.x<visible.position.x || p.x>=visible.position.x+visible.size.x ||
             p.y<visible.position.y || p.y>=visible.position.y+visible.size.y) return false;
         return v6 ? raidVisibilityV6_.visiblePoint(p) : world.raidBoundsObservable({p,{1,1}});
-    },world.raidPresentationBlockers());
+    },world.raidPresentationBlockers(),[&](Vec2 p){
+        return v6 ? raidVisibilityV6_.surfaceVisible(p) : world.raidBoundsObservable({p,{1,1}});
+    });
     if (world.inOutdoorRaidSpace()) drawRaidEnvironment(visible, v6, false);
     if (v6) raidBloodVfx_.drawSettledInfected(renderer_,raidVisibilityV6_);
     hybridGroundFire_.drawGround(renderer_,world.raidPresentationBlockers(),[&](Vec2 point) {
@@ -398,7 +400,8 @@ void App::renderRaidWorldForPresentation()
     // outside D3D11's signed coordinate range at the far edge of the map.
     // Composite only the world at its logical resolution in that case.
     const bool needsLogicalTarget = !SDL_GetRenderTarget(renderer_) &&
-        std::max(size.x, size.y) * scale >= 32767.0F;
+        (outputWidth!=kWindowWidth || outputHeight!=kWindowHeight ||
+         std::max(size.x, size.y) * scale >= 32767.0F);
     bool onLogicalTarget = false;
     if (needsLogicalTarget)
     {

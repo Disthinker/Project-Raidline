@@ -40,10 +40,17 @@ Row searchRow(const GameSession &session, AssetInstanceId id, bool zh)
         (zh ? "储物箱" : "Storage");
     const SDL_FRect box = corpse ? SDL_FRect{center.x-26, center.y-10, 52, 20}
                                 : SDL_FRect{center.x-24, center.y-18, 48, 36};
-    return {choice, box, name, session.raidSearchComplete(id), missing};
+    // Opening and taking the last item are per-root receipts, including
+    // bodies and legacy storage that have no bespoke world-art projection.
+    Row row{choice, box, name, session.raidSearchOpened(id), missing};
+    if (choice.action == Action::Search && session.raidSearchEmptiedByTransfer(id)) {
+        row.state = SearchState::Empty;
+        row.emptiedByTransfer = true;
+    }
+    return row;
 }
 
-void applyPrompt(Row &row, const frontier::Prompt &prompt, const GameSession &session)
+void applyPrompt(Row &row, const frontier::Prompt &prompt)
 {
     switch (prompt.state) {
     case frontier::SearchState::Locked:
@@ -53,10 +60,7 @@ void applyPrompt(Row &row, const frontier::Prompt &prompt, const GameSession &se
     case frontier::SearchState::Unsearched: row.state = SearchState::Unsearched; break;
     case frontier::SearchState::Incomplete: row.state = SearchState::Incomplete; break;
     case frontier::SearchState::Remaining: row.state = SearchState::Remaining; break;
-    case frontier::SearchState::Empty:
-        row.state = SearchState::Empty;
-        row.emptiedByTransfer = session.raidSearchEmptiedByTransfer(row.choice.target);
-        break;
+    case frontier::SearchState::Empty: row.state = SearchState::Empty; break;
     }
 }
 } // namespace
@@ -93,7 +97,7 @@ void App::renderRaidSearchMenu(bool visibilityPass)
         if (visibilityPass && raidVisibilityV6_.exposure({r.x+r.w*.5F,r.y+r.h*.5F}).coverage <= 0.F)
             continue;
         if (const auto prompt = targets.prompt(id, true))
-            applyPrompt(row, *prompt, gameSession_);
+            applyPrompt(row, *prompt);
         rows.push_back(row);
     }
     const auto selected = select(rows, actionFor(gameSession_,gameSession_.raidSearchFocus()));

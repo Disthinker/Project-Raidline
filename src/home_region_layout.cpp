@@ -355,16 +355,16 @@ struct TownPlace
 };
 
 constexpr std::array kTownPlaces{
-    TownPlace{"food","便利店",{{2240,3980},{1090,650}},Risk::Low},
-    TownPlace{"supermarket","超市",{{10320,3860},{1010,820}},Risk::Medium},
+    TownPlace{"food","便利店",{{2565,3980},{448,400}},Risk::Low},
+    TownPlace{"tools","工具店",{{10524,3860},{600,410}},Risk::Medium},
     TownPlace{"repair","维修店",{{8290,4020},{395,640}},Risk::Medium},
     TownPlace{"electronics","电子店",{{8715,4020},{395,640}},Risk::Medium},
     TownPlace{"pharmacy","药店",{{9140,4020},{395,640}},Risk::Medium},
-    TownPlace{"clothes","服装店",{{9565,4020},{395,640}},Risk::Medium},
+    TownPlace{"clothes","服装店",{{9608,4020},{544,410}},Risk::Medium},
     TownPlace{"market","集市",{{4300,2500},{1320,710}},Risk::Medium},
     TownPlace{"school","小学",{{6800,1850},{1120,1150}},Risk::Medium},
     TownPlace{"clinic","诊所",{{1500,2220},{1300,760}},Risk::Low},
-    TownPlace{"house","民房",{{900,4620},{500,650}},Risk::Low},
+    TownPlace{"house","民房",{{818,4620},{664,418}},Risk::Low},
     TownPlace{"apartments","居民区",{{8460,5200},{1470,980}},Risk::Medium},
     TownPlace{"police","派出所",{{10560,1960},{1600,1070}},Risk::High},
     TownPlace{"factory","工厂",{{10560,5080},{1680,1040}},Risk::High},
@@ -429,6 +429,11 @@ HomeRegionLayout generateFixedHomeTown(std::string_view site, std::string_view p
             terrain=district.kind==HomeRegionDistrictKind::TownField ? RaidTerrainKind::Dirt : RaidTerrainKind::Concrete;
             break;
         }
+        // Store the actual substrate before quantizing the simulation road
+        // class. 64-unit curb stamps can expose part of an 80-unit terrain cell.
+        auto &under=layout.fixedTownArt.terrainSpans;
+        if(!under.empty() && under.back().row==row && under.back().kind==terrain)++under.back().length;
+        else under.push_back({static_cast<std::uint16_t>(row),static_cast<std::uint16_t>(col),1,terrain});
         for (std::size_t i=0;i<roads.size();++i) if (townContains(roads[i],mid)) {
             appendRoadCell(layout,occupied,col,row,kTownRoads[i].kind);
             terrain=RaidTerrainKind::Asphalt;
@@ -440,7 +445,7 @@ HomeRegionLayout generateFixedHomeTown(std::string_view site, std::string_view p
     }
     auto &art=layout.fixedTownArt;
     art.layoutVersion=kFixedHomeTownLayout;
-    art.terrainSpans=layout.terrainSpans;
+
     art.roadCells=layout.roadCells;
     art.roadNetwork.assign(kTownRoads.begin(),kTownRoads.end());
     layout.layoutHash=homeRegionLayoutHash(layout);

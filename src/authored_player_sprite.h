@@ -30,8 +30,10 @@ inline SDL_FRect playerAvatarBounds(Vec2 position, Vec2 bodySize) noexcept
     // height at 69 px and aligns the lower edge of contact row 60 to that mark.
     constexpr float size = 90.0F;
     constexpr float contactEdge = 61.0F * size / kPlayerAtlasCell;
-    return {std::round(position.x + bodySize.x * 0.5F - size * 0.5F),
-            std::round(position.y + bodySize.y * 0.5F + 35.0F - contactEdge),
+    // Snap the common anchor before evaluating layers. Independent rounding
+    // otherwise moves alternating feet and hands on adjacent camera phases.
+    return {2.F*std::round((position.x + bodySize.x * 0.5F)*.5F) - size*.5F,
+            2.F*std::round((position.y + bodySize.y * 0.5F + 35.F)*.5F) - contactEdge,
             size, size};
 }
 

@@ -171,6 +171,7 @@ bool RaidBloodVfx::loadHeadPools(const std::filesystem::path &path) {
 }
 
 void RaidBloodVfx::clear() {
+    ++generation_;
     seconds_=0.;
     releaseTextures();
     spaces_.clear();
@@ -434,7 +435,7 @@ void RaidBloodVfx::drawSettledInfected(SDL_Renderer *renderer,UiRaidVisibilityV6
         const float left=body.headAnchor.x-(body.flipped ? settledWidth-settledOrigin : settledOrigin);
         const Rect bounds{{left,body.headAnchor.y-settledOrigin},{settledWidth,settledHeight}};
         const SDL_FRect source{0,body.ruptured ? settledHeight : 0.F,settledWidth,settledHeight};
-        static_cast<void>(visibility.drawItem(renderer,bounds,[&](const SDL_FRect &dest) {
+        static_cast<void>(visibility.drawRemains(renderer,"head/"+std::to_string(generation_)+"/"+std::to_string(id),bounds,[&](const SDL_FRect &dest) {
             SDL_RenderTextureRotated(renderer,settledInfected_.get(),&source,&dest,0.,nullptr,
                                      body.flipped ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
         }));

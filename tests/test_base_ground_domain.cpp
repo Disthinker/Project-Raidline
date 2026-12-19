@@ -4,6 +4,7 @@
 
 #include "alpha_content_ids.h"
 #include "base_ground_domain.h"
+#include "home_founding_domain.h"
 
 namespace
 {
@@ -48,6 +49,40 @@ BaseGroundAccess placementAccess(
     result.managementAccess = true;
     return result;
 }
+}
+
+TEST(BaseGroundDomainTest, SchoolPartitionBlocksSelectionAndCommit)
+{
+    const auto &content=publishedContentRegistry();
+    auto p=makeNewHomeProfile("school-wall",content,kFixedHomeTownLayout);
+    p.homeFounding.town.hasPlayerPosition=true;
+    p.homeFounding.town.playerPosition={386,230};
+    p.homeFounding.town.roomId="school";
+    auto a=access(false);
+    if (!equippedAsset(p,EquipmentSlotKind::Backpack)) static_cast<void>(p.assets.create(content.item(alpha_content::backpack),EquippedAssetLocation{EquipmentSlotKind::Backpack}));
+    a.townRoomId="school";
+    a.playerCenter={386,230};
+    a.dropPosition={462,230};
+    const auto id=p.assets.create(content.item(ItemDefinitionId{"item.loot.canned_meal"}),
+        BaseGroundAssetLocation{kGreyline,a.dropPosition,"school"});
+    const auto before=profileStateFingerprint(p);
+    EXPECT_FALSE(nearestBaseGroundAsset(p,kGreyline,a.playerCenter,84,"school"));
+    auto attempt=p;
+    const auto denied=executeBaseGround(attempt,content,PickupBaseGroundAssetCommand{id,a},{p.revision,"across"});
+    EXPECT_FALSE(denied.succeeded);
+    EXPECT_EQ(profileStateFingerprint(attempt),before);
+    a.playerCenter={482,230};
+    p.homeFounding.town.playerPosition=a.playerCenter;
+    ASSERT_TRUE(nearestBaseGroundAsset(p,kGreyline,a.playerCenter,84,"school"));
+    auto valid=queryBaseGround(p,content,PickupBaseGroundAssetCommand{id,a});
+    ASSERT_TRUE(valid.canCommit)<<valid.message;
+    ASSERT_TRUE(executeBaseGround(p,content,PickupBaseGroundAssetCommand{id,a},{p.revision,"same"}).succeeded);
+    const auto drop=[&] { return DropBaseGroundAssetCommand{id,0,ItemOrientation::Degrees0,a}; };
+    EXPECT_TRUE(queryBaseGround(p,content,drop()).canCommit);
+    a.dropPosition={410,230};
+    const auto held=profileStateFingerprint(p);
+    EXPECT_FALSE(executeBaseGround(p,content,drop(),{p.revision,"through-wall"}).succeeded);
+    EXPECT_EQ(profileStateFingerprint(p),held);
 }
 
 TEST(BaseGroundDomainTest, StashDropIsPureThenCommitsAndIsIdempotent)
