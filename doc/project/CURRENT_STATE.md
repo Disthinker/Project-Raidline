@@ -1,3 +1,111 @@
+# 小镇生存与跨场景一致性 · 联合复验通过
+
+2026-12-19 用户确认「联合复验通过，请将这版小镇生存及跨场景一致性修复统一提交、推送并创建 PR，等 Windows 和 Ubuntu CI 都通过后合并到 main。」
+
+- 人验对象为 RL-HOME-TOWN-SURVIVAL-v1.2 至 RL-CROSS-SCENE-CONSISTENCY-v1 的联合候选，基线 95a00052d0b12e15788c766f7517ddd6db733161。桌面包 town-cross-v1-246e552261db，独立档 town-cross-v1，回滚包 town-world-v22-81fec046c64a。
+- 程序 SHA-256 为 246e552261db4d94b50265af2c54c477dcf7f47dacf982db8debba2524f37b97，原 341 文件冻结指纹为 4e0d6a149bb9b175288fa735acca7554c1aa02ac3fc7f98fd799083255ef0917。验收后仅补交付记录和四份回归测试，生产源码、运行资源与构建定义均与验收版一致。
+- Windows 本地全量首轮 8 项失败。静止时验证饱食水分消耗、每秒合并写入及回读，文字按世界层与原生界面各自网格核对完整字形和生命上限，两组多分辨率夹具在更换渲染器前复用正式资源释放。定向 9/9，最终全量 3934/3934，保留原性能门槛。原始记录在 E:/RaidlineBuild/verification/home-town-survival-v1/cross-scene-v1/verified/delivery。
+- 合入条件为同一 PR 提交的 Windows、Ubuntu CI 均通过。以下按版本保存开发和试玩记录，旧状态以本条为准。
+
+## RL-CROSS-SCENE-CONSISTENCY-v1 · 验收范围
+
+用户原话「批准 RL-CROSS-SCENE-CONSISTENCY-v1，请按方案一次性完成跨场景一致性整顿，重点解决隐藏房间物体轮廓泄露、隔墙拾取和旧逻辑回退问题，保留原存档和性能门槛。完成实际 Direct3D 11 联合验证后，提供修复前后对照，并通过桌面 Project Raidline Debug 交我复验。」
+
+- 任务 home-town-survival-v1，基线 95a00052d0b12e15788c766f7517ddd6db733161。工作树原 2.2 差异备份 E:/美术资源生成/outputs/Raidline-Vision-交接核查/cross-scene-v1/previous.zip。候选 E:/Raidline/Build/candidates/town-cross-v1-246e552261db，程序 246e552261db4d94b50265af2c54c477dcf7f47dacf982db8debba2524f37b97，930 文件。独立档 town-cross-v1 取自 town-world-v22 主备文件，切换前逐一校验。保留 E:\Raidline\Build\candidates\town-world-v22-81fec046c64a\Project_Raidline.exe、原档及 E:/RaidlineBuild/verification/home-town-survival-v1/cross-scene-v1/verified/rollback12.lnk.bak。
+- 原因与边界。内间先盖底图，后续家具受光轮廓仍按未过滤清单合成。原权限只保护四栋，旧室内仅比距离。原渲染、交互、音频分别维护分支，数组位置暗含材质。现 15 个小镇地点显式登记（4 格位、8 原搜刮、3 家址），保留剧情/奖励和存档。新地点须登记，切换主辅房间时刷新受光，隐藏区域过滤家具和收光面，普通及瞄镜合成再封闭。按具名家具绑定占地与遮挡，缺正式室内资源阻止回退。地面选择、取放和提交使用同一墙门规则。修正室内风、背包确认音与镜头落格。其他地图的独立玩法未改造。
+- 证据 E:/美术资源生成/outputs/Raidline-Vision-交接核查/cross-scene-v1/index.html，E:/RaidlineBuild/verification/home-town-survival-v1/cross-scene-v1/verified。最终定向 404 项及地面领域 14 项。原视野 27，性能 20（原清单和预算），实际 Direct3D 11 隐藏窗口回放通过。服装店/民房异常像素 9392/24236 → 0/0，3 个门槛 99 帧，6 组隐藏物替换/移除，另比对 266 帧。中岛 60 和后仓横移 61 帧完全一致，过门 145 帧中 29 帧的差异限于大厅右侧 x672..932、y366..518，未触及门框、人物或隐藏矩形，保留门槛差异.json。小学 76 单位隔墙反例由提交成功改为拒绝且档案指纹不变，同侧可取放。首次诊断阶段的移位阴影回归失败，修改家具绑定和测试夹具后保留 84/80 断言。首次 XML 中文路径写入失败，后用 ASCII 工程路径。前期另一次性能测试与构建抢占（4 超预算，1 程序占用），该轮日志留在 cross-scene-v1/release，最终独立串行结果在 verified。未做全库全地图或远端 CI，未提交、推送或合并。
+- 复验。服装店右上内间、民房卫浴和卧室，普通与两种镜，门外、入内、退回。小学隔墙与同侧拾取，便利店后仓往返。本次联合复验已通过。
+
+# RL-WORLD-VISIBILITY-AND-TOWN-CORRECTIONS-v2.2 · 待联合复验
+
+用户原话「批准 RL-WORLD-VISIBILITY-AND-TOWN-CORRECTIONS-v2.2，请按方案统一墙体、门框和家具对人物的局部像素点阵淡化，保留原有战术视野和房间遮蔽规则，完成实际 Direct3D 11 逐帧验证后，通过桌面 Project Raidline Debug 交我复验。」
+
+- home-town-survival-v1，基线 95a00052d0b12e15788c766f7517ddd6db733161。桌面交付目标 town-world-v22-81fec046c64a，程序 81fec046c64a6674860ccb8da164f0c619accf672a639a705c055d31899e5bd6。独立档 town-world-v22 从 v2.1 最新主备文件复制。回滚使用原包 town-world-v21-462ee990210d 和原档 town-world-v21。
+- 根因与适用范围。v2 保留前墙的硬裁剪回归，把例外扩至整个后仓。v2.1 的上衣采样无法识别腿和鞋被截断。取消后仓关闭显形的分支，把门楣与落地接触边分开。民房和服装店隔墙下的地板 PNG 有透明留空，现仅在显形格中延续同一地板，不取隐藏物品层。室外与出击没有经过该室内路径。本次未改战术视野、交互、碰撞、资源及存档。
+- 真实 Direct3D 11 同机位固定姿态抽样 642 对，包含前墙、正反越门、破门、贴边、关门、民房、服装店、中岛和工具店。分区按头、躯干、腿、鞋高度带采样。露出格内误裁 0。130 帧后仓横移鞋部全遮 96→0。完整 App 另跑 266 帧（中岛60、后仓61、往返145），含额外低高倍截图。单色点阵独立核对 36 帧无差异。定向回归 402/402（最终 8 份 XML，BaseUiTests 追加独立墙面回归后重跑为79）。视野 27/27，性能 20/20。另档隐藏启动及退出通过。未做全量 CI，未提交、推送或合并。
+- 技术证据 E:/美术资源生成/outputs/Raidline-Vision-交接核查/world-v22/index.html 和 E:/RaidlineBuild/verification/home-town-survival-v1/world-v22/release。请在便利店贴后仓前墙横移、从门下往返，复核民房及服装店隔墙。封闭或尚未越槛时不能泄露房间内容。人工复验未完成。
+
+# RL-WORLD-VISIBILITY-AND-TOWN-CORRECTIONS-v2.1 · 待联合复验
+
+用户原话「批准 RL-WORLD-VISIBILITY-AND-TOWN-CORRECTIONS-v2.1，请按方案一次性完成修复，重点通过实际 Direct3D 11 渲染逐帧核对前景点阵淡化和角色隐身问题，按策划恢复容器规格，保留原存档，完成后提供修复前后对照，并通过桌面 Project Raidline Debug 交我联合复验。」
+
+- 基线 95a00052d0b12e15788c766f7517ddd6db733161，home-town-survival-v1。v2 人验退回，回退包 town-world-v2-c5098aeb980f，保留主备进度。新包 town-world-v21-462ee990210d，独立副本 town-world-v21，程序 462ee990210d43f8e48b9e861eb80320249100d8ac0c30b499f73a848d893439。
+- D3D11 角色局部视口按实际目标限界，移除 32767 大视口。角色中心完全显形，外圈按世界格 4×4 点阵，进入 100 ms，恢复 150 ms。只检测身体遮挡。便利店家具底层从同地砖复原，保留封闭房间遮挡。
+- 小镇 11 处容器按 CT 规格恢复可用格，沿用原物资、搜索与数量，允许普通物资逐件存取和堆叠，排除带独立状态的装备。旧档按原位置迁入，新格区有额外物资才写扩展记录。回退时使用原档。
+- 实测 D3D11 同站位 229 个，空白 118→0。186 个可站位合成帧中青年上衣缺失 120→0。完整 App 路线 121 帧均检出上衣。单色点阵 36 帧逐格核对无差异。定向回归 400/400，视野 27/27，性能 20/20。未做全量 CI，未提交推送合并，技术核验不代替人验。
+- 同机位对照 E:/美术资源生成/outputs/Raidline-Vision-交接核查/world-v21/index.html，程序、回滚与回归 E:/RaidlineBuild/verification/home-town-survival-v1/world-v21-final/release。复验便利店左墙、两岛、仓门与仓内，搜索货架并存取、重开核对。
+
+# RL-WORLD-VISIBILITY-AND-TOWN-CORRECTIONS-v2 · 待联合复验
+
+用户原话「批准 RL-WORLD-VISIBILITY-AND-TOWN-CORRECTIONS-v2，请先忠实移植交接包的参考实现，验证效果一致后再进行游戏接入和必要的性能优化。完成后提供与参考效果的逐帧对照，并通过桌面 Project Raidline Debug 交我复验。」
+
+- home-town-survival-v1，主控，基线 95a00052d0b1，程序 c5098aeb980f，进度 town-world-v2。回滚为 96bc1324b083 与 town-world-v1 主备档。无提交推送合并授权。
+- v1 仅转身留痕获认可。本轮先以原绘制和时序核对 794 帧的 JS 与 C++ 计算输出，再接入室内有效落地轮廓、局部表面着色、人物点阵半隐及低姿目标。保留实际观察、房间门槛、伤害、存档和原有动画。未引入蹲伏和新动作。
+- 三箱 90 帧同几何标定最大通道差 2/255。逐行优化前后同版 216 张图一致。初次回归发现后仓墙体错误显形，已保留原前墙遮挡并重跑。最终定向 398/398，补充视野 27/27、性能 20/20，集合有交集。另档启动退出通过。房间 App 60 帧离屏复放及 T01–T10 技术验证含构造站位、采样和附着点模拟，待用户实玩。
+- 证据 E:/美术资源生成/outputs/Raidline-Vision-交接核查/world-v2/index.html 及 验收矩阵.md。运行、回滚、用例见 E:/RaidlineBuild/verification/home-town-survival-v1/world-v2/release/ 。
+
+# RL-WORLD-VISIBILITY-AND-TOWN-CORRECTIONS-v1 · 待联合复验
+
+批准 RL-WORLD-VISIBILITY-AND-TOWN-CORRECTIONS-v1，请按方案一次性完成修复和联合验证，重点对照视野交接包逐帧检查实际效果，完成后提供修复前后对照，并通过桌面 Project Raidline Debug 交我联合复验。
+
+主控沿用 home-town-survival-v1 与 95a00052d0b1，Windows Debug 96bc1324b083，独立进度 town-world-v1。回滚为 49a26efedba5 与 town-spatial-v121 原进度。仅本地联合复验，无远端交付。
+- 视野按世界格处理有限投影和局部明暗。尸体记录末次所见，脱离来源的已见运动表现保留生命周期，活体与附着效果仍依可见性，结构墙和门继续遮挡。前景局部显形不授予观察或交互。高度采样复查矮小及伏地，不增蹲伏。
+- 对齐三处收银台后沿，校正服装店隔墙，修复路边暗带。F 搜索与明确取物分离，回归已知、取消和放回。青年 v5 沿用玩家现有动作，校正普通镜头像素相位和枪焰墙面受光。
+- 定向 395/395、视野及镜头 27/27、原性能 20/20，有交集。另档启动并退出。816 帧程序比对及重点帧抽看，T04、06、07、09 含构造场景或采样。60 Hz 压力场景 Debug 软件遮罩中位 5.874→7.921 ms，P95 9.382→11.754 ms，末次碎片调整前测量，不代表 GPU 整帧。未代替用户验收。
+- 对照、逐帧索引及工单位于 E:/美术资源生成/outputs/Raidline-Vision-交接核查/world-v1/ 。程序、回滚、隔离启动及回归见 E:/RaidlineBuild/verification/home-town-survival-v1/world-v1/release/ 。
+
+# RL-HOME-TOWN-SPATIAL-CONSISTENCY-v1.2.1 · D57
+批准 RL-HOME-TOWN-SPATIAL-CONSISTENCY-v1.2.1，请按方案修正中岛货架的远端碰撞范围，同时复查其他家具，完成后通过桌面 Project Raidline Debug 交我复验。
+
+主控会话 01a0ddf7-3cbe-7403-8f5b-92e2a0cab9ad，基线 95a00052d0b1，接续原联合任务。保留 v1.2 ad6e8e295a4d 和主备存档。仅本地试玩，未代玩、未发布或提交。
+
+- 两座便利店中岛按原图上沿 159 和近端面高度 220−197 推得远端第 182 格。原停点向后移动 11 格。近端、左右、鞋底、射线、拾取目标与视野沿用上版。对旧档只处理新增碰撞带中先前合法的角色中心与身体恢复点。其余无效位置仍拒绝。
+- 四栋共 62 组家具已核对，其他 60 组保持原值。西墙单面架远端现为 177 格，较同法投影的约 185 格偏外，墙边陈设与双面架不同，未统一套改。民房、工具店和服装店轮廓帧与上版一致。详见 E:/美术资源生成/outputs/小镇空间-v1.2.1/落地复核.json。原版源码见同目录 spatial12-frozen.zip。
+- 首轮冷柜中断测试把人放到新增碰撞区。保留真实冷柜目标及原断言，从通道实走到 x=190 后重试成功。Windows Debug 定向 119/119，独立封包回归 393/393，视野与瞄镜 27/27，原性能 20/20，组间有交集。31 项接入后核对通过。E:/RaidlineBuild/verification/home-town-survival-v1/spatial121。
+- 桌面 Project Raidline Debug → 49a26efedba5，town-spatial-v121 独立副本待复验。进便利店从冷柜一侧走向两座中岛并沿边绕行，室内普通视角 F7 查看鞋底与家具轮廓。以下为此前版本记录。
+
+# RL-HOME-TOWN-SPATIAL-CONSISTENCY-v1.2 · D56
+批准 RL-HOME-TOWN-SPATIAL-CONSISTENCY-v1.2，请按方案实施，重点根据实际脚底和家具落地轮廓调整碰撞，并将视野遮挡阴影统一到地面像素格。完成后通过桌面 Project Raidline Debug 交我联合复验。
+
+玩家给的通道宽度是体验举例，不用于设定角色或验收要求。保留同任务 v1.1 程序 669bca8a3cf7 和旧进度，原文件归档 E:/美术资源生成/outputs/小镇空间-v1.2/spatial11-frozen.zip。
+- 四栋室内以图集接触行 60、双向站姿鞋底和家具原生底缘校准。鞋内稳定落地范围 20×10 世界单位，结构墙、门、敌情和弹道继续使用原有实体。向后靠近家具的边界保持，角色与地面物件的绘制顺序按鞋底判断。F7 切换室内普通视角调试轮廓。
+- V6 只对阴影蒙层使用每格 2×2 世界单位的缓存纹理，按世界坐标取整后最近邻投影。渲染器无法使用目标纹理时保留原阴影，光照与可见权限不变。
+- 便利店中岛四向实走、贴边斜走、民房电脑桌与转椅间隙和位置恢复。旧位置修复改用接触框求最近点。验过蒙层 53487 格和奇数偏移下的稳定性。离屏测试与旧帧对照见 E:/美术资源生成/outputs/小镇空间-v1.2/复验对照.html。技术证据 E:/RaidlineBuild/verification/home-town-survival-v1/spatial12。
+- Project Raidline Debug，程序 ad6e8e295a4d，独立档 town-spatial-v12。116 定向、390 扩展、27 视野与瞄镜及 20 性能均通过，各组有交集。候选待联合复验，未代玩、未提交或发布。以下为历史时点。
+
+# RL-HOME-TOWN-SPATIAL-CONSISTENCY-v1.1
+
+批准 RL-HOME-TOWN-SPATIAL-CONSISTENCY-v1.1，请按方案实施，重点验证建筑与碰撞一致性、狭窄通道擦边通过和小型障碍物后方的视野恢复，完成后通过桌面 Project Raidline Debug 交我联合复验。
+
+D55 · 旧版 e3bfe1a6830f 原包及进度保留。旧门面叠加仓库实体、家具与全身矩形互斥、场景物品与敌情混淆。四栋入口、普通和镜内视觉层及足底通行复验，不改敌情和弹道授权。
+
+### D55 · 本机联合复验候选 669bca8a3cf7
+- 用户批准空间 v1.1。复用 #247 95a00052d0b1 原独立树。专业回执 MAIN-SPATIAL11-PLAN/ART/VFX-01，见 E:/美术资源生成/outputs/小镇空间-v1.1/接入回执.json。便利店立面 f74581b71782，统一格检查通过，画风缺同类自动标定待人验。
+- 便利店南侧门前 (2785,4438) 按 F，改用整栋原寸图，分开门前铺面。便利店美术落地部分 448×200，平面地图按整栋投影 448×400 阻挡，防止走上屋顶。民房、工具店、服装店逐栋核对入口和正面。老档新增侧边重叠仅移至原侧外沿。
+- 家具使用足部扫掠与相同位置校验，结构墙、门、角色本体、敌情、搜索和射线仍保留。只在四间室内的 V6 视觉层让窄物遮挡收束，低件不投长影。测量 22 格横宽夹具通过 20/18，16 阻挡。便利店贴边斜走与跨仓门分别核对。
+- 测试证据 E:/RaidlineBuild/verification/home-town-survival-v1/spatial11。普通和两种镜开、稳、收共七帧对照，货架后的实物有 1037 至 1638 个差异像素，墙后为零。初版高倍标记在镜外，移入同一镜圈后复测。门前横穿用已清场状态隔离守卫减速，正式守卫不变。
+- 入口 Project Raidline Debug，独立档 town-spatial-v11，原 e3bfe1a6830f 和主备进度保留。仅本地技术核对，待玩家复验，未提交或发布。
+
+以下为上一版记录。
+
+# RL-HOME-TOWN-SURVIVAL-v1.2 · 正式接入
+用户「专项验收通过，请继续完成 RL-HOME-TOWN-SURVIVAL-v1.2 的正式接入，解决核对中发现的问题，完成后通过桌面 Project Raidline Debug 交我联合试玩。」
+#247 95a00052d0b12e15788c766f7517ddd6db733161。D53 离线专项 aeff094d2a5d 通过；E:/美术资源生成/outputs/小镇生存-v1.2/复核.md 与原会话回执.json。主控唯一写入游戏，接收美术、界面、特效、音频包。只做本地可回退交付，未验收游戏，不发布。
+
+## D54 · 本机联合试玩待验
+
+- 本次以民房、工具店、服装店替换原单间和旧超市安排，保留便利店六点与仓门。新三栋自南入口按 F 进出，走到可搜索面按 F 检查，完成后再次 F 取物或 Tab 拖放。跨过内门槛再开放床头和员工区。玄关卫浴不搜，冰箱关闭。以实物、已占用和消耗记录为准，旧点不补刷。地图其它既有交互按原提示。
+- 按已发布定义提供罐头、书籍、工业紧固件、小型背包和便携游戏套装。服装架没有新增可穿戴服饰。本批仅替换建筑立面和门前局部铺地，保留既有街路。八条声音、低体力反馈与背包餐水分别核对。分包索引在 assets/maps/town_survival/v1，未覆盖其他任务的全局清单。
+- 本机 Debug e3bfe1a6830f1f1b9ab71d5c289c3ceb80c0dc3e3218a446b784c2bfbfb177b7，E:/Raidline/Build/candidates/home-town-survival-v12-e3bfe1a6830f，--test-profile town-survival-v12。由原便利店 town-supply-v1 分别复制主备，旧包 190315a42352、原档和回退快捷方式留存。用户只通过离线专项，待联合人验。未提交、未推送、未代玩。
+- E:/RaidlineBuild/verification/home-town-survival-v1 下 candidate12.json、runtime12.json、rollback12.json、street12-test.log、final12 和 perf12.log。Windows 定向 112/112，八组 XML 共 386/386，性能筛选 20/20，范围交叉不累加。App 自动离屏输入、五搜点、低高倍、房间、主备副本重读。测试用枪械为内部夹具，画面不作为对应贴图认可。未做全量、远端或玩家实机听感/帧率结论。
+- E:/美术资源生成/Project Raidline 进度同步/生存接入-v1.2.json 关联 28 项决定与实测事件；接入原会话记录见 E:/美术资源生成/outputs/小镇生存-v1.2/接入回执.json。保留原时间线，不以历史准入结论代替此次试玩。
+
+以下为前期记录，原单间和超市场景作废。
+
+# 小镇生存与第二次外出 · 正常版修订待审
+
+2026-12-17 · [RL-HOME-TOWN-SURVIVAL-v1](../exec-plans/active/home-town-survival-v1.md) 在 #247 的 95a00052d0b1 上独立纠偏。Windows 定向 255/255，未联验或发布。民房、工具店与服装店按新决定替代本批单间民房、超市和书店。正常版待确认，未制作末日版。旧可乐、基础步枪、医疗包和原格内示意图不能作样板。沿用桌面便利店、原档与回滚。
+
 # 交付加速已合入，仓门近战测试单独修复
 
 2026-12-17。便利店首次补给 [#246](https://github.com/Disthinker/Project-Raidline/pull/246) 已在用户联合验收后合入 b63de6153498，桌面试玩包 190315a42352、隔离进度和回滚均保留。[交付加速 #245](https://github.com/Disthinker/Project-Raidline/pull/245) 的 [Windows 与 Ubuntu 检查](https://github.com/Disthinker/Project-Raidline/actions/runs/50019458923) 各 3884 项全过，已合入 78e28717f972。工作流变更仍触发[主线全量检查](https://github.com/Disthinker/Project-Raidline/actions/runs/50028059701)。[交付专项记录](../exec-plans/active/ci-delivery-acceleration-v1.md) · [构建与复核](../engineering/BUILD_AND_TEST.md)

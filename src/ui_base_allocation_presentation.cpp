@@ -15,7 +15,7 @@ std::uint32_t add(std::uint32_t a, std::uint32_t b) {
 std::optional<UiAllocationAsset> snapshot(const ProfileState &p, const ContentRegistry &c,
     AssetInstanceId id, BaseSupplyCategory category, UiLanguage language) {
     const auto *asset = p.assets.find(id);
-    if (!asset || !assetIsBaseAccessible(p, id)) return std::nullopt;
+    if (!asset || townMealReserved(p,*asset) || !assetIsBaseAccessible(p, id)) return std::nullopt;
     const auto &definition = c.item(asset->definitionId);
     const auto unit = baseSupplyContribution(definition, category);
     UiAllocationAsset result;

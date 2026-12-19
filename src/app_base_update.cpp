@@ -270,6 +270,22 @@ void App::updateBase(float deltaTime)
     syncFieldKitAccess();
     if (inventoryOverlayState_.isOpen())
     {
+        if(browsingTown_>=0){
+            auto walk=makeBaseGameplayInput();
+            if(!windowHasInputFocus_ || gameFlow_.townSupplyTarget()!=browsingTown_ ||
+               walk.moveLeft || walk.moveRight || walk.moveUp || walk.moveDown) {
+                closeInventory();
+                return;
+            }
+            if(!gameSession_.profile().homeFounding.town.supply.known[browsingTown_] && !profileUiBusy()) {
+                BaseInput reading{};
+                gameFlow_.updateTownSupply(reading,deltaTime);
+                if(gameSession_.profile().homeFounding.town.supply.known[browsingTown_]){
+                    profileItemLastPointer_.reset();
+                    gameAudio_.townSupply().setAction(-1);
+                }
+            }
+        }
         if (inventoryDecision.processUiEvents)
         {
             for (const InventoryUiEvent &event : pendingInventoryUiEvents_)
@@ -506,6 +522,22 @@ void App::updateBase(float deltaTime)
     const auto *oldRoom=gameFlow_.baseWorld().townRoom();
     const bool wasShop=oldRoom && oldRoom->id=="food";
     gameFlow_.updateBase(input, deltaTime);
+    if (gameFlow_.baseWorld().townRoom()!=oldRoom) townFade_={};
+    townFade_.tick(deltaTime);
+    const int container=gameFlow_.townSupplyTarget();
+    if(supplyEdge && fieldKit_ && !fieldKitLegacy_ && container>=0 && container!=6 &&
+        !input.moveLeft && !input.moveRight && !input.moveUp && !input.moveDown &&
+        gameFlow_.baseWorld().townRoom()==oldRoom && oldRoom &&
+        !gameSession_.playerActionState().active() && !visibleWeaponOpticView() &&
+        gameSession_.profile().homeFounding.town.supply.opened[container] &&
+        (gameFlow_.townSupplyProgress()>0 || gameSession_.profile().homeFounding.town.supply.known[container])) {
+        browsingTown_=container;
+        openedBaseGroundContainerId_.reset();
+        inventoryOverlayState_.openPlayerInventory();
+        input_.suppressPrimaryPointerUntilRelease();
+        profileItemLastPointer_.reset();
+        uiMessage_.clear();
+    }
     auto notice = gameFlow_.takeTownNotice();
     updateTownSupplyPresentation(deltaTime, previousSupply, wasShop, delivered, supplyEdge && !notice.empty());
     if (!notice.empty()) uiMessage_=std::move(notice);

@@ -47,7 +47,7 @@ bool medicalUseApplies(
     switch (effect)
     {
     case MedicalUseEffect::RestoreHealth:
-        return profile.currentHealth < 100;
+        return profile.currentHealth < playerHealthLimit(profile);
     case MedicalUseEffect::StopLightBleeding:
         return profile.medicalStatus.bleeding == BleedingSeverity::Light;
     case MedicalUseEffect::StopAnyBleeding:
@@ -456,7 +456,7 @@ MedicalUseReceipt executeMedicalUse(
     case MedicalUseEffect::RestoreHealth:
         healed = std::min(
             static_cast<int>(definition.medicalUse->effectMagnitude),
-            teammate ? teammate->maximumHealth - teammate->health : 100 - candidate.currentHealth);
+            teammate ? teammate->maximumHealth - teammate->health : playerHealthLimit(candidate) - candidate.currentHealth);
         if (!teammate)
             candidate.currentHealth += healed;
         break;

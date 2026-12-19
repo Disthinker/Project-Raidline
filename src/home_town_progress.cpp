@@ -1,4 +1,5 @@
 #include "home_town_progress.h"
+#include "home_town_spatial.h"
 #include "alpha_content_ids.h"
 #include "home_town_rooms.h"
 #include "home_town_supply.h"
@@ -11,20 +12,55 @@ namespace {
 struct Supply { const char* id; unsigned quantity; };
 struct Cache { std::string_view room; std::array<Supply,3> supplies; };
 constexpr Cache caches[] = {
-    {"supermarket", {{{"item.loot.sealed_water",2},{"item.loot.cleaning_supplies",1},{}}}},
     {"repair", {{{"item.loot.machine_tool_set",1},{"item.loot.scrap_parts",1},{}}}},
     {"electronics", {{{"item.battery.universal",1},{"item.loot.copper_wire_spool",1},{}}}},
     {"pharmacy", {{{"item.medical.bandage_basic",1},{"item.medical.painkiller_basic",1},{}}}},
-    {"clothes", {{{"item.container.backpack_small",1},{},{}}}},
     {"school", {{{"item.loot.book_basic",1},{},{}}}},
     {"clinic", {{{"item.medical.bandage_basic",1},{},{}}}},
-    {"house", {{{"item.loot.canned_meal",1},{},{}}}},
     {"market", {{{"item.loot.cola_basic",1},{"item.loot.sealed_water",1},{}}}},
     {"apartments", {{{"item.loot.sealed_water",1},{},{}}}},
     {"factory", {{{"item.loot.industrial_fasteners",1},{"item.loot.scrap_parts",1},{}}}},
     {"police", {{{"item.weapon.g17",1},{"item.magazine.9mm_15_pistol",1},{"item.ammunition.9mm_basic",6}}}},
 };
 
+}
+
+bool townProvisionAvailable(const ProfileState &p,AssetInstanceId id) {
+    if (p.pendingRaid || p.activeBaseDefense || p.currentHealth<=0 ||
+        p.homeFounding.layoutVersion!=kFixedHomeTownLayout ||
+        (p.homeFounding.established &&
+         p.regionalOperations.technologyCore.baseSiteDefinitionId!=kFoundingRegion)) return false;
+    const auto *a=p.assets.find(id);
+    return a && a->quantity && std::holds_alternative<StoredAssetLocation>(a->location) &&
+        (p.homeFounding.town.returnedFood || a->reliefBatchId!="town.emergency") &&
+        assetIsCarried(p,id) && townNutrition(a->definitionId.value()).usable();
+}
+
+InventoryReceipt consumeTownProvision(ProfileState &p,AssetInstanceId id,const CommandContext &ctx) {
+    const auto fail=[&](DomainErrorCode code,const char *reason) {
+        return InventoryReceipt{false,false,code,reason,p.revision};
+    };
+    if (ctx.transactionId.empty()) return fail(DomainErrorCode::InvalidTransaction,"缺少操作编号");
+    if (p.committedTransactions.contains(ctx.transactionId))
+        return {true,true,DomainErrorCode::None,{},p.revision};
+    if (p.revision!=ctx.expectedRevision) return fail(DomainErrorCode::StaleRevision,"物品已变化");
+    if (p.revision==std::numeric_limits<ProfileRevision>::max())
+        return fail(DomainErrorCode::RevisionOverflow,"存档版本已满");
+    if (!townProvisionAvailable(p,id)) return fail(DomainErrorCode::IllegalDestination,"请先将食品放入随身装备");
+    auto *a=p.assets.findMutable(id);
+    const auto effect=townNutrition(a->definitionId.value());
+    const bool drinkAction=townProvisionIsDrink(a->definitionId.value());
+    auto &s=p.homeFounding.town.survival;
+    const auto food=std::min(100.0,s.satiety+effect.food);
+    const auto drink=std::min(100.0,s.water+effect.water);
+    if (food==s.satiety && drink==s.water)
+        return fail(DomainErrorCode::InvalidQuantity,"当前无需补充");
+    if (a->quantity>1) --a->quantity;
+    else if (!p.assets.erase(id)) return fail(DomainErrorCode::MissingAsset,"物品已变化");
+    applyTownNutrition(s,food,drink);
+    p.committedTransactions.insert(ctx.transactionId);
+    ++p.revision;
+    return {true,false,DomainErrorCode::None,drinkAction ? "已饮用" : "已食用",p.revision};
 }
 
 bool storeTownLoot(ProfileState &profile, const ContentRegistry &content, const ItemDefinition &item, unsigned count) {
@@ -74,10 +110,7 @@ bool validHomeTownArrival(std::string_view roomId, Vec2 center, Vec2 playerSize,
     const Vec2 max{min.x + playerSize.x, min.y + playerSize.y};
     if (!withinMap(min, extent) || !withinMap(max, extent)) return false;
     // A valid center alone can still leave part of the body inside a partition.
-    return !room || std::ranges::none_of(room->walls, [&](const Rect &wall) {
-        return min.x < wall.position.x + wall.size.x && max.x > wall.position.x &&
-               min.y < wall.position.y + wall.size.y && max.y > wall.position.y;
-    });
+    return !room || townBodyClear(*room,{min,playerSize});
 }
 
 bool homeTownExpeditionReady(const ProfileState &p) {
@@ -89,7 +122,7 @@ bool homeTownExpeditionReady(const ProfileState &p) {
 bool validHomeTownProgress(const HomeFoundingState &f) {
     const auto &t=f.town;
     if (f.layoutVersion!=kFixedHomeTownLayout) return t==HomeTownProgress{};
-    if (!validTownSupply(t.supply) || t.depletedRooms.contains("food")) return false;
+    if (!validPlayerSurvival(t.survival) || !validTownSupply(t.supply) || t.depletedRooms.contains("food")) return false;
     if (t.hasPlayerPosition) {
         if (!validHomeTownArrival(t.roomId, t.playerPosition, kHomePlayerSize, townExtent)) return false;
         if (t.roomId=="food" && !townSupplyPositionValid(t.playerPosition,t.supply.doorOpen)) return false;
@@ -97,7 +130,7 @@ bool validHomeTownProgress(const HomeFoundingState &f) {
     if (!withinMap(t.devicePosition) || !std::isfinite(t.clearanceSeconds) ||
         t.clearanceSeconds<0 || t.clearanceSeconds>kHomeTownClearTotalSeconds ||
         (!t.deviceRepaired && t.clearanceSeconds>0) ||
-        (t.returnedFood && !f.established) ||
+        ((t.returnedFood || t.emergencyMealIssued) && !f.established) ||
         t.openedDoors.size()>64 || t.roomEnemies.size()>16) return false;
     if (t.freightRoomRestored && (!f.plots.contains(kFoundingRegion) || f.plots.at(kFoundingRegion)!="home_plot.town_b")) return false;
     for (const auto &id:t.depletedRooms) if (id!="market" && !homeTownRoomKnown(id)) return false;
@@ -136,6 +169,32 @@ HomeTownActionResult homeTownSearch(ProfileState &profile,const ContentRegistry 
     ++candidate.revision;
     profile=std::move(candidate);
     return {true,room=="police" ? "已取得手枪、弹匣和 6 发弹药" : "物资已装入随身装备"};
+}
+
+bool needsTownEmergencyMeal(const ProfileState &p) {
+    const auto &town=p.homeFounding.town;
+    if (p.homeFounding.layoutVersion!=kFixedHomeTownLayout || !p.homeFounding.established ||
+        town.returnedFood || town.emergencyMealIssued || town.supply.remaining[7] ||
+        town.supply.remaining[0] || town.supply.remaining[1]) return false;
+    for(const auto &grid:town.supply.deposits)
+        for(const auto &stack:grid) if(stack.item==townSupplyItemId(0)) return false;
+    // A dropped pack can still contain the last meal. Only recoverable roots
+    // count here, never service-held, lost or pending raid items.
+    for (const auto &[id,a]:p.assets.records()) {
+        if (a.definitionId.value()!=townSupplyItemId(0)) continue;
+        if (assetIsBaseAccessible(p,id)) return false;
+        const auto *root=&a;
+        for (std::size_t depth=0; root && depth<=p.assets.records().size(); ++depth) {
+            if (const auto *ground=std::get_if<BaseGroundAssetLocation>(&root->location)) {
+                if (ground->baseSiteDefinitionId==kFoundingRegion) return false;
+                break;
+            }
+            const auto *slot=std::get_if<StoredAssetLocation>(&root->location);
+            if (!slot || slot->container.kind!=ProfileContainerKind::AssetCompartment) break;
+            root=p.assets.find(slot->container.ownerAssetId);
+        }
+    }
+    return true;
 }
 
 HomeTownActionResult homeTownDeliverFood(ProfileState &profile,const ContentRegistry &content) {
@@ -182,6 +241,22 @@ HomeTownActionResult homeTownDeliverFood(ProfileState &profile,const ContentRegi
         profile.homeFounding.town.returnedFood=true;
         ++profile.revision;
         return {true,"一份罐装餐食已送入家中仓库"};
+    }
+    // Relief and hand-in are separate committed actions. Never grant credit
+    // before a real carried unit has been transferred to the home stash.
+    if (needsTownEmergencyMeal(profile)) {
+        const auto stash=ProfileContainerId::stash();
+        const auto pos=findFirstProfileFit(profile,content,stash,food,ItemOrientation::Degrees0);
+        if (!pos) return {false,"仓库空间不足，请先腾出一格"};
+        if (profile.assets.nextAssetId()==std::numeric_limits<AssetInstanceId>::max())
+            return {false,"物品编号已满"};
+        const auto id=profile.assets.nextAssetId();
+        if (!storeTownLoot(profile,content,food,1))
+            return {false,"随身空间不足，请先腾出一格"};
+        profile.assets.findMutable(id)->reliefBatchId="town.emergency";
+        profile.homeFounding.town.emergencyMealIssued=true;
+        ++profile.revision;
+        return {true,"已领取应急口粮，请按 F 交粮"};
     }
     return {false,"随身需要至少一份罐头"};
 }

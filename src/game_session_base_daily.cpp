@@ -15,6 +15,8 @@
 
 namespace
 {
+    static_assert(kTownMinimumHealthLimit == kHomePerimeterRescueHealth);
+
     // Bounded Daily participants, keyed by the existing stable enemy identity.
     // No Registry, currency, ID allocation or whole-Profile assignment here.
     void checkpointPerimeterEnemies(HomePerimeterSiteSnapshot &site,
@@ -142,8 +144,16 @@ std::optional<BaseFacilityKind> GameSession::updateBaseWorld(
     const auto meleeId=equippedAsset(profile_,EquipmentSlotKind::QuickMelee);
     baseWorld.configureMelee(currentMeleeDefinition(),currentMeleeUsable(),meleeId.value_or(0));
     prepareNoiseDecoyInput(input,rawInput);
+    // A rejected swing still owns the V edge. Let the existing action cancel
+    // and held-fire/reload/sprint suppression run before blocking the strike.
     const bool meleeSuppressesThisFrame = prepareMeleeInput(input, deltaTime, baseWorld.melee());
     if (state_ == GameSessionState::SettlementBlocked) return std::nullopt;
+    if (fixedTown) {
+        const auto &needs=profile_.homeFounding.town.survival;
+        if (!townCanSprint(needs)) input.sprint=false;
+        if (!townCanSwing(needs,false)) input.meleeJustPressed=false;
+        if (!townCanSwing(needs,true)) input.meleeHeavyJustPressed=input.meleeHeavyHeld=false;
+    }
     if(fireSuppressedUntilRelease_){if(rawInput.firePressed || rawInput.fireJustPressed)input.firePressed=input.fireJustPressed=false;else fireSuppressedUntilRelease_=false;}
     if(sprintSuppressedUntilRelease_){if(rawInput.sprint)input.sprint=false;else sprintSuppressedUntilRelease_=false;}
     const float weaponActionDelta=preparePlayerActionInput(input,deltaTime,meleeSuppressesThisFrame);
@@ -295,6 +305,7 @@ std::optional<BaseFacilityKind> GameSession::updateBaseWorld(
     }
 
     std::optional<IncomingDamageCommand> dailyGrenadeDamage;
+    const auto beforeMovement=baseWorld.playerPosition();
     const std::optional<BaseFacilityKind> facility =
         baseWorld.update(simulationInput, deltaTime, [this,&dailyGrenadeDamage]{return processGrenadeExplosion(&dailyGrenadeDamage);});
     if (baseWorld.shotFiredLastUpdate() &&
@@ -352,9 +363,25 @@ std::optional<BaseFacilityKind> GameSession::updateBaseWorld(
         const auto &content=publishedContentRegistry();
         const auto damage=baseWorld.perimeterDamageObservation();
         const bool hasHit=damage && damage->baseDamage>0;
-        if (baseWorld.melee().result().attempted)
-            static_cast<void>(commitPlayerMelee(baseWorld,true));
-        if (hasHit || dailyGrenadeDamage || !baseWorld.perimeterRemovalsLastUpdate().empty()) {
+        auto needs=profile_.homeFounding.town.survival;
+        const auto afterMovement=baseWorld.playerPosition();
+        const bool sprintMoved=simulationInput.sprint &&
+            (afterMovement.x!=beforeMovement.x || afterMovement.y!=beforeMovement.y);
+        const auto &melee=baseWorld.melee();
+        const bool swung=melee.result().attempted && !melee.result().committed &&
+            commitPlayerMelee(baseWorld,true) && melee.result().committed;
+        // Neither winding up nor striking is rest. Cancelled wind-ups never pay
+        // the strike cost or restart the one-second recovery delay.
+        if ((swung || melee.chargingHeavy()) && std::isfinite(deltaTime) && deltaTime>0)
+            needs.recoveryDelay=std::max(needs.recoveryDelay,static_cast<double>(deltaTime));
+        const auto deprivation=advanceTownSurvival(needs,deltaTime,sprintMoved);
+        if (swung) chargeTownSwing(needs,melee.heavySwing());
+        if (deprivation || hasHit || dailyGrenadeDamage || !baseWorld.perimeterRemovalsLastUpdate().empty()) {
+            if (profile_.revision==std::numeric_limits<ProfileRevision>::max()) {
+                restorePerimeterRuntime();
+                persistenceMessage_="小镇存档版本已满";
+                return facility;
+            }
             ProfileState candidate=profile_;
             auto &town=candidate.homeFounding.town;
             town.roomEnemies[indoors ? town.roomId : "street"]=baseWorld.townRoomEnemySnapshots();
@@ -376,6 +403,10 @@ std::optional<BaseFacilityKind> GameSession::updateBaseWorld(
             if (dailyGrenadeDamage && !hit(*dailyGrenadeDamage)) return facility;
             if (hasHit && candidate.currentHealth>0 && !hit({damage->baseDamage,damage->region,damage->penetration,
                 damage->armorDamage,damage->weakPoint,{}})) return facility;
+            // No weapon impact, armor wear or wound roll. Publish both health
+            // values together and use the same rescue as a lethal combat hit.
+            town.survival=needs;
+            candidate.currentHealth=std::max(0,candidate.currentHealth-deprivation);
             const bool rescued=candidate.currentHealth<=0;
             if (rescued) {
                 // The survey has no Base clock/economy yet. Use the same rescue health
@@ -397,6 +428,10 @@ std::optional<BaseFacilityKind> GameSession::updateBaseWorld(
                 raidActionState_.cancel(); cancelPlayerControlIntent();
                 static_cast<void>(baseWorld.setTownRoom({},profile_.homeFounding.town.playerPosition));
             } else if (hasHit) baseWorld.applyPlayerImpactSlow(.18F);
+        } else if (profile_.homeFounding.town.survival!=needs) {
+            // Ordinary effort still shares the coalesced town checkpoint.
+            profile_.homeFounding.town.survival=needs;
+            townProgressDirty_=true;
         }
         finishBasePlayerFrame(input,deltaTime,weaponActionDelta,frameRevision);
         finishBaseDailyFrame();

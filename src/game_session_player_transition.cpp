@@ -330,7 +330,7 @@ std::shared_ptr<PreparedPlayerTransition> GameSession::prepareAlphaDeployment(
         worldConfig.playerSpawn = snapshot.playerSpawn;
         worldConfig.extractionPoint = snapshot.extractionPoint;
         worldConfig.initialEnemies = std::move(enemies);
-        worldConfig.playerMaximumHealth = 100;
+        worldConfig.playerMaximumHealth = playerHealthLimit(candidate);
         worldConfig.playerCurrentHealth = candidate.currentHealth;
         worldConfig.deferPlayerDamageResolution = true;
         worldConfig.ballisticBlockers = std::move(blockers);

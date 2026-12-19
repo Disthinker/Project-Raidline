@@ -994,6 +994,8 @@ InventoryPlan queryInventory(
         candidate, content, command, false, claimsPursuitWeapon(profile, sourceId, sceneAccess));
     if (receipt.succeeded)
     {
+        if (!townMealReservationIntact(profile,candidate))
+            return {false, DomainErrorCode::IllegalDestination, "交粮前请保留应急口粮", profile.revision};
         const auto reservations = validateRaidFireSupportStashReservations(profile, content, candidate.assets);
         if (!reservations.valid)
             return {false, DomainErrorCode::Capacity, reservations.message, profile.revision};
@@ -1058,6 +1060,8 @@ InventoryReceipt executeInventory(
         // and settlement boundaries instead of rescanning the megamap for
         // every pickup or drag.
         receipt = apply(profile, content, command, false, claimingPursuit);
+        if (receipt.succeeded && !townMealReservationIntact(profile,profile))
+            receipt = failure(DomainErrorCode::IllegalDestination, "交粮前请保留应急口粮", profile.revision);
         if (receipt.succeeded)
         {
             const auto reservations = validateRaidFireSupportStashReservations(profile, content, profile.assets);

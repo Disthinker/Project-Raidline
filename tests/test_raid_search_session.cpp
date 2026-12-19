@@ -20,6 +20,25 @@ TEST(RaidSearchSessionTest, DurationUsesFiveTiersWithoutPricingQuestKeysAsJunk)
     EXPECT_FLOAT_EQ(RaidSearch::itemSeconds(content.item(kFreightCrateSupplyId)), 1.20F);
 }
 
+TEST(RaidSearchSessionTest, RepricingAnyDefinitionCannotChangeRecognitionTime)
+{
+    const auto &content = publishedContentRegistry();
+    for (auto item : content.items())
+    {
+        SCOPED_TRACE(item.definitionId.value());
+        const auto duration = RaidSearch::itemSeconds(item);
+        EXPECT_TRUE(duration == .30F || duration == .45F || duration == .60F || duration == .85F || duration == 1.20F);
+        for (const auto price : {0U, 11U, 21U, 35U, 70U, 900U})
+        {
+            item.marketBuyPrice = price * 2U;
+            item.marketRecyclePrice = price;
+            EXPECT_FLOAT_EQ(RaidSearch::itemSeconds(item), duration);
+        }
+    }
+    EXPECT_FLOAT_EQ(RaidSearch::itemSeconds(content.item(ItemDefinitionId{"item.loot.sealed_water"})), .30F);
+    EXPECT_FLOAT_EQ(RaidSearch::itemSeconds(content.item(ItemDefinitionId{"item.loot.canned_meal"})), .45F);
+}
+
 class RaidSearchOfficeTest : public testing::Test
 {
 protected:
@@ -270,6 +289,7 @@ TEST_F(RaidSearchOfficeTest, CarriesExtraTimeButDiscardsOnlyActiveProgressWhenIn
     ASSERT_NO_FATAL_FAILURE(stand(kRaidPickBoxPosition));
     session.beginRaidSearch(locked);
     session.advanceRaidSearch(5.F);
+    EXPECT_FALSE(session.raidSearchOpened(locked));
     EXPECT_FALSE(session.raidSearchComplete(locked));
     ASSERT_NO_FATAL_FAILURE(stand(desk));
     session.beginRaidSearch(box);

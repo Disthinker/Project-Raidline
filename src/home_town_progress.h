@@ -1,5 +1,9 @@
 #pragma once
 #include "profile_state.h"
+#include "inventory_domain.h"
+
+[[nodiscard]] bool townProvisionAvailable(const ProfileState &, AssetInstanceId);
+[[nodiscard]] InventoryReceipt consumeTownProvision(ProfileState &, AssetInstanceId, const CommandContext &);
 
 inline constexpr float kHomeTownClearStageSeconds = 4.F;
 inline constexpr float kHomeTownClearTotalSeconds = 3.F * kHomeTownClearStageSeconds;
@@ -12,4 +16,5 @@ inline constexpr float kHomeTownClearTotalSeconds = 3.F * kHomeTownClearStageSec
                                  const ItemDefinition &item, unsigned count);
 [[nodiscard]] HomeTownActionResult homeTownSearch(
     ProfileState &profile, const ContentRegistry &content, std::string_view roomId);
+[[nodiscard]] bool needsTownEmergencyMeal(const ProfileState &);
 [[nodiscard]] HomeTownActionResult homeTownDeliverFood(ProfileState &profile, const ContentRegistry &content);

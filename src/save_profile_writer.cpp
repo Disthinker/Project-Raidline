@@ -1167,14 +1167,30 @@ void writeHomeRegion(Json &payload, const ProfileState &profile, std::uint32_t s
                 {"clearance_seconds",t.clearanceSeconds}};
             auto &town=payload["home_founding"]["town"];
             const auto &s=t.supply;
-            town["supply_version"]=1;
+            const auto &needs=t.survival;
+            town["emergency_meal_issued"]=t.emergencyMealIssued;
+            town["survival_version"]=2;
+            town["survival"]={{"satiety",needs.satiety},{"water",needs.water},
+                              {"stamina",needs.stamina},{"delay",needs.recoveryDelay},
+                              {"winded",needs.winded},{"stamina_limit",needs.staminaLimit},
+                              {"health_limit",needs.effectiveHealthLimit},
+                              {"deprivation_seconds",needs.deprivationSeconds}};
+            const bool expanded=std::any_of(s.deposits.begin(),s.deposits.end(),[](const auto &g){return !g.empty();});
+            town["supply_version"]=expanded?3:2;
             auto &supply=town["supply"];
             supply={{"door_open",s.doorOpen},{"door_broken",s.doorBroken},
                     {"door_damage",s.doorDamage},{"attempts",s.attempts}};
             auto &slots=supply["containers"];
             for (std::size_t i=0; i<kTownSupplyKeys.size(); ++i) {
+                if (kTownSupplyKeys[i].empty()) continue;
                 slots[std::string{kTownSupplyKeys[i]}]={{"opened",s.opened[i]},
                     {"known",s.known[i]},{"remaining",s.remaining[i]}};
+                if(expanded) {
+                    auto &grid=slots[std::string{kTownSupplyKeys[i]}]["deposits"];
+                    grid=Json::array();
+                    for(const auto &p:s.deposits[i])
+                        grid.push_back({{"id",p.item},{"x",p.x},{"y",p.y},{"count",p.quantity}});
+                }
             }
         }
     }

@@ -8,7 +8,7 @@
 // These IDs name existing client entry points, never new domain operations.
 enum class UiItemAction {
     WeaponDetails, ModifyWeapon, MeleeDetails, DecoyDetails, HelmetDetails, NightVisionDetails,
-    FreightKeyDetails, UnloadMagazine, UseMedical, ChamberRound, CycleFireMode, DropBackpack, ReadCacheClue
+    FreightKeyDetails, UnloadMagazine, UseMedical, ChamberRound, CycleFireMode, DropBackpack, ReadCacheClue, ConsumeProvision
 };
 struct UiItemActionEntry {
     UiItemAction id{};

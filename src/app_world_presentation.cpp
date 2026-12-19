@@ -1,4 +1,6 @@
 #include "app.h"
+#include "town_reveal.h"
+#include "town_survival_art.h"
 #include "app_view_support.h"
 #include "home_town_rooms.h"
 #include "app_inventory_layout.h"
@@ -82,9 +84,13 @@ Vec2 App::baseWorldCameraOffset() const noexcept
     auto offset=::raidCameraOffset(
         {position.x + size.x * 0.5F, position.y + size.y * 0.5F},
         world.worldSize(), viewport);
-    if (const auto *room=world.townRoom();room && room->id=="food") {
+    if (const auto *room=world.townRoom();room && furnishedTownRoom(room->id)) {
         if (room->size.x<viewport.x) offset.x=std::floor((room->size.x-viewport.x)*.5F);
         if (room->size.y<viewport.y) offset.y=std::floor((room->size.y-viewport.y)*.5F);
+    }
+    if(baseConstructionZoom()==1.F && (!world.townRoom() || !furnishedTownRoom(world.townRoom()->id))) {
+        offset.x=2*std::round(offset.x/2);
+        offset.y=2*std::round(offset.y/2);
     }
     return offset;
 }
@@ -278,8 +284,7 @@ void App::samplePlayerMuzzle(float dt)
         clearRaidEnvironment();
         muzzleSpace_=space;
     }
-    // Base scenes render their outside yard. Raid interiors use still air.
-    const float sceneWind = (base || world.inOutdoorRaidSpace()) ? 15.F : 0.F;
+    const float sceneWind=sceneWindSpeed(base ? home.townRoom()!=nullptr : !world.inOutdoorRaidSpace());
     const float smokeWind = !base && lightingConsoleEnabled_ && gameSession_.developerLightingPreset()
         ? lightingConsoleSmokeWind_.value_or(sceneWind) : sceneWind;
     const auto& smokeGeometry=playerSmokeGeometry();
@@ -409,9 +414,10 @@ void App::sampleFieldFootfall(const GameplayInput &input,float seconds)
 {
     if (!(seconds>0.F)) return;
     const auto &player=gameSession_.world().player();
-    const auto p=player.position();
-    const auto size=player.size();
-    const auto bounds=playerAvatarBounds(p,{size,size});
+    const auto &home=gameFlow_.baseWorld();
+    const bool base=gameFlow_.state()==GameFlowState::Base;
+    const auto p=base?home.playerPosition():player.position();
+    const auto bounds=playerAvatarBounds(p,base?home.playerSize():Vec2{player.size(),player.size()});
     if (!playerWeaponDraw_.count) return;
     std::array<FieldFootPose,2> feet;
     for (std::size_t i=0;i<feet.size();++i) {
@@ -421,7 +427,8 @@ void App::sampleFieldFootfall(const GameplayInput &input,float seconds)
     }
     fieldPixelEffects_.sampleFootfall(p,playerWeaponPose_.frame().motion,feet,seconds,
         input.moveUp||input.moveDown||input.moveLeft||input.moveRight,
-        [&](Vec2 point){return footfallSurface(point);},gameSession_.world().raidPresentationBlockers());
+        [&](Vec2 point){return base?FootfallSurface::Dry:footfallSurface(point);},
+        base?home.playerEffectsGeometry():gameSession_.world().raidPresentationBlockers());
 }
 
 void App::renderMuzzleCross(const UiWeaponOpticView *view)
@@ -584,15 +591,35 @@ void App::renderPlayerAvatar(Vec2 position, Vec2 bodySize, PlayerMotionFrame fra
             const auto replacement = heldPlayerSprite();
             playerWeaponLayer_.draw(renderer_, playerAvatarBounds(position, bodySize), playerWeaponDraw_,
                                     replacement ? &*replacement : nullptr);
+        } else if (playerWeaponLayer_.valid()) {
+            AuthoredWeaponPoseFrame idle;
+            idle.motion=frame;
+            playerWeaponLayer_.draw(renderer_,playerAvatarBounds(position,bodySize),playerWeaponLayer_.compose(idle));
         } else if (playerAtlas_.valid()) {
             const auto source = playerAtlasFrame(frame);
-            const auto destination = playerAvatarBounds(position, bodySize);
+            // Legacy flat atlas (no layered rig loaded) has a baked
+            // 64-cell contact row. Keep its original single-pixel phase.
+            auto destination = playerAvatarBounds(position, bodySize);
+            destination.x=std::round(observer.x-destination.w*.5F);
+            destination.y=std::round(observer.y+35.F-61.F*destination.h/kPlayerAtlasCell);
             SDL_RenderTexture(renderer_, playerAtlas_.get(), &source, &destination);
         }
     };
     const auto *room=gameFlow_.state()==GameFlowState::Base ? gameFlow_.baseWorld().townRoom() : nullptr;
-    if (!room || room->id!="food" || !townSupplyArt_.clipAvatar(
-            renderer_,gameSession_.profile().homeFounding.town.supply,observer,drawSprite))
+    TownReveal pose;
+    if(room && room->id==townFadeRoom_) pose.fade=&townFade_;
+    if(room && playerWeaponLayer_.valid()) {
+        auto current=playerWeaponDraw_;
+        if(!current.count) {
+            AuthoredWeaponPoseFrame idle;
+            idle.motion=frame;
+            current=playerWeaponLayer_.compose(idle);
+        }
+        playerWeaponLayer_.revealPose(renderer_,playerAvatarBounds(position,bodySize),current,pose);
+    }
+    const bool masked=room && survivalArt_ && survivalArt_->clipAvatar(renderer_,room->id,observer,drawSprite,&pose);
+    if (!masked && (!room || room->id!="food" || !townSupplyArt_.clipAvatar(
+            renderer_,gameSession_.profile().homeFounding.town.supply,observer,drawSprite,true,&pose)))
         drawSprite();
     if (playerAir) renderFieldPlayerAir(observer,true);
 }
@@ -604,7 +631,11 @@ void App::renderFieldPlayerAir(Vec2 observer,bool foreground)
     const float ambient=base ? uiTerrainAmbient(gameFlow_.baseWorld().observation().environment)
                              : raidTerrainBrightness();
     fieldPixelEffects_.drawPlayerAir(renderer_,foreground,observer,ambient,[&](Vec2 p) {
-        if (base) return gameFlow_.baseWorld().boundsObservable({p,{1,1}});
+        if (base) {
+            const auto &world=gameFlow_.baseWorld();
+            return (!world.townRoom() || townRoomVisible(world.townRoom()->id,observer,p)) &&
+                world.boundsObservable({p,{1,1}});
+        }
         return field ? raidVisibilityV6_.visiblePoint(p)
                      : gameSession_.world().raidBoundsObservable({p,{1,1}});
     },playerSmokeGeometry());
@@ -669,6 +700,12 @@ void App::renderScavengerAvatar(
 
 void App::renderPlayerPreview(const SDL_FRect &bounds)
 {
+    if (playerWeaponLayer_.valid()){
+        const float edge=std::min(bounds.w,bounds.h);
+        const SDL_FRect tile{bounds.x+(bounds.w-edge)*.5F,bounds.y+(bounds.h-edge)*.5F,edge,edge};
+        playerWeaponLayer_.draw(renderer_,tile,playerWeaponLayer_.compose({}));
+        return;
+    }
     if (!playerAtlas_.valid()) return;
     const auto source = playerAtlas_.contentBounds();
     const auto fit = fitInventoryTexture(source.w, source.h,
@@ -1060,6 +1097,9 @@ void App::renderRaidBloodAir()
     if (field) raidBloodVfx_.drawAir(renderer_,raidVisibilityV6_);
     fieldPixelEffects_.drawAir(renderer_,[&](Vec2 p){
         return field ? raidVisibilityV6_.visiblePoint(p)
+                     : gameSession_.world().raidBoundsObservable({p,{1,1}});
+    },[&](Vec2 p){
+        return field ? raidVisibilityV6_.surfaceVisible(p)
                      : gameSession_.world().raidBoundsObservable({p,{1,1}});
     });
 }

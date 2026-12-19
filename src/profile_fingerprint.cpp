@@ -69,6 +69,14 @@ void hashHomeAndWishes(std::uint64_t &hash, const ProfileState &profile) noexcep
         hashInteger(hash,town.depletedRooms.size());
         for (const auto &room:town.depletedRooms) hashBytes(hash,room);
         const auto &supply=town.supply;
+        const auto &needs=town.survival;
+        hashBytes(hash,"town-survival-v2");
+        for (const auto value : {needs.satiety,needs.water,needs.stamina,needs.recoveryDelay,
+                                 needs.staminaLimit,needs.deprivationSeconds})
+            hashInteger(hash,std::bit_cast<std::uint64_t>(value));
+        hashInteger(hash,needs.effectiveHealthLimit);
+        hashInteger(hash,needs.winded ? 1U : 0U);
+        hashInteger(hash,town.emergencyMealIssued ? 1U : 0U);
         hashBytes(hash,"food-supply-v1");
         hashInteger(hash,supply.doorOpen ? 1U : 0U);
         hashInteger(hash,supply.doorBroken ? 1U : 0U);
@@ -78,6 +86,10 @@ void hashHomeAndWishes(std::uint64_t &hash, const ProfileState &profile) noexcep
             hashInteger(hash,supply.opened[i] ? 1U : 0U);
             hashInteger(hash,supply.known[i] ? 1U : 0U);
             hashInteger(hash,supply.remaining[i]);
+            for (const auto &p:supply.deposits[i]) {
+                hashBytes(hash,"town-deposit"); hashBytes(hash,p.item);
+                hashInteger(hash,p.x); hashInteger(hash,p.y); hashInteger(hash,p.quantity);
+            }
         }
         hashInteger(hash,town.returnedFood ? 1U : 0U); hashInteger(hash,town.freightRoomRestored ? 1U : 0U);
         hashInteger(hash,town.deviceRepaired ? 1U : 0U);

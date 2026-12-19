@@ -105,7 +105,7 @@ TEST(HomeRegionLayoutTest, FixedTownPreservesAllNamedPlacesAndActualRoadWidths)
     EXPECT_EQ(layout.layoutHash,repeat.layoutHash);
     EXPECT_EQ(layout.fixedTownArt.roadNetwork,repeat.fixedTownArt.roadNetwork);
     EXPECT_NE(layout.layoutHash,generateFoundingHomeRegionLayout(site,"survey").layoutHash);
-    for (const auto id : {"food","supermarket","repair","electronics","pharmacy","clothes",
+    for (const auto id : {"food","tools","repair","electronics","pharmacy","clothes",
                           "school","clinic","house","apartments","market","factory","police","east_culvert"})
         EXPECT_EQ(std::ranges::count(layout.districts,std::string_view{id},&HomeRegionDistrictSnapshot::stableId),1)
             << id;

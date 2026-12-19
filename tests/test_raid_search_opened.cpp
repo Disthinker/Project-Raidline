@@ -84,6 +84,7 @@ protected:
         const auto prompt = frontier::SearchTargets{session}.prompt(box, true);
         ASSERT_TRUE(prompt);
         EXPECT_EQ(prompt->state, state);
+        EXPECT_EQ(session.raidSearchOpened(box), state != frontier::SearchState::Unsearched);
         EXPECT_EQ(session.raidSearchEmptiedByTransfer(box), takenEmpty);
     }
 };
@@ -136,10 +137,55 @@ TEST_F(RaidSearchOpenedTest, OnlySuccessfulLastWithdrawalMarksEmptyAndSettlement
     session.update({}, 3.1F);
     ASSERT_TRUE(waitForProfileUiDurability(session));
     ASSERT_EQ(session.state(), GameSessionState::BetweenRaids);
+    EXPECT_FALSE(session.raidSearchOpened(box));
     EXPECT_FALSE(session.raidSearchEmptiedByTransfer(box));
     EXPECT_FALSE(session.raidSearchComplete(box));
     ASSERT_TRUE(session.deployAlpha(9917, kFreightCrateMapId));
+    EXPECT_FALSE(session.raidSearchOpened(box));
     EXPECT_FALSE(session.raidSearchEmptiedByTransfer(box));
+}
+
+TEST_F(RaidSearchOpenedTest, OrdinaryBayStorageTracksFirstOpenAndLastTakeWithoutOfficeArt)
+{
+    ASSERT_NO_FATAL_FAILURE(useDoor(officeExit));
+    const auto &profile = session.profile();
+    const auto &rooms = profile.pendingRaid->interiors;
+    const auto bay = std::ranges::find_if(rooms, [](const auto &r) { return r.id == kFreightCrateSpaceId; });
+    ASSERT_NE(bay, rooms.end());
+    ASSERT_NO_FATAL_FAILURE(useDoor(bay->exteriorEntrance));
+    ASSERT_EQ(session.world().activeRaidSpaceId(), kFreightCrateSpaceId);
+    box = 0;
+    for (const auto &[id, asset] : profile.assets.records())
+    {
+        const auto *root = std::get_if<RaidSceneContainerAssetLocation>(&asset.location);
+        if (!root || root->spaceId != kFreightCrateSpaceId || session.isRaidFreightCrate(id)) continue;
+        box = id;
+        ASSERT_NO_FATAL_FAILURE(move(root->position));
+        break;
+    }
+    ASSERT_NE(box, 0U);
+    session.update({}, 0.F);
+    ASSERT_TRUE(session.canOpenRaidSceneContainer(box));
+    EXPECT_FALSE(frontier::box(session, box));
+    EXPECT_FALSE(session.raidSearchOpened(box));
+    session.beginRaidSearch(box);
+    session.endRaidSearch();
+    EXPECT_TRUE(session.raidSearchOpened(box));
+    EXPECT_FALSE(session.raidSearchComplete(box));
+    EXPECT_FALSE(session.raidSearchEmptiedByTransfer(box));
+    session.beginRaidSearch(box);
+    session.advanceRaidSearch(5.F);
+    ASSERT_TRUE(session.raidSearchComplete(box));
+    const auto items = assetsInContainer(profile, ProfileContainerId::compartment(box, 0));
+    ASSERT_EQ(items.size(), 2U);
+    const auto a = items.front()->instanceId;
+    const auto b = items.back()->instanceId;
+    ASSERT_NO_FATAL_FAILURE(withdraw(a, "take-bay-a"));
+    EXPECT_FALSE(session.raidSearchEmptiedByTransfer(box));
+    ASSERT_NO_FATAL_FAILURE(withdraw(b, "take-bay-b"));
+    session.endRaidSearch();
+    EXPECT_TRUE(session.raidSearchOpened(box));
+    EXPECT_TRUE(session.raidSearchEmptiedByTransfer(box));
 }
 
 TEST_F(RaidSearchOpenedTest, InitiallyEmptyStaysUnmarkedUntilRefilledAndTaken)

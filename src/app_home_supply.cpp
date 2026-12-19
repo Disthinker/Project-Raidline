@@ -1,4 +1,6 @@
 #include "app.h"
+#include "vfx_town_survival.h"
+#include "home_town_supply.h"
 #include "home_town_rooms.h"
 
 #include <algorithm>
@@ -23,6 +25,23 @@ void App::updateTownSupplyPresentation(float dt, const HomeTownSupply &before, b
     const auto cue=townSupplyWeather_.advance(dt,profile.worldClock.elapsedWorldMinutes,hall);
     auto &sound=gameAudio_.townSupply();
     supplySimulated_=true;
+    auto &audio=gameAudio_.survival();
+    audio.setPaused(!windowHasInputFocus_ || pauseMenu_.isOpen());
+    if (survivalVfx_) survivalVfx_->update(dt,town.survival);
+    audio.update(dt,town.survival);
+    const int target=gameFlow_.townSupplyTarget();
+    if (survivalCabinet_>=0 && survivalCabinet_!=target) {
+        if (room && survivalInterior(room->id)) audio.play("cabinet_close");
+        survivalCabinet_=-1;
+    }
+    if (room && survivalInterior(room->id)) {
+        if ((target==7 || target==8 || target==11) && survivalCabinet_!=target &&
+            ((!before.opened[target] && supply.opened[target]) ||
+             (supply.opened[target] && gameFlow_.townSupplyProgress()>0))) {
+            survivalCabinet_=target;
+            audio.play("cabinet_open");
+        }
+    }
     sound.setPaused(!windowHasInputFocus_ || pauseMenu_.isOpen());
     using Zone=TownSupplySound::Zone;
     auto zone = Zone::Street;
@@ -52,8 +71,7 @@ void App::updateTownSupplyPresentation(float dt, const HomeTownSupply &before, b
         else if (supply.attempts!=before.attempts) play(supply.doorOpen?"lock_release":"lock_fail");
         if (!supply.doorBroken && supply.doorOpen!=before.doorOpen)
             play(supply.doorOpen?"door_open":"door_close");
-        if (supply.remaining!=before.remaining) play("pickup");
-        else if (inputFailed && supply==before) play("deny");
+        if (inputFailed && supply==before) play("deny");
     }
     if (!delivered && town.returnedFood) play("deliver_food");
 }

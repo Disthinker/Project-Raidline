@@ -1,0 +1,2760 @@
+{
+  "version": 1,
+  "artUnitWorld": 2,
+  "rooms": [
+    {
+      "id": "house",
+      "size": [
+        384,
+        272
+      ],
+      "layers": [
+        {
+          "key": "floor",
+          "file": "house/floor.png",
+          "draw": [
+            0,
+            53,
+            384,
+            219
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "north-wall",
+          "file": "house/north-wall.png",
+          "draw": [
+            0,
+            0,
+            384,
+            53
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "sky-bounce",
+          "file": "house/sky-bounce.png",
+          "draw": [
+            68,
+            53,
+            68,
+            48
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "window-0",
+          "file": "house/window-0.png",
+          "draw": [
+            68,
+            7,
+            52,
+            27
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "sill-window-0",
+          "file": "house/sill-window-0.png",
+          "draw": [
+            68,
+            34,
+            52,
+            18
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "window-1",
+          "file": "house/window-1.png",
+          "draw": [
+            315,
+            7,
+            52,
+            27
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "sill-window-1",
+          "file": "house/sill-window-1.png",
+          "draw": [
+            315,
+            34,
+            52,
+            18
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "fridge-shadow",
+          "file": "house/fridge-shadow.png",
+          "draw": [
+            11,
+            53,
+            29,
+            23
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "kitchen-shadow",
+          "file": "house/kitchen-shadow.png",
+          "draw": [
+            38,
+            52,
+            112,
+            24
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "pantry-shadow",
+          "file": "house/pantry-shadow.png",
+          "draw": [
+            147,
+            53,
+            40,
+            23
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "dining-table-shadow",
+          "file": "house/dining-table-shadow.png",
+          "draw": [
+            92,
+            114,
+            24,
+            20
+          ],
+          "sortY": 0,
+          "owner": "dining-table"
+        },
+        {
+          "key": "dining-left-shadow",
+          "file": "house/dining-left-shadow.png",
+          "draw": [
+            79,
+            119,
+            15,
+            15
+          ],
+          "sortY": 0,
+          "owner": "dining-left"
+        },
+        {
+          "key": "dining-right-shadow",
+          "file": "house/dining-right-shadow.png",
+          "draw": [
+            126,
+            119,
+            15,
+            15
+          ],
+          "sortY": 0,
+          "owner": "dining-right"
+        },
+        {
+          "key": "mirror-shadow",
+          "file": "house/mirror-shadow.png",
+          "draw": [
+            191,
+            57,
+            27,
+            18
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "wc-shadow",
+          "file": "house/wc-shadow.png",
+          "draw": [
+            215,
+            56,
+            17,
+            21
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "shower-shadow",
+          "file": "house/shower-shadow.png",
+          "draw": [
+            230,
+            52,
+            47,
+            25
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "sleep-shadow",
+          "file": "house/sleep-shadow.png",
+          "draw": [
+            311,
+            50,
+            65,
+            56
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "nightstand-shadow",
+          "file": "house/nightstand-shadow.png",
+          "draw": [
+            284,
+            46,
+            26,
+            22
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "bed-fern-shadow",
+          "file": "house/bed-fern-shadow.png",
+          "draw": [
+            49,
+            133,
+            17,
+            12
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "rug",
+          "file": "house/rug.png",
+          "draw": [
+            264,
+            174,
+            103,
+            81
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "sofa-shadow",
+          "file": "house/sofa-shadow.png",
+          "draw": [
+            276,
+            186,
+            73,
+            32
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "tea-table-shadow",
+          "file": "house/tea-table-shadow.png",
+          "draw": [
+            289,
+            223,
+            47,
+            21
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "window-plant-shadow",
+          "file": "house/window-plant-shadow.png",
+          "draw": [
+            348,
+            189,
+            26,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "shoe-rack-shadow",
+          "file": "house/shoe-rack-shadow.png",
+          "draw": [
+            122,
+            200,
+            27,
+            57
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "entry-plant-shadow",
+          "file": "house/entry-plant-shadow.png",
+          "draw": [
+            241,
+            244,
+            17,
+            13
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "desk-shadow",
+          "file": "house/desk-shadow.png",
+          "draw": [
+            49,
+            189,
+            51,
+            23
+          ],
+          "sortY": 0,
+          "owner": "desk"
+        },
+        {
+          "key": "chair-shadow",
+          "file": "house/chair-shadow.png",
+          "draw": [
+            63,
+            223,
+            22,
+            11
+          ],
+          "sortY": 0,
+          "owner": "chair"
+        },
+        {
+          "key": "shelves-shadow",
+          "file": "house/shelves-shadow.png",
+          "draw": [
+            22,
+            197,
+            27,
+            21
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "stand-shadow",
+          "file": "house/stand-shadow.png",
+          "draw": [
+            18,
+            238,
+            26,
+            16
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "folded-map",
+          "file": "house/folded-map.png",
+          "draw": [
+            148,
+            216,
+            11,
+            8
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "nightstand",
+          "file": "house/nightstand.png",
+          "draw": [
+            284,
+            37,
+            23,
+            27
+          ],
+          "sortY": 64
+        },
+        {
+          "key": "mirror",
+          "file": "house/mirror.png",
+          "draw": [
+            191,
+            23,
+            24,
+            48
+          ],
+          "sortY": 71
+        },
+        {
+          "key": "fridge",
+          "file": "house/fridge.png",
+          "draw": [
+            11,
+            19,
+            26,
+            53
+          ],
+          "sortY": 72
+        },
+        {
+          "key": "kitchen",
+          "file": "house/kitchen.png",
+          "draw": [
+            38,
+            13,
+            109,
+            59
+          ],
+          "sortY": 72
+        },
+        {
+          "key": "pantry",
+          "file": "house/pantry.png",
+          "draw": [
+            147,
+            17,
+            37,
+            55
+          ],
+          "sortY": 72
+        },
+        {
+          "key": "wc",
+          "file": "house/wc.png",
+          "draw": [
+            215,
+            49,
+            14,
+            24
+          ],
+          "sortY": 73
+        },
+        {
+          "key": "shower",
+          "file": "house/shower.png",
+          "draw": [
+            230,
+            16,
+            44,
+            58
+          ],
+          "sortY": 73
+        },
+        {
+          "key": "sleep",
+          "file": "house/sleep.png",
+          "draw": [
+            311,
+            34,
+            62,
+            68
+          ],
+          "sortY": 102
+        },
+        {
+          "key": "travel-case",
+          "file": "house/travel-case.png",
+          "draw": [
+            328,
+            54,
+            33,
+            22
+          ],
+          "sortY": 102
+        },
+        {
+          "key": "forgotten-shirt",
+          "file": "house/forgotten-shirt.png",
+          "draw": [
+            345,
+            80,
+            23,
+            15
+          ],
+          "sortY": 102
+        },
+        {
+          "key": "itinerary",
+          "file": "house/itinerary.png",
+          "draw": [
+            315,
+            88,
+            11,
+            8
+          ],
+          "sortY": 102
+        },
+        {
+          "key": "receipt",
+          "file": "house/receipt.png",
+          "draw": [
+            321,
+            92,
+            11,
+            8
+          ],
+          "sortY": 102
+        },
+        {
+          "key": "dining-table",
+          "file": "house/dining-table.png",
+          "draw": [
+            92,
+            105,
+            21,
+            25
+          ],
+          "sortY": 130,
+          "owner": "dining-table"
+        },
+        {
+          "key": "dining-left",
+          "file": "house/dining-left.png",
+          "draw": [
+            79,
+            105,
+            12,
+            26
+          ],
+          "sortY": 131,
+          "owner": "dining-left"
+        },
+        {
+          "key": "dining-right",
+          "file": "house/dining-right.png",
+          "draw": [
+            126,
+            105,
+            12,
+            26
+          ],
+          "sortY": 131,
+          "owner": "dining-right"
+        },
+        {
+          "key": "bed-fern",
+          "file": "house/bed-fern.png",
+          "draw": [
+            49,
+            114,
+            14,
+            27
+          ],
+          "sortY": 141
+        },
+        {
+          "key": "partition-0",
+          "file": "house/partition-0.png",
+          "draw": [
+            184,
+            102,
+            90,
+            53
+          ],
+          "sortY": 155,
+          "opening": [
+            215,
+            113,
+            26,
+            42
+          ],
+          "lintel": "lintel-0"
+        },
+        {
+          "key": "partition-1",
+          "file": "house/partition-1.png",
+          "draw": [
+            274,
+            102,
+            101,
+            53
+          ],
+          "sortY": 155,
+          "opening": [
+            284,
+            113,
+            28,
+            42
+          ],
+          "lintel": "lintel-1"
+        },
+        {
+          "key": "lintel-0",
+          "file": "house/lintel-0.png",
+          "draw": [
+            211,
+            102,
+            34,
+            53
+          ],
+          "sortY": 155,
+          "opening": [
+            215,
+            113,
+            26,
+            42
+          ]
+        },
+        {
+          "key": "lintel-1",
+          "file": "house/lintel-1.png",
+          "draw": [
+            280,
+            102,
+            36,
+            53
+          ],
+          "sortY": 155,
+          "opening": [
+            284,
+            113,
+            28,
+            42
+          ]
+        },
+        {
+          "key": "window-plant",
+          "file": "house/window-plant.png",
+          "draw": [
+            348,
+            169,
+            23,
+            30
+          ],
+          "sortY": 199
+        },
+        {
+          "key": "desk",
+          "file": "house/desk.png",
+          "draw": [
+            49,
+            166,
+            48,
+            48
+          ],
+          "sortY": 210,
+          "owner": "desk"
+        },
+        {
+          "key": "sofa",
+          "file": "house/sofa.png",
+          "draw": [
+            276,
+            170,
+            70,
+            44
+          ],
+          "sortY": 214
+        },
+        {
+          "key": "shelves",
+          "file": "house/shelves.png",
+          "draw": [
+            22,
+            166,
+            24,
+            48
+          ],
+          "sortY": 214
+        },
+        {
+          "key": "chair",
+          "file": "house/chair.png",
+          "draw": [
+            63,
+            209,
+            20,
+            23
+          ],
+          "sortY": 232,
+          "owner": "chair"
+        },
+        {
+          "key": "tea-table",
+          "file": "house/tea-table.png",
+          "draw": [
+            289,
+            220,
+            44,
+            20
+          ],
+          "sortY": 240
+        },
+        {
+          "key": "envelope",
+          "file": "house/envelope.png",
+          "draw": [
+            280,
+            225,
+            11,
+            8
+          ],
+          "sortY": 240
+        },
+        {
+          "key": "letter",
+          "file": "house/letter.png",
+          "draw": [
+            284,
+            229,
+            11,
+            8
+          ],
+          "sortY": 240
+        },
+        {
+          "key": "stand",
+          "file": "house/stand.png",
+          "draw": [
+            18,
+            220,
+            23,
+            30
+          ],
+          "sortY": 250
+        },
+        {
+          "key": "shoe-rack",
+          "file": "house/shoe-rack.png",
+          "draw": [
+            122,
+            186,
+            24,
+            67
+          ],
+          "sortY": 253
+        },
+        {
+          "key": "entry-plant",
+          "file": "house/entry-plant.png",
+          "draw": [
+            241,
+            226,
+            14,
+            27
+          ],
+          "sortY": 253
+        }
+      ],
+      "facade": {
+        "file": "house/facade.png",
+        "anchor": [
+          166,
+          209
+        ],
+        "size": [
+          332,
+          223
+        ],
+        "door": [
+          152,
+          159,
+          28,
+          42
+        ],
+        "threshold": [
+          152,
+          202,
+          28,
+          7
+        ]
+      },
+      "entry": [
+        192,
+        262
+      ],
+      "entryWidth": 28,
+      "passages": [
+        [
+          215,
+          148,
+          26,
+          7
+        ],
+        [
+          284,
+          148,
+          28,
+          7
+        ]
+      ],
+      "walls": [
+        [
+          184,
+          0,
+          7,
+          155
+        ],
+        [
+          191,
+          148,
+          24,
+          7
+        ],
+        [
+          241,
+          148,
+          33,
+          7
+        ],
+        [
+          274,
+          0,
+          7,
+          155
+        ],
+        [
+          281,
+          148,
+          3,
+          7
+        ],
+        [
+          312,
+          148,
+          63,
+          7
+        ]
+      ],
+      "furniture": [
+        {
+          "key": "fridge",
+          "foot": [
+            11,
+            53,
+            26,
+            19
+          ],
+          "sortY": 72
+        },
+        {
+          "key": "kitchen",
+          "foot": [
+            38,
+            52,
+            109,
+            20
+          ],
+          "sortY": 72
+        },
+        {
+          "key": "pantry",
+          "foot": [
+            147,
+            53,
+            37,
+            19
+          ],
+          "sortY": 72
+        },
+        {
+          "key": "dining-table",
+          "foot": [
+            92,
+            111,
+            21,
+            19
+          ],
+          "sortY": 130,
+          "at": [
+            102,
+            130
+          ],
+          "anchor": [
+            10,
+            25
+          ]
+        },
+        {
+          "key": "dining-left",
+          "foot": [
+            79,
+            117,
+            12,
+            14
+          ],
+          "sortY": 131,
+          "at": [
+            85,
+            131
+          ],
+          "anchor": [
+            6,
+            26
+          ]
+        },
+        {
+          "key": "dining-right",
+          "foot": [
+            126,
+            117,
+            12,
+            14
+          ],
+          "sortY": 131,
+          "at": [
+            132,
+            131
+          ],
+          "anchor": [
+            6,
+            26
+          ]
+        },
+        {
+          "key": "mirror",
+          "foot": [
+            191,
+            57,
+            24,
+            14
+          ],
+          "sortY": 71
+        },
+        {
+          "key": "wc",
+          "foot": [
+            215,
+            56,
+            14,
+            17
+          ],
+          "sortY": 73
+        },
+        {
+          "key": "shower",
+          "foot": [
+            230,
+            52,
+            44,
+            21
+          ],
+          "sortY": 73
+        },
+        {
+          "key": "sleep",
+          "foot": [
+            311,
+            50,
+            62,
+            52
+          ],
+          "sortY": 102
+        },
+        {
+          "key": "nightstand",
+          "foot": [
+            284,
+            46,
+            23,
+            18
+          ],
+          "sortY": 64
+        },
+        {
+          "key": "bed-fern",
+          "foot": [
+            49,
+            133,
+            14,
+            8
+          ],
+          "sortY": 141
+        },
+        {
+          "key": "sofa",
+          "foot": [
+            276,
+            186,
+            70,
+            28
+          ],
+          "sortY": 214
+        },
+        {
+          "key": "tea-table",
+          "foot": [
+            289,
+            223,
+            44,
+            17
+          ],
+          "sortY": 240
+        },
+        {
+          "key": "window-plant",
+          "foot": [
+            348,
+            189,
+            23,
+            10
+          ],
+          "sortY": 199
+        },
+        {
+          "key": "shoe-rack",
+          "foot": [
+            122,
+            200,
+            24,
+            53
+          ],
+          "sortY": 253
+        },
+        {
+          "key": "entry-plant",
+          "foot": [
+            241,
+            244,
+            14,
+            9
+          ],
+          "sortY": 253
+        },
+        {
+          "key": "desk",
+          "foot": [
+            49,
+            191,
+            48,
+            19
+          ],
+          "sortY": 210,
+          "at": [
+            73,
+            210
+          ],
+          "anchor": [
+            24,
+            44
+          ]
+        },
+        {
+          "key": "chair",
+          "foot": [
+            64,
+            222,
+            18,
+            10
+          ],
+          "sortY": 232,
+          "at": [
+            73,
+            232
+          ],
+          "anchor": [
+            10,
+            23
+          ]
+        },
+        {
+          "key": "shelves",
+          "foot": [
+            22,
+            197,
+            24,
+            17
+          ],
+          "sortY": 214
+        },
+        {
+          "key": "stand",
+          "foot": [
+            18,
+            238,
+            23,
+            12
+          ],
+          "sortY": 250
+        }
+      ],
+      "spots": [
+        {
+          "key": "kitchen",
+          "ct": "CT02",
+          "stand": [
+            96,
+            88
+          ]
+        },
+        {
+          "key": "nightstand",
+          "ct": "CT03",
+          "stand": [
+            294,
+            84
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tools",
+      "size": [
+        336,
+        256
+      ],
+      "layers": [
+        {
+          "key": "floor",
+          "file": "tools/floor.png",
+          "draw": [
+            0,
+            53,
+            336,
+            203
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "north-wall",
+          "file": "tools/north-wall.png",
+          "draw": [
+            0,
+            0,
+            336,
+            53
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "dust-lip",
+          "file": "tools/dust-lip.png",
+          "draw": [
+            11,
+            69,
+            55,
+            19
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "sky-bounce",
+          "file": "tools/sky-bounce.png",
+          "draw": [
+            268,
+            53,
+            68,
+            48
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "window-0",
+          "file": "tools/window-0.png",
+          "draw": [
+            15,
+            7,
+            52,
+            27
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "sill-window-0",
+          "file": "tools/sill-window-0.png",
+          "draw": [
+            15,
+            34,
+            52,
+            18
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "window-1",
+          "file": "tools/window-1.png",
+          "draw": [
+            268,
+            7,
+            52,
+            27
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "sill-window-1",
+          "file": "tools/sill-window-1.png",
+          "draw": [
+            268,
+            34,
+            52,
+            18
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "corded-shadow",
+          "file": "tools/corded-shadow.png",
+          "draw": [
+            15,
+            67,
+            51,
+            23
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "cases-shadow",
+          "file": "tools/cases-shadow.png",
+          "draw": [
+            273,
+            67,
+            51,
+            23
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "board-0",
+          "file": "tools/board-0.png",
+          "draw": [
+            72,
+            9,
+            48,
+            34
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "drawers-0-shadow",
+          "file": "tools/drawers-0-shadow.png",
+          "draw": [
+            72,
+            65,
+            51,
+            21
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "board-1",
+          "file": "tools/board-1.png",
+          "draw": [
+            120,
+            9,
+            48,
+            30
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "drawers-1-shadow",
+          "file": "tools/drawers-1-shadow.png",
+          "draw": [
+            120,
+            65,
+            51,
+            21
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "board-2",
+          "file": "tools/board-2.png",
+          "draw": [
+            168,
+            9,
+            48,
+            34
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "drawers-2-shadow",
+          "file": "tools/drawers-2-shadow.png",
+          "draw": [
+            168,
+            65,
+            51,
+            21
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "board-3",
+          "file": "tools/board-3.png",
+          "draw": [
+            216,
+            9,
+            48,
+            30
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "drawers-3-shadow",
+          "file": "tools/drawers-3-shadow.png",
+          "draw": [
+            216,
+            65,
+            51,
+            21
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "fasteners-shadow",
+          "file": "tools/fasteners-shadow.png",
+          "draw": [
+            44,
+            129,
+            51,
+            22
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "drivers-shadow",
+          "file": "tools/drivers-shadow.png",
+          "draw": [
+            92,
+            129,
+            51,
+            22
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "boxes-shadow",
+          "file": "tools/boxes-shadow.png",
+          "draw": [
+            194,
+            129,
+            51,
+            22
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "goods-shadow",
+          "file": "tools/goods-shadow.png",
+          "draw": [
+            242,
+            129,
+            51,
+            22
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "bins-shadow",
+          "file": "tools/bins-shadow.png",
+          "draw": [
+            44,
+            196,
+            51,
+            22
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "retail-shadow",
+          "file": "tools/retail-shadow.png",
+          "draw": [
+            92,
+            196,
+            51,
+            22
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "register-shadow",
+          "file": "tools/register-shadow.png",
+          "draw": [
+            209,
+            192,
+            29,
+            47
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "counter-shadow",
+          "file": "tools/counter-shadow.png",
+          "draw": [
+            235,
+            187,
+            61,
+            18
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "plant-shadow",
+          "file": "tools/plant-shadow.png",
+          "draw": [
+            14,
+            224,
+            26,
+            15
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "basket-shadow",
+          "file": "tools/basket-shadow.png",
+          "draw": [
+            122,
+            232,
+            18,
+            13
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "discarded-tray",
+          "file": "tools/discarded-tray.png",
+          "draw": [
+            68,
+            150,
+            32,
+            19
+          ],
+          "sortY": 0,
+          "sourceKey": "discarded-tray"
+        },
+        {
+          "key": "ticket",
+          "file": "tools/ticket.png",
+          "draw": [
+            87,
+            153,
+            11,
+            8
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "split-pack",
+          "file": "tools/split-pack.png",
+          "draw": [
+            277,
+            144,
+            32,
+            19
+          ],
+          "sortY": 0,
+          "sourceKey": "split-pack"
+        },
+        {
+          "key": "screws",
+          "file": "tools/screws.png",
+          "draw": [
+            30,
+            142,
+            53,
+            21
+          ],
+          "sortY": 0,
+          "sourceKey": "screws"
+        },
+        {
+          "key": "empty-insert",
+          "file": "tools/empty-insert.png",
+          "draw": [
+            257,
+            147,
+            18,
+            11
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "torn-sleeve",
+          "file": "tools/torn-sleeve.png",
+          "draw": [
+            243,
+            208,
+            11,
+            8
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "till-records",
+          "file": "tools/till-records.png",
+          "draw": [
+            250,
+            210,
+            11,
+            8
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "drawers-0",
+          "file": "tools/drawers-0.png",
+          "draw": [
+            72,
+            34,
+            48,
+            48
+          ],
+          "sortY": 82
+        },
+        {
+          "key": "drawers-1",
+          "file": "tools/drawers-1.png",
+          "draw": [
+            120,
+            34,
+            48,
+            48
+          ],
+          "sortY": 82
+        },
+        {
+          "key": "drawers-2",
+          "file": "tools/drawers-2.png",
+          "draw": [
+            168,
+            34,
+            48,
+            48
+          ],
+          "sortY": 82
+        },
+        {
+          "key": "drawers-3",
+          "file": "tools/drawers-3.png",
+          "draw": [
+            216,
+            34,
+            48,
+            48
+          ],
+          "sortY": 82
+        },
+        {
+          "key": "corded",
+          "file": "tools/corded.png",
+          "draw": [
+            15,
+            38,
+            48,
+            48
+          ],
+          "sortY": 86
+        },
+        {
+          "key": "cases",
+          "file": "tools/cases.png",
+          "draw": [
+            273,
+            38,
+            48,
+            48
+          ],
+          "sortY": 86
+        },
+        {
+          "key": "fasteners",
+          "file": "tools/fasteners.png",
+          "draw": [
+            44,
+            99,
+            48,
+            48
+          ],
+          "sortY": 147
+        },
+        {
+          "key": "drivers",
+          "file": "tools/drivers.png",
+          "draw": [
+            92,
+            99,
+            48,
+            48
+          ],
+          "sortY": 147
+        },
+        {
+          "key": "boxes",
+          "file": "tools/boxes.png",
+          "draw": [
+            194,
+            99,
+            48,
+            48
+          ],
+          "sortY": 147
+        },
+        {
+          "key": "goods",
+          "file": "tools/goods.png",
+          "draw": [
+            242,
+            99,
+            48,
+            48
+          ],
+          "sortY": 147
+        },
+        {
+          "key": "split-pack-edge-147",
+          "file": "tools/split-pack-edge-147.png",
+          "draw": [
+            277,
+            144,
+            32,
+            19
+          ],
+          "sortY": 147,
+          "sourceKey": "split-pack"
+        },
+        {
+          "key": "screws-edge-147",
+          "file": "tools/screws-edge-147.png",
+          "draw": [
+            30,
+            142,
+            53,
+            21
+          ],
+          "sortY": 147,
+          "sourceKey": "screws"
+        },
+        {
+          "key": "counter",
+          "file": "tools/counter.png",
+          "draw": [
+            235,
+            165,
+            58,
+            36
+          ],
+          "sortY": 201
+        },
+        {
+          "key": "bins",
+          "file": "tools/bins.png",
+          "draw": [
+            44,
+            166,
+            48,
+            48
+          ],
+          "sortY": 214
+        },
+        {
+          "key": "retail",
+          "file": "tools/retail.png",
+          "draw": [
+            92,
+            166,
+            48,
+            48
+          ],
+          "sortY": 214
+        },
+        {
+          "key": "discarded-tray-edge-214",
+          "file": "tools/discarded-tray-edge-214.png",
+          "draw": [
+            68,
+            150,
+            32,
+            19
+          ],
+          "sortY": 214,
+          "sourceKey": "discarded-tray"
+        },
+        {
+          "key": "register",
+          "file": "tools/register.png",
+          "draw": [
+            209,
+            177,
+            26,
+            58
+          ],
+          "sortY": 235
+        },
+        {
+          "key": "pack-list",
+          "file": "tools/pack-list.png",
+          "draw": [
+            226,
+            174,
+            11,
+            8
+          ],
+          "sortY": 235
+        },
+        {
+          "key": "plant",
+          "file": "tools/plant.png",
+          "draw": [
+            14,
+            205,
+            23,
+            30
+          ],
+          "sortY": 235
+        },
+        {
+          "key": "basket",
+          "file": "tools/basket.png",
+          "draw": [
+            122,
+            225,
+            15,
+            16
+          ],
+          "sortY": 241
+        }
+      ],
+      "facade": {
+        "file": "tools/facade.png",
+        "anchor": [
+          150,
+          205
+        ],
+        "size": [
+          300,
+          211
+        ],
+        "door": [
+          124,
+          145,
+          52,
+          42
+        ],
+        "threshold": [
+          124,
+          198,
+          52,
+          7
+        ]
+      },
+      "entry": [
+        168,
+        246
+      ],
+      "entryWidth": 52,
+      "passages": [],
+      "walls": [],
+      "furniture": [
+        {
+          "key": "corded",
+          "foot": [
+            15,
+            67,
+            48,
+            19
+          ],
+          "sortY": 86
+        },
+        {
+          "key": "cases",
+          "foot": [
+            273,
+            67,
+            48,
+            19
+          ],
+          "sortY": 86
+        },
+        {
+          "key": "drawers-0",
+          "foot": [
+            72,
+            65,
+            48,
+            17
+          ],
+          "sortY": 82
+        },
+        {
+          "key": "drawers-1",
+          "foot": [
+            120,
+            65,
+            48,
+            17
+          ],
+          "sortY": 82
+        },
+        {
+          "key": "drawers-2",
+          "foot": [
+            168,
+            65,
+            48,
+            17
+          ],
+          "sortY": 82
+        },
+        {
+          "key": "drawers-3",
+          "foot": [
+            216,
+            65,
+            48,
+            17
+          ],
+          "sortY": 82
+        },
+        {
+          "key": "fasteners",
+          "foot": [
+            44,
+            129,
+            48,
+            18
+          ],
+          "sortY": 147
+        },
+        {
+          "key": "drivers",
+          "foot": [
+            92,
+            129,
+            48,
+            18
+          ],
+          "sortY": 147
+        },
+        {
+          "key": "boxes",
+          "foot": [
+            194,
+            129,
+            48,
+            18
+          ],
+          "sortY": 147
+        },
+        {
+          "key": "goods",
+          "foot": [
+            242,
+            129,
+            48,
+            18
+          ],
+          "sortY": 147
+        },
+        {
+          "key": "bins",
+          "foot": [
+            44,
+            196,
+            48,
+            18
+          ],
+          "sortY": 214
+        },
+        {
+          "key": "retail",
+          "foot": [
+            92,
+            196,
+            48,
+            18
+          ],
+          "sortY": 214
+        },
+        {
+          "key": "register",
+          "foot": [
+            209,
+            192,
+            26,
+            43
+          ],
+          "sortY": 235
+        },
+        {
+          "key": "counter",
+          "foot": [
+            235,
+            187,
+            58,
+            14
+          ],
+          "sortY": 201
+        },
+        {
+          "key": "plant",
+          "foot": [
+            14,
+            224,
+            23,
+            11
+          ],
+          "sortY": 235
+        },
+        {
+          "key": "basket",
+          "foot": [
+            122,
+            232,
+            15,
+            9
+          ],
+          "sortY": 241
+        }
+      ],
+      "spots": [
+        {
+          "key": "drivers",
+          "ct": "CT07",
+          "stand": [
+            115,
+            163
+          ]
+        }
+      ]
+    },
+    {
+      "id": "clothes",
+      "size": [
+        320,
+        248
+      ],
+      "layers": [
+        {
+          "key": "floor",
+          "file": "clothes/floor.png",
+          "draw": [
+            0,
+            53,
+            320,
+            195
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "north-wall",
+          "file": "clothes/north-wall.png",
+          "draw": [
+            0,
+            0,
+            320,
+            53
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "sky-bounce",
+          "file": "clothes/sky-bounce.png",
+          "draw": [
+            160,
+            53,
+            68,
+            48
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "window-0",
+          "file": "clothes/window-0.png",
+          "draw": [
+            18,
+            7,
+            52,
+            27
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "window-1",
+          "file": "clothes/window-1.png",
+          "draw": [
+            96,
+            7,
+            52,
+            27
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "sill-window-1",
+          "file": "clothes/sill-window-1.png",
+          "draw": [
+            96,
+            34,
+            52,
+            18
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "window-2",
+          "file": "clothes/window-2.png",
+          "draw": [
+            160,
+            7,
+            52,
+            27
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "sill-window-2",
+          "file": "clothes/sill-window-2.png",
+          "draw": [
+            160,
+            34,
+            52,
+            18
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "staff-shadow",
+          "file": "clothes/staff-shadow.png",
+          "draw": [
+            227,
+            41,
+            51,
+            18
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "staff-stool-shadow",
+          "file": "clothes/staff-stool-shadow.png",
+          "draw": [
+            281,
+            44,
+            27,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "change-shadow",
+          "file": "clothes/change-shadow.png",
+          "draw": [
+            13,
+            65,
+            51,
+            20
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "mirror-shadow",
+          "file": "clothes/mirror-shadow.png",
+          "draw": [
+            62,
+            69,
+            27,
+            16
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "folded-shadow",
+          "file": "clothes/folded-shadow.png",
+          "draw": [
+            96,
+            63,
+            51,
+            22
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "folded-denim-shadow",
+          "file": "clothes/folded-denim-shadow.png",
+          "draw": [
+            144,
+            63,
+            51,
+            22
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "fern-shadow",
+          "file": "clothes/fern-shadow.png",
+          "draw": [
+            193,
+            70,
+            26,
+            15
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "rack-shadow",
+          "file": "clothes/rack-shadow.png",
+          "draw": [
+            44,
+            135,
+            51,
+            21
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "rack-dress-shadow",
+          "file": "clothes/rack-dress-shadow.png",
+          "draw": [
+            92,
+            135,
+            51,
+            21
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "coats-shadow",
+          "file": "clothes/coats-shadow.png",
+          "draw": [
+            168,
+            136,
+            51,
+            21
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "denim-shadow",
+          "file": "clothes/denim-shadow.png",
+          "draw": [
+            216,
+            136,
+            51,
+            21
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "bench-shadow",
+          "file": "clothes/bench-shadow.png",
+          "draw": [
+            60,
+            192,
+            51,
+            20
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "stand-shadow",
+          "file": "clothes/stand-shadow.png",
+          "draw": [
+            24,
+            200,
+            27,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "register-shadow",
+          "file": "clothes/register-shadow.png",
+          "draw": [
+            202,
+            192,
+            29,
+            47
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "counter-shadow",
+          "file": "clothes/counter-shadow.png",
+          "draw": [
+            228,
+            187,
+            61,
+            18
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "lost-card",
+          "file": "clothes/lost-card.png",
+          "draw": [
+            35,
+            151,
+            11,
+            8
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "dropped-knit",
+          "file": "clothes/dropped-knit.png",
+          "draw": [
+            83,
+            153,
+            23,
+            15
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "fallen-top",
+          "file": "clothes/fallen-top.png",
+          "draw": [
+            226,
+            151,
+            23,
+            15
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "hanger",
+          "file": "clothes/hanger.png",
+          "draw": [
+            110,
+            194,
+            18,
+            9
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "knitwear",
+          "file": "clothes/knitwear.png",
+          "draw": [
+            88,
+            79,
+            23,
+            15
+          ],
+          "sortY": 0,
+          "sourceKey": "knitwear"
+        },
+        {
+          "key": "loose-tag",
+          "file": "clothes/loose-tag.png",
+          "draw": [
+            107,
+            87,
+            11,
+            8
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "spare",
+          "file": "clothes/spare.png",
+          "draw": [
+            109,
+            157,
+            18,
+            9
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "empty-wrap",
+          "file": "clothes/empty-wrap.png",
+          "draw": [
+            265,
+            209,
+            32,
+            19
+          ],
+          "sortY": 0
+        },
+        {
+          "key": "hem",
+          "file": "clothes/hem.png",
+          "draw": [
+            41,
+            191,
+            23,
+            15
+          ],
+          "sortY": 0,
+          "sourceKey": "hem"
+        },
+        {
+          "key": "staff-stool",
+          "file": "clothes/staff-stool.png",
+          "draw": [
+            281,
+            30,
+            24,
+            24
+          ],
+          "sortY": 54
+        },
+        {
+          "key": "staff",
+          "file": "clothes/staff.png",
+          "draw": [
+            227,
+            7,
+            48,
+            48
+          ],
+          "sortY": 55
+        },
+        {
+          "key": "change",
+          "file": "clothes/change.png",
+          "draw": [
+            13,
+            33,
+            48,
+            48
+          ],
+          "sortY": 81
+        },
+        {
+          "key": "mirror",
+          "file": "clothes/mirror.png",
+          "draw": [
+            62,
+            33,
+            24,
+            48
+          ],
+          "sortY": 81
+        },
+        {
+          "key": "folded",
+          "file": "clothes/folded.png",
+          "draw": [
+            96,
+            33,
+            48,
+            48
+          ],
+          "sortY": 81
+        },
+        {
+          "key": "folded-denim",
+          "file": "clothes/folded-denim.png",
+          "draw": [
+            144,
+            33,
+            48,
+            48
+          ],
+          "sortY": 81
+        },
+        {
+          "key": "fern",
+          "file": "clothes/fern.png",
+          "draw": [
+            193,
+            51,
+            23,
+            30
+          ],
+          "sortY": 81
+        },
+        {
+          "key": "knitwear-edge-81",
+          "file": "clothes/knitwear-edge-81.png",
+          "draw": [
+            88,
+            79,
+            23,
+            15
+          ],
+          "sortY": 81,
+          "sourceKey": "knitwear"
+        },
+        {
+          "key": "partition-0",
+          "file": "clothes/partition-0.png",
+          "draw": [
+            218,
+            79,
+            93,
+            53
+          ],
+          "sortY": 132,
+          "opening": [
+            272,
+            90,
+            28,
+            42
+          ],
+          "lintel": "lintel-0"
+        },
+        {
+          "key": "lintel-0",
+          "file": "clothes/lintel-0.png",
+          "draw": [
+            268,
+            79,
+            36,
+            53
+          ],
+          "sortY": 132,
+          "opening": [
+            272,
+            90,
+            28,
+            42
+          ]
+        },
+        {
+          "key": "rack",
+          "file": "clothes/rack.png",
+          "draw": [
+            44,
+            104,
+            48,
+            48
+          ],
+          "sortY": 152
+        },
+        {
+          "key": "rack-dress",
+          "file": "clothes/rack-dress.png",
+          "draw": [
+            92,
+            104,
+            48,
+            48
+          ],
+          "sortY": 152
+        },
+        {
+          "key": "coats",
+          "file": "clothes/coats.png",
+          "draw": [
+            168,
+            105,
+            48,
+            48
+          ],
+          "sortY": 153
+        },
+        {
+          "key": "denim",
+          "file": "clothes/denim.png",
+          "draw": [
+            216,
+            105,
+            48,
+            48
+          ],
+          "sortY": 153
+        },
+        {
+          "key": "counter",
+          "file": "clothes/counter.png",
+          "draw": [
+            228,
+            165,
+            58,
+            36
+          ],
+          "sortY": 201
+        },
+        {
+          "key": "bench",
+          "file": "clothes/bench.png",
+          "draw": [
+            60,
+            160,
+            48,
+            48
+          ],
+          "sortY": 208
+        },
+        {
+          "key": "hem-edge-208",
+          "file": "clothes/hem-edge-208.png",
+          "draw": [
+            41,
+            191,
+            23,
+            15
+          ],
+          "sortY": 208,
+          "sourceKey": "hem"
+        },
+        {
+          "key": "stand",
+          "file": "clothes/stand.png",
+          "draw": [
+            24,
+            162,
+            24,
+            48
+          ],
+          "sortY": 210
+        },
+        {
+          "key": "hem-edge-210",
+          "file": "clothes/hem-edge-210.png",
+          "draw": [
+            41,
+            191,
+            23,
+            15
+          ],
+          "sortY": 210,
+          "sourceKey": "hem"
+        },
+        {
+          "key": "register",
+          "file": "clothes/register.png",
+          "draw": [
+            202,
+            177,
+            26,
+            58
+          ],
+          "sortY": 235
+        },
+        {
+          "key": "packing-slip",
+          "file": "clothes/packing-slip.png",
+          "draw": [
+            220,
+            171,
+            11,
+            8
+          ],
+          "sortY": 235
+        }
+      ],
+      "facade": {
+        "file": "clothes/facade.png",
+        "anchor": [
+          136,
+          205
+        ],
+        "size": [
+          272,
+          219
+        ],
+        "door": [
+          112,
+          152,
+          48,
+          42
+        ],
+        "threshold": [
+          112,
+          198,
+          48,
+          7
+        ]
+      },
+      "entry": [
+        160,
+        238
+      ],
+      "entryWidth": 48,
+      "passages": [
+        [
+          272,
+          125,
+          28,
+          7
+        ]
+      ],
+      "walls": [
+        [
+          218,
+          0,
+          7,
+          132
+        ],
+        [
+          225,
+          125,
+          47,
+          7
+        ],
+        [
+          300,
+          125,
+          11,
+          7
+        ]
+      ],
+      "furniture": [
+        {
+          "key": "staff",
+          "foot": [
+            227,
+            41,
+            48,
+            14
+          ],
+          "sortY": 55
+        },
+        {
+          "key": "staff-stool",
+          "foot": [
+            281,
+            44,
+            24,
+            10
+          ],
+          "sortY": 54
+        },
+        {
+          "key": "change",
+          "foot": [
+            13,
+            65,
+            48,
+            16
+          ],
+          "sortY": 81
+        },
+        {
+          "key": "mirror",
+          "foot": [
+            62,
+            69,
+            24,
+            12
+          ],
+          "sortY": 81
+        },
+        {
+          "key": "folded",
+          "foot": [
+            96,
+            63,
+            48,
+            18
+          ],
+          "sortY": 81
+        },
+        {
+          "key": "folded-denim",
+          "foot": [
+            144,
+            63,
+            48,
+            18
+          ],
+          "sortY": 81
+        },
+        {
+          "key": "fern",
+          "foot": [
+            193,
+            70,
+            23,
+            11
+          ],
+          "sortY": 81
+        },
+        {
+          "key": "rack",
+          "foot": [
+            44,
+            135,
+            48,
+            17
+          ],
+          "sortY": 152
+        },
+        {
+          "key": "rack-dress",
+          "foot": [
+            92,
+            135,
+            48,
+            17
+          ],
+          "sortY": 152
+        },
+        {
+          "key": "coats",
+          "foot": [
+            168,
+            136,
+            48,
+            17
+          ],
+          "sortY": 153
+        },
+        {
+          "key": "denim",
+          "foot": [
+            216,
+            136,
+            48,
+            17
+          ],
+          "sortY": 153
+        },
+        {
+          "key": "bench",
+          "foot": [
+            60,
+            192,
+            48,
+            16
+          ],
+          "sortY": 208
+        },
+        {
+          "key": "stand",
+          "foot": [
+            24,
+            200,
+            24,
+            10
+          ],
+          "sortY": 210
+        },
+        {
+          "key": "register",
+          "foot": [
+            202,
+            192,
+            26,
+            43
+          ],
+          "sortY": 235
+        },
+        {
+          "key": "counter",
+          "foot": [
+            228,
+            187,
+            58,
+            14
+          ],
+          "sortY": 201
+        }
+      ],
+      "spots": [
+        {
+          "key": "staff",
+          "ct": "CT15",
+          "stand": [
+            251,
+            73
+          ]
+        },
+        {
+          "key": "rack",
+          "ct": "CT09",
+          "stand": [
+            70,
+            169
+          ]
+        }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "id": "item.loot.canned_meal",
+      "worldSize": [
+        32,
+        32
+      ],
+      "inventoryGrid": [
+        1,
+        1
+      ],
+      "inventory": "items/inventory/item_canned_meal_r2_64x64.png",
+      "native": "items/native/item_canned_meal_r2_16x16.png",
+      "world": "items/world/item_canned_meal_r2_32x32.png"
+    },
+    {
+      "id": "item.loot.sealed_water",
+      "worldSize": [
+        32,
+        32
+      ],
+      "inventoryGrid": [
+        1,
+        1
+      ],
+      "inventory": "items/inventory/item_sealed_water_r2_64x64.png",
+      "native": "items/native/item_sealed_water_r2_16x16.png",
+      "world": "items/world/item_sealed_water_r2_32x32.png"
+    }
+  ]
+}

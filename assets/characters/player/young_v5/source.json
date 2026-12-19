@@ -1,0 +1,21 @@
+{
+  "scope": "RL-WORLD-VISIBILITY-AND-TOWN-CORRECTIONS-v1",
+  "origin": [
+    24,
+    45
+  ],
+  "source": "RL-PLAYER-APPEARANCE-v1 v5",
+  "layers": {
+    "ear.png": "8aa135b0eeaca6630810ca41e97d88e8299513fc8ad8be1110ffc7546fb34eb1",
+    "expression.png": "a70c5dfb0325425e1c39d744f9463753692ed4ddc5967fae70fade6948b6f820",
+    "far_foot.png": "65319874c6b8d29997e9835634937b66582a5eeabafb02dea9a82fdd17a2b0eb",
+    "far_hand.png": "2c6e2421ab7765626162e041964b230e9c68c56f149e536a12d988e8057ffc1b",
+    "hair.png": "1601e3e10c261ed7fecff290448c1ea6aa6fd446a4faa964355f4c938e05f492",
+    "head.png": "a83636aab2c2d7bb8a386650691518472fc28c355f487f287df94785d0786488",
+    "jacket.png": "0f576e17a9862504706db9baaac8375657cd6db26479c11ddf4b224bf5b01891",
+    "near_foot.png": "c8a23c9291085612cd6c604ebedb22e9df5098221214159495d22b564b785516",
+    "near_hand.png": "dbe8781bf6adc78f8c34cd5a2acaa4e3517e6f3efdabc8bd4759962448d1c43b",
+    "patch.png": "206d038a571ce380934726e1ec206f5d698dcec7f6eaead014072426ee9c8fa9",
+    "snaps.png": "02f035456fac7c39e99769ec17ee889a02e763e09f7fc11bb4159bfffe13e4fb"
+  }
+}

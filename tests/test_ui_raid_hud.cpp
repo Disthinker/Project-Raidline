@@ -21,7 +21,7 @@ struct UiRaidHudTestAccess {
     static auto &session(App &a){return a.gameSession_;}
     static auto &text(App &a){return a.uiTextRenderer_;}
     static bool attach(App &a,SDL_Renderer *r,float scale){a.renderer_=r;if(!a.uiTextRenderer_.initialize(r))return false;a.uiTextRenderer_.setRasterScale(scale);return true;}
-    static void detach(App &a){a.indoorInformationLayer_.reset();a.indoorShadowMask_.reset();a.uiTextRenderer_.shutdown();a.renderer_=nullptr;}
+    static void detach(App &a){a.releaseRenderResources();a.renderer_=nullptr;}
     static void clearPanels(App &a){a.developerWeaponPanelOpen_=false;a.developerRangePanelOpen_=false;a.developerPerformanceOverlayOpen_=false;a.tacticalMapOpen_=false;}
     static void hud(App &a){a.renderDebugText();a.renderMeleeStatus();a.renderThrowableUi();}
     static void raid(App &a){a.renderRaidScreen();}

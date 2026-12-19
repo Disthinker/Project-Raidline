@@ -55,6 +55,7 @@ struct ProfileUiCollectRecoveryCommand {};
 struct ProfileUiAutoDefenseCommand {};
 struct ProfileUiPlaceablePurchaseCommand { ItemDefinitionId definitionId; };
 struct ProfileUiHintsCommand { bool finishFirstRaid{}; };
+struct ProfileUiTownProvisionCommand { AssetInstanceId assetId{}; };
 struct ProfileUiBaseMedicalCommand { AssetInstanceId assetId{}; };
 struct ProfileUiBaseHealCommand { AssetInstanceId assetId{}; };
 struct ProfileUiEstablishHomeCommand { std::string plotId; RegionalBaseSiteDefinitionId region; Vec2 playerCenter; };
@@ -111,6 +112,7 @@ using ProfileUiCommand = std::variant<
     HelmetDeviceCommand,
     FortificationCommand,
     InstallFortificationCommand,
+    ProfileUiTownProvisionCommand,
     ProfileUiBaseMedicalCommand,
     MedicalConsolidationCommand,
     ProfileUiBaseHealCommand,

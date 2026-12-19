@@ -37,9 +37,10 @@ struct UiMagazineWheelTestAccess {
         a.uiTextRenderer_.setRasterScale(scale);return true;
     }
     static void detach(App &a) {
-        a.quickWheelBackdrop_.reset();a.indoorInformationLayer_.reset();a.indoorShadowMask_.reset();
-        a.uiTextRenderer_.shutdown();a.renderer_=nullptr;
-        for(auto &texture:a.inventoryItemTextures_)texture.reset();
+        // Destroy all textures (including the logical world target) before
+        // this fixture replaces the renderer for the next window size.
+        a.releaseRenderResources();
+        a.renderer_=nullptr;
     }
     static auto &text(App &a){return a.uiTextRenderer_;}
     static void draw(App &a) {

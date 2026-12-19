@@ -30,10 +30,9 @@ bool finitePoint(Vec2 value) noexcept
 // from a panel that was opened on the other side of the threshold.
 bool sameGroundArea(const ProfileState &profile, const BaseGroundAccess &access, Vec2 point)
 {
-    if (access.townRoomId != "food") return true;
-    const bool open = profile.homeFounding.town.supply.doorOpen;
-    return townSupplyPositionValid(access.playerCenter, open) &&
-           townSupplyLineOfSight(access.playerCenter, point, open);
+    const bool open=profile.homeFounding.town.supply.doorOpen;
+    return (access.townRoomId!="food" || townSupplyPositionValid(access.playerCenter,open)) &&
+        townGroundReachable(access.townRoomId,access.playerCenter,point,open);
 }
 
 bool finiteRect(const ContentRect &value) noexcept
@@ -851,9 +850,8 @@ std::optional<BaseGroundAssetProjection> nearestBaseGroundAsset(
             ground->baseSiteDefinitionId != siteDefinitionId || ground->townRoomId != townRoomId)
             continue;
         const float distance = distanceSquared(point, ground->position);
-        if (townRoomId == "food" && !townSupplyLineOfSight(
-                point, ground->position, profile.homeFounding.town.supply.doorOpen))
-            continue;
+        if (distance>best || !townGroundReachable(townRoomId,point,ground->position,
+                profile.homeFounding.town.supply.doorOpen)) continue;
         if (distance <= best)
         {
             best = distance;

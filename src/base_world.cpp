@@ -1,4 +1,5 @@
 #include "base_world.h"
+#include "home_town_spatial.h"
 #include "enemy_attack_contact.h"
 #include "base_defense_positions.h"
 #include "home_town_progress.h"
@@ -508,14 +509,34 @@ std::optional<BaseFacilityKind> BaseWorld::update(
                  std::abs(desiredYForQuery - playerPosition_.y) +
                      playerSize_.y}};
             const Vec2 beforeMovement = playerPosition_;
-            movementBlockerIndex_->queryCandidateIndices(
-                queryBounds, movementCandidates_);
-            playerPosition_.x = resolveHorizontalMovement(
-                playerPosition_,
-                playerSize_,
-                desiredX,
-                *movementBlockerIndex_,
-                movementCandidates_);
+            const bool furnished=townRoom_ && furnishedTownRoom(townRoom_->id);
+            // Broad phase covers both the structural body and protruding shoes.
+            auto query=queryBounds;
+            if (furnished) {
+                const auto foot=townContact({playerPosition_,playerSize_},TownOcclusion::Low);
+                query.size.y+=std::max(0.F,foot.position.y+foot.size.y-playerPosition_.y-playerSize_.y);
+                // Include the projected rear even when a single step stops
+                // short of the original wall used by sight and projectiles.
+                query.size.y+=kTownIslandBlockerY-kTownIslandRear;
+            }
+            movementBlockerIndex_->queryCandidateIndices(query, movementCandidates_);
+            const auto sweep=[&](bool horizontal,float desired) {
+                for (const auto i:movementCandidates_) {
+                    const Rect body{playerPosition_,playerSize_};
+                    const Rect feet=townWallContact(*townRoom_,i,body);
+                    const auto obstacle=i<townRoom_->walls.size() ? townFootprint(*townRoom_,i)
+                                           : movementBlockerIndex_->blockerBounds(i);
+                    const float offset=horizontal ? feet.position.x-body.position.x :
+                                                    feet.position.y-body.position.y;
+                    const float clipped=horizontal
+                        ? resolveHorizontalCollision(feet,desired+offset,obstacle)
+                        : resolveVerticalCollision(feet,desired+offset,obstacle);
+                    if (clipped!=desired+offset) desired=clipped-offset;
+                }
+                return desired;
+            };
+            playerPosition_.x = furnished ? sweep(true,desiredX) : resolveHorizontalMovement(
+                playerPosition_,playerSize_,desiredX,*movementBlockerIndex_,movementCandidates_);
 
             for (const auto &f : fortifications())
                 if (f.durability) playerPosition_.x = resolveHorizontalCollision(
@@ -525,12 +546,8 @@ std::optional<BaseFacilityKind> BaseWorld::update(
                 playerPosition_.y + direction.y * speed * movementTime,
                 walkableBounds_.position.y,
                 maximumY);
-            playerPosition_.y = resolveVerticalMovement(
-                playerPosition_,
-                playerSize_,
-                desiredY,
-                *movementBlockerIndex_,
-                movementCandidates_);
+            playerPosition_.y = furnished ? sweep(false,desiredY) : resolveVerticalMovement(
+                playerPosition_,playerSize_,desiredY,*movementBlockerIndex_,movementCandidates_);
             for (const auto &f : fortifications())
                 if (f.durability) playerPosition_.y = resolveVerticalCollision(
                     {{playerPosition_.x, beforeMovement.y}, playerSize_}, playerPosition_.y, f.footprint);
@@ -732,7 +749,7 @@ const HomeTownDoor *BaseWorld::nearbyTownDoor() const
         return nullptr;
     const Vec2 center{playerPosition_.x + playerSize_.x / 2, playerPosition_.y + playerSize_.y / 2};
     // Keep a checkout interaction from opening the nearby exterior door.
-    float nearest = townRoom_ && townRoom_->id == "food" ? 48.0F : 91.0F;
+    float nearest = townRoom_ && furnishedTownRoom(townRoom_->id) ? 48.0F : 91.0F;
     const HomeTownDoor *result{};
     for (const auto &room : homeTownRooms()) {
         if (townRoom_ && &room != townRoom_) continue;
@@ -756,7 +773,22 @@ bool BaseWorld::setTownRoom(std::string_view id, Vec2 center,
     if (id == "food" && !townSupplyPositionValid(center,townSupplyDoorOpen_)) return false;
     const auto *room = id.empty() ? nullptr : findHomeTownRoom(id);
     const Vec2 extent = room ? room->size : layout_.worldSize;
-    const Rect body{{center.x - playerSize_.x / 2, center.y - playerSize_.y / 2}, playerSize_};
+    Rect body{{center.x - playerSize_.x / 2, center.y - playerSize_.y / 2}, playerSize_};
+    if (!room && !townRoom_) {
+        // Old street saves can lie in the strips added to the sides of the
+        // two resized facades. Resolve only that overlap, never a doorway exit.
+        for (const auto &district : layout_.districts) {
+            if (district.stableId!="house" && district.stableId!="clothes") continue;
+            const Rect facade{district.bounds.position,district.bounds.size};
+            if (!isCollision(body,facade)) continue;
+            const float oldLeft=district.stableId=="house" ? 900.F : 9565.F;
+            const float oldRight=district.stableId=="house" ? 1400.F : 9960.F;
+            if (body.position.x>=oldRight)
+                body.position.x=facade.position.x+facade.size.x;
+            else if (body.position.x+body.size.x<=oldLeft)
+                body.position.x=facade.position.x-body.size.x;
+        }
+    }
     if (!room && townRoom_) {
         const bool staticOverlap=std::ranges::any_of(layout_.movementBlockers,[&](const ContentRect &wall) {
             return isCollision(body,{wall.position,wall.size});
@@ -783,7 +815,7 @@ bool BaseWorld::setTownRoom(std::string_view id, Vec2 center,
             if (health < maximum) static_cast<void>(enemy.takeDamage(maximum-health,EnemyImpactReaction::None));
             incoming.spawn(std::move(enemy),anchor);
         };
-        spawn(10001,high ? Vec2{room->size.x-230,room->size.y-240} : Vec2{room->size.x-120,80},
+        spawn(10001,id=="tools" ? Vec2{300,186} : id=="clothes" ? Vec2{240,188} : high ? Vec2{room->size.x-230,room->size.y-240} : Vec2{room->size.x-120,80},
               high ? runnerEnemyVariantSnapshot() : ordinaryEnemyVariantSnapshot());
         if (high)
             spawn(10002,{160,125},lowLungeEnemyVariantSnapshot());

@@ -1,4 +1,7 @@
 #include "app.h"
+#include "ui_town_survival.h"
+#include "vfx_town_survival.h"
+#include "town_survival_art.h"
 #include "app_view_support.h"
 #include "ui_field_canvas.h"
 #include "ui_pixel_font.h"
@@ -92,8 +95,14 @@ bool App::loadTextures()
     frontierSurfaceArt_.load(renderer_, assetRoot); // Optional pack for new Frontier sorties.
     searchBoxArt_.load(renderer_, std::filesystem::u8path(assetRoot));
     const auto supplyRoot = std::filesystem::u8path(assetRoot) / "maps/town_supply/v1";
-    townSupplyArt_.load(renderer_, supplyRoot / "art");
-    townSupplyWeather_.load(renderer_, supplyRoot);
+    survivalArt_=std::make_shared<TownSurvivalArt>();
+    if (!survivalArt_->load(renderer_,std::filesystem::u8path(assetRoot)/"maps/town_survival/v1/art")) return false;
+    survivalVfx_=std::make_shared<VfxTownSurvival>();
+    if (!townSupplyArt_.load(renderer_, supplyRoot / "art") ||
+        !townSupplyWeather_.load(renderer_, supplyRoot)) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,"Required store art unavailable: %s",SDL_GetError());
+        return false;
+    }
     if (!frontierRoadArt_.load(renderer_, assetRoot))
         return false;
     const std::string backgroundPath =
@@ -240,6 +249,8 @@ bool App::loadTextures()
         catalogIcons.emplace(item.definitionId, std::move(icon));
         worldIcons.emplace(item.definitionId, std::move(world));
     }
+    if (!ui_town_survival::loadInventoryIcons(renderer_,std::filesystem::u8path(assetRoot),catalogIcons))
+        return false;
     catalogWeaponIcons_ = std::move(catalogIcons);
     catalogWorldIcons_ = std::move(worldIcons);
 
@@ -327,6 +338,8 @@ bool App::initialize(std::string_view testProfile)
                 "Game audio output unavailable: {}\n",
                 gameAudio_.lastError());
         } else {
+            if (!gameAudio_.survival().load(std::filesystem::path{basePath}/"assets/maps/town_survival/v1/audio"))
+                fmt::print("Town survival sound bank unavailable\n");
             gameAudio_.townSupply().load(std::filesystem::path{basePath}/"assets/maps/town_supply/v1/audio");
         }
     }
@@ -491,6 +504,13 @@ void App::render()
 {
     int outputWidth=1280,outputHeight=720;
     SDL_GetRenderOutputSize(renderer_,&outputWidth,&outputHeight);
+    // Keep letterboxing and SDL pointer conversion on the same viewport.
+    const int artScale=std::min(outputWidth/640,outputHeight/360);
+    const auto desiredMode=artScale>=2 && artScale%2==0
+        ? SDL_LOGICAL_PRESENTATION_INTEGER_SCALE : SDL_LOGICAL_PRESENTATION_LETTERBOX;
+    SDL_RendererLogicalPresentation mode{};
+    if(SDL_GetRenderLogicalPresentation(renderer_,nullptr,nullptr,&mode) && mode!=desiredMode)
+        SDL_SetRenderLogicalPresentation(renderer_,kWindowWidth,kWindowHeight,desiredMode);
     if(window_)SDL_SetFloatProperty(SDL_GetRendererProperties(renderer_),"raidline.ui.display-scale",SDL_GetWindowDisplayScale(window_));
     uiTextRenderer_.setRasterScale(std::min(outputWidth/1280.0F,outputHeight/720.0F));
     syncRaidPointerCapture();
@@ -620,6 +640,8 @@ void App::releaseRenderResources()
     playerAtlas_.reset();
     urbanWildlifeArt_.reset();
     townSupplyWeather_.clear();
+    survivalVfx_.reset();
+    survivalArt_.reset();
     townSupplyArt_.clear();
     deploymentBoard_.release();
     deploymentBoardReady_ = false;

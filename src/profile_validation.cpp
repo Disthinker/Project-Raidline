@@ -264,7 +264,7 @@ ProfileValidationResult validateHeader(
     if (profile.profileId.empty() || profile.revision == 0 ||
         profile.nextBaseServiceJobId == 0 ||
         profile.assets.nextAssetId() == 0 ||
-        profile.currentHealth < 0 || profile.currentHealth > 100 ||
+        profile.currentHealth < 0 || profile.currentHealth > playerHealthLimit(profile) ||
         (profile.currentHealth == 0 && !profile.pendingRaid.has_value() && !profile.activeBaseDefense))
     {
         return {false, "profile header is invalid"};
@@ -358,6 +358,8 @@ ProfileValidationResult validateRegionAndDefense(
     }
     if (!validHomeFoundingState(profile))
         return {false, "Home founding state is invalid"};
+    if (!townMealReservationIntact(profile,profile))
+        return {false, "交粮前请保留应急口粮，不能丢下口粮或装有它的背包"};
     if (activeBaseSite == nullptr ||
         profile.regionalOperations.technologyCore.instanceId !=
             "technology_core.primary" ||

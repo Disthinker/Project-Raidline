@@ -1,3 +1,4 @@
+#include "home_town_supply.h"
 #include "alpha_content_ids.h"
 #include "base_migration_domain.h"
 #include "base_morale_domain.h"
@@ -96,7 +97,7 @@ TEST(HomeFoundingTest, FixedTownFoodTransferAndClearanceSurviveReloadWithoutAWea
 }
 
 TEST(HomeFoundingTest, FixedTownSearchFinitePerShopAndPoliceGrantOnceAcrossReload) {
-  for (const auto room:{"house","supermarket","repair","electronics","pharmacy","clothes","police","market"}) {
+  for (const auto room:{"repair","electronics","pharmacy","police","market"}) {
     auto profile=makeNewHomeProfile("town-search",content,kFixedHomeTownLayout);
     if (std::string_view(room)!="market") {
       auto &town=profile.homeFounding.town;
@@ -662,7 +663,7 @@ TEST(HomeFoundingTest, TownSupplyCorruptionNeverResetsLootOrAdmitsAClosedStockro
       case 5: slot["known"]=true; break;
       case 6: s["containers"]["food.stock_boxes"]["opened"]=true; break;
       case 7: v["player_x"]=townSupplyPoint(4).x; v["player_y"]=townSupplyPoint(4).y; break;
-      case 8: v["supply_version"]=2; break;
+      case 8: v["supply_version"]=3; break;
     }
     EXPECT_FALSE(deserializeProfileEnvelope(signedEnvelope(corrupt),content).profile) << test;
   }
@@ -780,4 +781,106 @@ TEST(HomeFoundingTest, FixedTownColdStartAndEveryPlotRoundTrip)
         EXPECT_EQ(restored.profile->homeFounding.layoutVersion,kFixedHomeTownLayout);
         EXPECT_EQ(restored.profile->homeFounding.plots.at(kFoundingRegion),plot.id);
     }
+}
+
+TEST(HomeFoundingTest, PreSurvivalTownKeepsLootAndInvalidNewStateCannotRefill) {
+    auto p=makeNewHomeProfile("previous-town",content,kFixedHomeTownLayout);
+    auto &town=p.homeFounding.town;
+    town.supply.opened[0]=town.supply.known[0]=true;
+    town.supply.remaining[0]=0;
+    town.depletedRooms.emplace("repair");
+    auto envelope=nlohmann::json::parse(serializeProfileEnvelope(p,content.contentVersion()));
+    auto &saved=envelope["payload"]["home_founding"]["town"];
+    for (int test=0;test<8;++test) {
+        auto invalid=envelope;
+        auto &v=invalid["payload"]["home_founding"]["town"];
+        auto &s=v["survival"];
+        switch (test) {
+            case 0: s.erase("health_limit"); break;
+            case 1: s["health_limit"]=99; break; // Current health exceeds the damaged cap.
+            case 2: s["health_limit"]=4294967396ULL; break;
+            case 3: s["deprivation_seconds"]=30; break;
+            case 4: s["deprivation_seconds"]=1; break; // Neither need is empty.
+            case 5: s["stamina_limit"]=101; break;
+            case 6: v["emergency_meal_issued"]="false"; break;
+            case 7: v["survival_version"]=1; break;
+        }
+        EXPECT_FALSE(deserializeProfileEnvelope(signedEnvelope(invalid),content).profile)<<test;
+    }
+    saved.erase("emergency_meal_issued");
+    auto first=envelope;
+    auto &v1=first["payload"]["home_founding"]["town"];
+    v1["survival_version"]=1;
+    v1["survival"]={{"satiety",10.0},{"water",0.0},{"stamina",32.0},{"delay",.5},{"winded",false}};
+    auto migrated=deserializeProfileEnvelope(signedEnvelope(first),content);
+    ASSERT_TRUE(migrated.profile)<<migrated.message;
+    const auto &restored=migrated.profile->homeFounding.town;
+    EXPECT_EQ(restored.survival.staminaLimit,60);
+    EXPECT_EQ(restored.survival.stamina,32);
+    EXPECT_EQ(restored.survival.deprivationSeconds,0);
+    EXPECT_EQ(restored.survival.effectiveHealthLimit,100);
+    EXPECT_FALSE(restored.emergencyMealIssued);
+    EXPECT_EQ(restored.supply,town.supply);
+    saved["survival"]["stamina"]=140;
+    EXPECT_FALSE(deserializeProfileEnvelope(signedEnvelope(envelope),content).profile);
+    saved.erase("survival");
+    EXPECT_FALSE(deserializeProfileEnvelope(signedEnvelope(envelope),content).profile);
+    saved.erase("survival_version");
+    auto old=deserializeProfileEnvelope(signedEnvelope(envelope),content);
+    ASSERT_TRUE(old.profile)<<old.message;
+    EXPECT_EQ(old.profile->homeFounding.town,town);
+    EXPECT_EQ(old.profile->homeFounding.town.survival,PlayerSurvival{});
+}
+
+TEST(HomeFoundingTest, SurvivalFiveSourcesRequireActualApproachAndRetainProgress) {
+    for (int i=7;i<=11;++i) {
+        auto p=makeNewHomeProfile("room-supply",content,kFixedHomeTownLayout);
+        auto &t=p.homeFounding.town;
+        t.roomId=i<=8?"house":i==9?"tools":"clothes";
+        t.hasPlayerPosition=true;
+        t.playerPosition=findHomeTownRoom(t.roomId)->doors.front().insidePoint;
+        EXPECT_FALSE(homeTownSearch(p,content,t.roomId).succeeded);
+        EXPECT_FALSE(operateHomeTownSupply(p,content,i,"open",t.playerPosition).succeeded);
+        if (i==8 || i==11) EXPECT_FALSE(survivalVisible(t.roomId,t.playerPosition,townSupplyPoint(i)));
+        t.playerPosition=townSupplyPoint(i);
+        EXPECT_FALSE(operateHomeTownSupply(p,content,6,"hit",t.playerPosition,500).succeeded);
+        for (const auto verb:{"open","identify","take"}) {
+            const auto result=operateHomeTownSupply(p,content,i,verb,t.playerPosition);
+            ASSERT_TRUE(result.succeeded)<<i<<verb<<result.message;
+        }
+        auto saved=deserializeProfileEnvelope(serializeProfileEnvelope(p,content.contentVersion()),content);
+        ASSERT_TRUE(saved.profile)<<saved.message;
+        auto &next=*saved.profile;
+        EXPECT_FALSE(operateHomeTownSupply(next,content,i,"take",t.playerPosition).succeeded);
+        EXPECT_EQ(next.homeFounding.town.supply.remaining[i],0);
+        EXPECT_EQ(next.homeFounding.town.supply.remaining[0],1);
+    }
+}
+
+TEST(HomeFoundingTest, OldOccupiedSupermarketMigratesWithoutRefillingCaches) {
+    auto p=makeNewHomeProfile("old-town",content,kFixedHomeTownLayout);
+    auto doc=nlohmann::json::parse(serializeProfileEnvelope(p,content.contentVersion()));
+    auto &t=doc["payload"]["home_founding"]["town"];
+    t["supply_version"]=1;
+    for (int i=7;i<=11;++i) t["supply"]["containers"].erase(std::string{kTownSupplyKeys[i]});
+    t["depleted"]={"house","supermarket","clothes"};
+    t["room"]="supermarket"; t["has_position"]=true;
+    t["player_x"]=930; t["player_y"]=670;
+    t["opened_doors"]={"supermarket/front"};
+    auto result=deserializeProfileEnvelope(signedEnvelope(doc),content);
+    ASSERT_TRUE(result.profile)<<result.message;
+    const auto &town=result.profile->homeFounding.town;
+    EXPECT_EQ(town.roomId,"tools");
+    EXPECT_TRUE(town.openedDoors.contains("tools/front"));
+    for (int i:{7,9,10}) EXPECT_EQ(town.supply.remaining[i],0);
+    EXPECT_EQ(town.supply.remaining[8],1);
+    EXPECT_TRUE(validHomeTownProgress(result.profile->homeFounding));
+}
+
+TEST(HomeFoundingTest, SurvivalGroundSearchRespectsThresholdAndSharedWall) {
+    EXPECT_FALSE(survivalGroundReachable("house",{518,200},{586,200}));
+    EXPECT_FALSE(survivalGroundReachable("house",{594,334},{594,272}));
+    EXPECT_TRUE(survivalGroundReachable("house",{594,270},{594,248}));
+    EXPECT_FALSE(survivalGroundReachable("clothes",{574,298},{574,226}));
+    EXPECT_TRUE(survivalGroundReachable("clothes",{574,232},{574,200}));
 }

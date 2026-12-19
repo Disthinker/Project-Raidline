@@ -26,7 +26,7 @@ HomeTownActionResult operate(ProfileState &p,int i,std::string_view action,int d
 }
 
 void collect(ProfileState &p,int i) {
-    p.homeFounding.town.playerPosition=townSupplyPoint(i);
+    p.homeFounding.town.playerPosition=i==2 ? Vec2{182,331} : townSupplyPoint(i);
     for (const auto action:{"open","identify","take"}) {
         const auto result=operate(p,i,action);
         ASSERT_TRUE(result.succeeded)<<i<<" "<<action<<" "<<result.message;
@@ -47,6 +47,59 @@ void reload(ProfileState &p) {
     ASSERT_EQ(profileStateFingerprint(*restored.profile),profileStateFingerprint(p));
     p=std::move(*restored.profile);
 }
+}
+
+TEST(HomeTownFirstSupplyTest, ReloadMovesOnlyPreviouslyWalkableIslandStrip) {
+    for (const float x:{164.F,286.F}) {
+        auto p=inStore();
+        auto &town=p.homeFounding.town;
+        town.playerPosition={x,353};
+        const auto loaded=deserializeProfileEnvelope(serializeProfileEnvelope(p,content.contentVersion()),content);
+        ASSERT_TRUE(loaded.profile)<<loaded.message;
+        town.playerPosition.y=331;
+        EXPECT_EQ(profileStateFingerprint(*loaded.profile),profileStateFingerprint(p));
+        reload(p);
+        p.homeFounding.town.playerPosition={x,354};
+        EXPECT_FALSE(deserializeProfileEnvelope(serializeProfileEnvelope(p,content.contentVersion()),content).profile);
+    }
+}
+
+TEST(HomeTownFirstSupplyTest, TransferRespectsExactSourceAndDestinationAcrossReload) {
+    auto p=inStore();
+    const auto pack=equippedAsset(p,EquipmentSlotKind::Backpack);
+    ASSERT_TRUE(pack);
+    const auto dest=ProfileContainerId::compartment(*pack,0);
+    const auto &meal=content.item(ItemDefinitionId{std::string{townSupplyItemId(0)}});
+    ASSERT_TRUE(operate(p,0,"open").succeeded);
+    ASSERT_TRUE(operate(p,0,"identify").succeeded);
+    const auto before=profileStateFingerprint(p);
+    EXPECT_FALSE(operateHomeTownSupply(p,content,0,"take",townSupplyPoint(0),0,0,
+        StoredAssetLocation{ProfileContainerId::stash(),{0,0}}).succeeded);
+    EXPECT_FALSE(operateHomeTownSupply(p,content,0,"take",townSupplyPoint(0),0,0,
+        StoredAssetLocation{dest,{99,99}}).succeeded);
+    EXPECT_EQ(before,profileStateFingerprint(p));
+    const auto first=findFirstProfileFit(p,content,dest,meal,ItemOrientation::Degrees0);
+    ASSERT_TRUE(first);
+    const auto a=p.assets.create(meal,StoredAssetLocation{dest,*first},1);
+    const auto second=findFirstProfileFit(p,content,dest,meal,ItemOrientation::Degrees0);
+    ASSERT_TRUE(second);
+    ASSERT_TRUE(operateHomeTownSupply(p,content,0,"take",townSupplyPoint(0),0,0,
+        StoredAssetLocation{dest,*second}).succeeded);
+    const auto afterTake=p.homeFounding.town.supply;
+    EXPECT_FALSE(townSupplyWithdrew(afterTake,afterTake));
+    const auto b=profileAssetAtCell(p,content,dest,*second);
+    ASSERT_TRUE(b);
+    ASSERT_NE(a,*b);
+    reload(p);
+    EXPECT_FALSE(operateHomeTownSupply(p,content,0,"put",townSupplyPoint(0),0,*pack).succeeded);
+    ASSERT_TRUE(operateHomeTownSupply(p,content,0,"put",townSupplyPoint(0),0,*b).succeeded);
+    EXPECT_NE(p.assets.find(a),nullptr);
+    EXPECT_EQ(p.assets.find(*b),nullptr);
+    const auto afterReturn=p.homeFounding.town.supply;
+    EXPECT_FALSE(townSupplyWithdrew(afterTake,afterReturn));
+    EXPECT_TRUE(townSupplyWithdrew(afterReturn,afterTake));
+    EXPECT_FALSE(operateHomeTownSupply(p,content,0,"put",townSupplyPoint(0),0,*b).succeeded);
+    reload(p);
 }
 
 TEST(HomeTownFirstSupplyTest, IndividualSearchSurvivesInterruptionAndPutBackDoesNotDuplicate) {
@@ -156,7 +209,9 @@ TEST(HomeTownFirstSupplyTest, TransferOneFromStackOrUseHouseMealWithoutVisitingS
             auto &town=p.homeFounding.town;
             town.roomId="house";
             town.playerPosition=findHomeTownRoom("house")->doors.front().insidePoint;
-            ASSERT_TRUE(homeTownSearch(p,content,"house").succeeded);
+            town.playerPosition=townSupplyPoint(7);
+            for (const auto verb:{"open","identify","take"})
+                ASSERT_TRUE(operate(p,7,verb).succeeded);
         } else {
             collect(p,0);
             collect(p,1);
@@ -188,7 +243,7 @@ TEST(HomeTownFirstSupplyTest, FullBagAndFullStashPreserveItemsAndProgress) {
     collect(p,0);
     const auto &filler=content.item(kRaidLockpickId);
     while (storeTownLoot(p,content,filler,1)) {}
-    p.homeFounding.town.playerPosition=townSupplyPoint(2);
+    p.homeFounding.town.playerPosition={182,331};
     ASSERT_TRUE(operate(p,2,"open").succeeded);
     ASSERT_TRUE(operate(p,2,"identify").succeeded);
     const auto fullPack=profileStateFingerprint(p);
@@ -247,4 +302,48 @@ TEST(HomeTownFirstSupplyTest, FailedSavesAndStaleMovementCannotResetOrDuplicateI
     EXPECT_TRUE(restored.profile().homeFounding.town.returnedFood);
     EXPECT_EQ(count(restored.profile(),0,false),1U);
     EXPECT_FALSE(restored.deliverHomeTownFood().succeeded);
+}
+
+TEST(HomeTownFirstSupplyTest, RealGridRoundTripDoesNotRefillKnownSlots) {
+    for(int i=0;i<12;++i) {
+        const auto shape=townSupplySize(i);
+        const int expected=i==6?0:i==3||i==8?12:i==10?48:24;
+        EXPECT_EQ(shape.width*shape.height,expected);
+    }
+    auto p=inStore();
+    ASSERT_TRUE(operate(p,0,"open").succeeded);
+    ASSERT_TRUE(townSupplyStacks(p.homeFounding.town.supply,0).empty());
+    ASSERT_TRUE(operate(p,0,"identify").succeeded);
+    auto pack=equippedAsset(p,EquipmentSlotKind::Backpack);
+    ASSERT_TRUE(pack);
+    auto bag=ProfileContainerId::compartment(*pack,0);
+    const auto &water=content.item(ItemDefinitionId{"item.loot.sealed_water"});
+    const auto pos=findFirstProfileFit(p,content,bag,water,ItemOrientation::Degrees0);
+    ASSERT_TRUE(pos);
+    const auto id=p.assets.create(water,StoredAssetLocation{bag,*pos},1);
+    auto put=[&](int x,int y){
+        return operateHomeTownSupply(p,content,0,"put",townSupplyPoint(0),0,id,std::nullopt,GridPosition{x,y});
+    };
+    const auto before=profileStateFingerprint(p);
+    EXPECT_FALSE(put(6,0).succeeded);
+    EXPECT_FALSE(put(0,0).succeeded);
+    EXPECT_EQ(before,profileStateFingerprint(p));
+    ASSERT_TRUE(put(2,1).succeeded);
+    const auto second=p.assets.create(water,StoredAssetLocation{bag,*pos},1);
+    ASSERT_TRUE(operateHomeTownSupply(p,content,0,"put",townSupplyPoint(0),0,second,std::nullopt,GridPosition{2,1}).succeeded);
+    EXPECT_EQ(p.homeFounding.town.supply.deposits[0].front().quantity,2u);
+    reload(p);
+    EXPECT_EQ(townSupplyStacks(p.homeFounding.town.supply,0).size(),2u);
+    ASSERT_TRUE(operate(p,0,"take").succeeded);
+    reload(p);
+    EXPECT_FALSE(p.homeFounding.town.supply.empty(0));
+    EXPECT_FALSE(operate(p,0,"take").succeeded);
+    ASSERT_TRUE(operateHomeTownSupply(p,content,0,"take",townSupplyPoint(0),0,{},std::nullopt,GridPosition{2,1}).succeeded);
+    reload(p);
+    EXPECT_FALSE(p.homeFounding.town.supply.empty(0));
+    EXPECT_EQ(count(p,2,true),1u);
+    ASSERT_TRUE(operateHomeTownSupply(p,content,0,"take",townSupplyPoint(0),0,{},std::nullopt,GridPosition{2,1}).succeeded);
+    reload(p);
+    EXPECT_EQ(count(p,2,true),2u);
+    EXPECT_TRUE(p.homeFounding.town.supply.empty(0));
 }

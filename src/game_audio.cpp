@@ -67,6 +67,7 @@ void GameAudioOutput::shutdown() noexcept
         stream_ = nullptr;
     }
     townSupply_.clear();
+    survival_.clear();
     std::scoped_lock lock{voicesMutex_};
     voices_.clear();
     ambience_.reset();
@@ -278,6 +279,10 @@ void GameAudioOutput::audioCallback(
 
     {
         std::scoped_lock lock{output.voicesMutex_};
+        output.survival_.setEnemyActive(std::ranges::any_of(output.voices_,[](const Voice &v) {
+            return v.event==SoundEventId::InfectedAlert || v.event==SoundEventId::InfectedHit ||
+                   v.event==SoundEventId::InfectedDeath;
+        }));
         for (Voice &voice : output.voices_)
         {
             if (voice.samples == nullptr || voice.samples->empty())
@@ -307,6 +312,7 @@ void GameAudioOutput::audioCallback(
         });
     }
 
+    output.survival_.mix(output.mixBuffer_,output.masterGain_);
     output.townSupply_.mix(output.mixBuffer_, output.masterGain_);
     for (float &sample : output.mixBuffer_)
     {

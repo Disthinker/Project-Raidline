@@ -3000,7 +3000,7 @@ RaidSettlementReceipt settlePendingRaid(
     }
     if (outcome != RaidResultOutcome::Extracted)
     {
-        candidate.currentHealth = 100;
+        candidate.currentHealth = playerHealthLimit(candidate);
         candidate.medicalStatus = MedicalStatusState{};
     }
     const std::uint32_t travelMinutes =

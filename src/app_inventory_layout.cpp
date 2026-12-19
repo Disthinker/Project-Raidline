@@ -7,6 +7,7 @@
 #include "profile_container_presentation.h"
 #include <algorithm>
 #include <cstdint>
+#include <cmath>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -70,15 +71,17 @@ std::vector<ProfileGridView> profileGridViews(
     const auto append=[&](ProfileContainerId container,float x,float y,float cell,
                           InventoryGridSize window,std::string label,
                           std::optional<SDL_FRect> panelClip=std::nullopt) {
+        if (!panelClip) {
+            window=wholeItemWindow(profile,content,container);
+            cell=std::min(cell,std::floor(8.F*cell/std::max(window.width,window.height)));
+        }
         ProfileInventoryViewport v{profileContainerSize(profile,content,container),window,
-            state.originFor(container),x,y,cell,
-            container.kind==ProfileContainerKind::Stash};
+            state.originFor(container),x,y,cell,!panelClip};
         // Personal grids are continuous and scroll as one module.
         if(panelClip) v.origin={}; else v.clamp();
         const auto c=v.clip();SDL_FRect clip{c.x,c.y,c.width,c.height};
-        if (canvas && externalContainerId && !panelClip) {
-            // The last 10x8 crate page is only two columns wide. Render and
-            // hit-test the same physical cells, leaving the padding inert.
+        if (!panelClip) {
+            // Render and hit-test the same physical cells on partial pages.
             clip.w=std::min(clip.w,(v.size.width-v.origin.x)*cell);
             clip.h=std::min(clip.h,(v.size.height-v.origin.y)*cell);
         }
@@ -213,7 +216,7 @@ std::optional<ProfileDropTarget> profileDropTargetAt(
     std::optional<AssetInstanceId> draggedAssetId,
     std::optional<AssetInstanceId> externalContainerId,
     const ProfileInventoryPresentation *presentation, const UiFieldCanvas *canvas,
-    const GameSession *raidSearch)
+    const GameSession *raidSearch, std::optional<InventoryFootprint> dragShape)
 {
     // Legacy migration storage is a source only, including special item
     // actions such as loading a magazine displayed in that area.
@@ -331,9 +334,16 @@ std::optional<ProfileDropTarget> profileDropTargetAt(
                 const auto occupant = profileAssetAtCell(profile, publishedContentRegistry(), view.container, *cell);
                 if (occupant && !raidSearch->raidSearchKnown(*occupant)) return std::nullopt;
             }
-            return StoredCellTarget{StoredAssetLocation{
-                view.container,
-                GridPosition{cell->x - grabOffset.x, cell->y - grabOffset.y}}};
+            const GridPosition origin{cell->x-grabOffset.x,cell->y-grabOffset.y};
+            if (view.rightPanel && view.viewport && draggedDefinition) {
+                const auto &v=*view.viewport;
+                const auto shape=dragShape.value_or(inventoryFootprint(*draggedDefinition,dragged->orientation));
+                if (origin.x<v.origin.x || origin.y<v.origin.y ||
+                    origin.x+shape.width>std::min(v.size.width,v.origin.x+v.window.width) ||
+                    origin.y+shape.height>std::min(v.size.height,v.origin.y+v.window.height))
+                    return std::nullopt;
+            }
+            return StoredCellTarget{StoredAssetLocation{view.container,origin}};
         }
     }
     return std::nullopt;

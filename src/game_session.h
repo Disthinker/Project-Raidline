@@ -310,7 +310,9 @@ public:
                                        std::uint32_t layoutVersion = kLegacyHomeSurveyLayout);
     [[nodiscard]] HomeTownActionResult searchHomeTownRoom(std::string_view roomId);
     [[nodiscard]] HomeTownActionResult operateTownSupply(
-        int index, std::string_view action, Vec2 center, int damage = 0);
+        int index, std::string_view action, Vec2 center, int damage = 0,
+        AssetInstanceId source = {}, std::optional<StoredAssetLocation> destination = std::nullopt,
+        std::optional<GridPosition> cell = std::nullopt);
     [[nodiscard]] HomeTownActionResult deliverHomeTownFood();
     [[nodiscard]] HomeTownActionResult restoreTownWarehouse(Vec2 crateCenter);
     enum class TownSave { Confirm, Checkpoint };
@@ -459,6 +461,7 @@ public:
     void endRaidSearch();
     void advanceRaidSearch(float seconds);
     [[nodiscard]] bool raidSearchKnown(AssetInstanceId item) const;
+    [[nodiscard]] bool raidSearchOpened(AssetInstanceId id) const { return raidSearch_.roots_.contains(id); }
     [[nodiscard]] bool raidSearchComplete(AssetInstanceId container) const;
     [[nodiscard]] bool raidSearchEmptiedByTransfer(AssetInstanceId container) const;
     [[nodiscard]] AssetInstanceId raidSearchCurrent() const;

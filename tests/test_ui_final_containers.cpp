@@ -1,9 +1,12 @@
 #include "app.h"
+#include <SDL3_image/SDL_image.h>
 #include "authored_player_sprite.h"
 #include "ui_app_persistence_wait.h"
 #include "ui_pixel_font.h"
 #include "test_temp_directory.h"
 #include "alpha_content_ids.h"
+#include "home_town_rooms.h"
+#include "home_town_supply.h"
 
 #include <algorithm>
 #include <array>
@@ -68,6 +71,21 @@ struct UiFinalContainersTestAccess {
     static auto phase(const App &a) { return a.profileInventoryInteraction_.pointerPhase(); }
     static const auto &projection(const App &a) { return a.fieldKitProjection_; }
     static auto bounds(App &a, std::string_view id) { return a.fieldKit_->bounds(id); }
+    static auto supplyCell(App &a) { return a.townSupplyCell(); }
+    static void drawTownKit(App &a) {
+        ASSERT_TRUE(a.fieldKitActive());
+        ASSERT_FALSE(a.profileStashInteractive());
+        ASSERT_TRUE(a.inventoryOverlayState_.isOpen());
+        a.updateFieldKitMotion(0);
+        // Match App::renderBaseScene. renderInventoryOverlay() is the raid path.
+        a.renderProfileInventory(a.inventoryOverlayState_.showsExternalContainer() &&
+            !a.openedBaseGroundContainerId_,false,a.openedBaseGroundContainerId_);
+        ASSERT_TRUE(SDL_RenderPresent(a.renderer_));
+        ASSERT_FALSE(a.fieldKitProjection_.inRaid);
+        ASSERT_FALSE(a.fieldKitProjection_.includeStash);
+        ASSERT_FALSE(a.fieldKitProjection_.grids.empty());
+    }
+    static void drawSearch(App &a) { a.renderRaidSearchMenu(false); ASSERT_TRUE(SDL_RenderPresent(a.renderer_)); }
     static void drawRaidKit(App &a) {
         ASSERT_TRUE(a.fieldKitActive());
         ASSERT_FALSE(a.profileStashInteractive());
@@ -146,15 +164,24 @@ protected:
         const auto half = session().world().player().size() / 2;
         ASSERT_TRUE(const_cast<Player &>(session().world().player()).setPosition({center.x - half, center.y - half}));
     }
-    void deployAndEnterScene() {
+    void deployAndEnterScene(bool bayStorage = false) {
         ASSERT_TRUE(A::flow(*app).deploy(MapDefinitionId{"map.raid.frontier_exchange"}));
-        const auto interior = profile().pendingRaid->interiors.front();
+        const auto &rooms = profile().pendingRaid->interiors;
+        const auto room = std::find_if(rooms.begin(), rooms.end(), [=](const auto &r) {
+            return !bayStorage || r.id == kFreightCrateSpaceId;
+        });
+        ASSERT_NE(room, rooms.end());
+        const auto interior = *room;
         position({interior.exteriorEntrance.position.x + interior.exteriorEntrance.size.x / 2,
                   interior.exteriorEntrance.position.y + interior.exteriorEntrance.size.y / 2});
         GameplayInput input; input.interactJustPressed = true; A::flow(*app).update(input, 0);
         ASSERT_EQ(session().world().activeRaidSpaceId(), interior.id);
         for (const auto &[id, asset] : profile().assets.records())
-            if (const auto *scene = std::get_if<RaidSceneContainerAssetLocation>(&asset.location); scene && scene->spaceId == interior.id && !session().isRaidPickBox(id)) { container = id; break; }
+            if (const auto *scene = std::get_if<RaidSceneContainerAssetLocation>(&asset.location);
+                scene && scene->spaceId == interior.id && !session().isRaidPickBox(id) && !session().isRaidFreightCrate(id)) {
+                container = id;
+                break;
+            }
         ASSERT_NE(container, 0U);
         position(std::get<RaidSceneContainerAssetLocation>(profile().assets.find(container)->location).position);
         A::frame(*app);
@@ -197,7 +224,7 @@ protected:
             if (grid.carried) continue;
             ++rightGrids;
             EXPECT_EQ(grid.container, ProfileContainerId::compartment(container, 0));
-            EXPECT_FALSE(grid.viewport.isolatedPages);
+            EXPECT_TRUE(grid.viewport.isolatedPages);
             EXPECT_FLOAT_EQ(grid.viewport.x, bounds.x);
             EXPECT_FLOAT_EQ(grid.viewport.y, bounds.y);
             EXPECT_FLOAT_EQ(grid.viewport.cellSize * grid.viewport.window.width, bounds.w);
@@ -238,6 +265,14 @@ protected:
         return result;
     }
     void clear() { SDL_SetRenderDrawColor(renderer, 8, 15, 20, 255); ASSERT_TRUE(SDL_RenderClear(renderer)); }
+    void trace(const char *name) {
+        if (const char *dir=SDL_getenv("RAIDLINE_TRACE_FRAMES"); dir && *dir) {
+            const auto folder=std::filesystem::u8path(dir);
+            std::filesystem::create_directories(folder);
+            const auto file=(folder/name).u8string();
+            ASSERT_TRUE(IMG_SavePNG(surface,reinterpret_cast<const char *>(file.c_str()))) << SDL_GetError();
+        }
+    }
     void empty(bool raid) {
         const auto bag = equippedAsset(profile(), EquipmentSlotKind::Backpack); ASSERT_TRUE(bag);
         const auto destination = ProfileContainerId::compartment(*bag, 0);
@@ -347,6 +382,15 @@ TEST_F(UiFinalContainersTest, RaidFieldKitKeepsPersonalLayoutAndLivePlayerWhileS
         ASSERT_NO_FATAL_FAILURE(drawRaidKit(true));
         EXPECT_EQ(rightGrid()->viewport.pageCount(), 2);
         EXPECT_EQ(rightGrid()->viewport.page(), delta > 0 ? 1 : 0);
+        trace(delta>0?"internal-page2.png":"internal-page1.png");
+        for (const auto &it:rightGrid()->items) {
+            const auto b=it.bounds;
+            const auto c=rightGrid()->clip;
+            EXPECT_GE(b.x,c.x);
+            EXPECT_GE(b.y,c.y);
+            EXPECT_LE(b.x+b.w,c.x+c.w+.001f);
+            EXPECT_LE(b.y+b.h,c.y+c.h+.001f);
+        }
         EXPECT_FLOAT_EQ(rightGrid()->clip.w,(delta > 0 ? 2.f : 8.f)*rightGrid()->viewport.cellSize);
         EXPECT_EQ(personalLayout(), layout);
         EXPECT_EQ(A::projection(*app).view.chestScroll, carriedScroll);
@@ -392,6 +436,206 @@ TEST_F(UiFinalContainersTest, RaidFieldKitKeepsPersonalLayoutAndLivePlayerWhileS
     EXPECT_EQ(personalLayout(), layout);
     EXPECT_EQ(pixels(right, 1), unobstructed);
     EXPECT_TRUE(validateProfileState(profile(), content).valid);
+}
+
+TEST_F(UiFinalContainersTest, OrdinaryBayStorageGraysOnFirstOpenAndOnlyLabelsLastWithdrawal) {
+    ASSERT_NO_FATAL_FAILURE(deployAndEnterScene(true));
+    ASSERT_NO_FATAL_FAILURE(attach(kUiWindowSizes.front()));
+    ASSERT_NO_FATAL_FAILURE(A::enableFieldKit(*app));
+    A::language(*app, UiLanguage::SimplifiedChinese);
+    const auto grayGlyphs = [&] {
+        clear();
+        A::drawSearch(*app);
+        const auto mask = pixels({0,0,520,360}, 1, true, {177,177,171,255});
+        return std::count(mask.begin(), mask.end(), 1U);
+    };
+    EXPECT_EQ(grayGlyphs(), 0);
+    ASSERT_NO_FATAL_FAILURE(openRaidContainer());
+    ASSERT_NO_FATAL_FAILURE(drawRaidKit(true));
+    const auto counter = A::bounds(*app, "stash-count");
+    const auto blank = pixels(counter, 1);
+    tap(SDL_SCANCODE_ESCAPE);
+    ASSERT_FALSE(A::open(*app));
+    ASSERT_FALSE(session().raidSearchComplete(container));
+    const auto interrupted = grayGlyphs();
+    trace("ordinary-interrupted.png");
+    ASSERT_GT(interrupted, 0);
+    ASSERT_NO_FATAL_FAILURE(openRaidContainer());
+    ASSERT_NO_FATAL_FAILURE(finishSearch());
+    ASSERT_NO_FATAL_FAILURE(drawRaidKit(true));
+    EXPECT_EQ(pixels(counter, 1), blank);
+    ASSERT_NO_FATAL_FAILURE(empty(true));
+    ASSERT_NO_FATAL_FAILURE(drawRaidKit(true));
+    EXPECT_NE(pixels(counter, 1), blank);
+    tap(SDL_SCANCODE_ESCAPE);
+    ASSERT_FALSE(A::open(*app));
+    EXPECT_GT(grayGlyphs(), interrupted);
+    trace("ordinary-empty.png");
+}
+
+TEST_F(UiFinalContainersTest, KnownBagItemsShowOneTitleBottomRightUsesOrStackAndBottomCondition) {
+    const auto bag = equippedAsset(profile(), EquipmentSlotKind::Backpack);
+    ASSERT_TRUE(bag);
+    const auto pocket = ProfileContainerId::compartment(*bag, 0);
+    auto &assets = profile().assets;
+    const auto add = [&](const ItemDefinitionId &id, int x, unsigned quantity = 1U) {
+        return assets.create(content.item(id), StoredAssetLocation{pocket, {x, 0}}, quantity);
+    };
+    const auto kit = add(alpha_content::medkit, 0);
+    const auto used = add(alpha_content::medkit, 1);
+    assets.findMutable(used)->remainingCharges = 1;
+    const auto single = add(ItemDefinitionId{"item.loot.sealed_water"}, 2);
+    const auto stack = add(ItemDefinitionId{"item.loot.sealed_water"}, 3, 2);
+    const auto helmet = add(alpha_content::helmet, 4);
+    ++profile().revision;
+    ASSERT_TRUE(validateProfileState(profile(), content).valid);
+    ASSERT_NO_FATAL_FAILURE(deployAndEnterScene());
+    ASSERT_NO_FATAL_FAILURE(attach(kUiWindowSizes.front()));
+    ASSERT_NO_FATAL_FAILURE(A::enableFieldKit(*app));
+    tap(SDL_SCANCODE_TAB);
+    const auto cell = [&](AssetInstanceId id) -> SDL_FRect {
+        for (const auto &grid : A::projection(*app).grids)
+            for (const auto &item : grid.items)
+                if (item.id == id) return item.bounds;
+        return {};
+    };
+    const auto ink = [&](SDL_FRect rect, SDL_Color color = {240,229,205,255}) {
+        const auto mask = pixels(rect, 1, true, color);
+        return std::count(mask.begin(), mask.end(), 1U);
+    };
+    const auto number = [&](SDL_FRect b) {
+        return pixels({b.x+b.w-12, b.y+b.h-16, 12, 15}, 1, true, {240,229,205,255});
+    };
+    for (const auto language : {UiLanguage::SimplifiedChinese, UiLanguage::English}) {
+        A::language(*app, language);
+        ASSERT_NO_FATAL_FAILURE(drawRaidKit(false));
+        // Only for text/counter regression. The gun and medical icon are
+        // placeholders and must not stand in for reviewed item art.
+        trace(language==UiLanguage::SimplifiedChinese
+            ? "internal-placeholder-bag-zh.png" : "internal-placeholder-bag-en.png");
+        for (auto id : {kit, used, single, stack, helmet}) {
+            const auto b = cell(id);
+            ASSERT_GE(b.w, 32.F);
+            EXPECT_GT(ink({b.x+1,b.y,b.w-2,14}), 0);
+        }
+        const auto oneUse = number(cell(used)), twoBottles = number(cell(stack));
+        EXPECT_GT(std::count(oneUse.begin(), oneUse.end(), 1U), 0);
+        EXPECT_GT(std::count(twoBottles.begin(), twoBottles.end(), 1U), 0);
+        EXPECT_NE(number(cell(kit)), oneUse);
+        EXPECT_NE(number(cell(single)), twoBottles);
+        const auto h = cell(helmet);
+        EXPECT_EQ(ink({h.x+h.w*.5F, h.y+h.h*.5F, h.w*.5F, 14}), 0);
+        EXPECT_GT(ink({h.x, h.y+h.h-4, h.w, 4}, {134,160,153,255}), 0);
+        const auto grid = A::projection(*app).grids.front().clip;
+        EXPECT_EQ(ink({grid.x+grid.w+12, grid.y, 116, 48}, {235,222,196,255}), 0);
+    }
+}
+
+TEST_F(UiFinalContainersTest, TownKitRechecksShelfAndReturnsOnlyTheDraggedStack) {
+    app=std::make_unique<App>();
+    auto &flow=A::flow(*app);
+    std::filesystem::create_directories(path/"town");
+    flow.configurePersistence(path/"town");
+    ASSERT_TRUE(flow.startNewGame("kit-town",true,kFixedHomeTownLayout));
+    const auto stand=[&](Vec2 center) {
+        const auto size=flow.baseWorld().playerSize();
+        ASSERT_TRUE(flow.baseWorld().restorePlayerBody(
+            {center.x-size.x*.5F,center.y-size.y*.5F},{1,0},0,0));
+    };
+    const auto inspect=[&] {
+        BaseInput input{};
+        input.interactPressed=true;
+        for (int i=0;i<16;++i) {
+            input.interactJustPressed=!i;
+            flow.updateBase(input,.05F);
+        }
+        flow.updateBase({},.05F);
+    };
+    const auto *shop=findHomeTownRoom("food");
+    ASSERT_NE(shop,nullptr);
+    stand(shop->doors.front().outdoorPoint);
+    inspect();
+    ASSERT_EQ(flow.baseWorld().townRoom(),shop);
+    stand(townSupplyPoint(0));
+    ASSERT_EQ(flow.townSupplyTarget(),0);
+    ASSERT_NO_FATAL_FAILURE(attach(kUiWindowSizes.front()));
+    ASSERT_NO_FATAL_FAILURE(A::enableFieldKit(*app));
+    A::language(*app,UiLanguage::SimplifiedChinese);
+    tap(SDL_SCANCODE_TAB);
+    ASSERT_TRUE(A::open(*app));
+    EXPECT_FALSE(A::supplyCell(*app));
+    tap(SDL_SCANCODE_TAB);
+    inspect();
+    tap(SDL_SCANCODE_TAB);
+    clear();
+    ASSERT_NO_FATAL_FAILURE(A::drawTownKit(*app));
+    const auto left=A::supplyCell(*app);
+    ASSERT_TRUE(left && left->stocked);
+    ASSERT_EQ(left->index,0);
+    ASSERT_EQ(left->item->definitionId.value(),townSupplyItemId(0));
+    const auto image=pixels(left->bounds,1);
+    trace("town-kit-stocked.png");
+    const MousePosition shelf{left->bounds.x+18,left->bounds.y+24};
+    const auto send=[&](InventoryPointerEventType type,MousePosition p) {
+        A::eventFrame(*app,InventoryPointerEvent{type,p});
+    };
+    using Pointer=InventoryPointerEventType;
+    send(Pointer::LeftButtonDown,shelf);
+    send(Pointer::LeftButtonUp,shelf);
+    ASSERT_EQ(profile().homeFounding.town.supply.remaining[0],0);
+    const auto taken=profileStateFingerprint(profile());
+    send(Pointer::LeftButtonUp,shelf);
+    EXPECT_EQ(profileStateFingerprint(profile()),taken);
+    clear();
+    ASSERT_NO_FATAL_FAILURE(A::drawTownKit(*app));
+    ASSERT_TRUE(A::supplyCell(*app));
+    EXPECT_FALSE(A::supplyCell(*app)->stocked);
+    EXPECT_NE(image,pixels(left->bounds,1));
+    trace("town-kit-empty.png");
+    const auto owner=equippedAsset(profile(),EquipmentSlotKind::Backpack);
+    ASSERT_TRUE(owner);
+    const auto bag=ProfileContainerId::compartment(*owner,0);
+    const auto first=profileAssetAtCell(profile(),content,bag,{0,0});
+    ASSERT_TRUE(first);
+    tap(SDL_SCANCODE_TAB);
+    stand(townSupplyPoint(1));
+    inspect();
+    tap(SDL_SCANCODE_TAB);
+    clear();
+    ASSERT_NO_FATAL_FAILURE(A::drawTownKit(*app));
+    ASSERT_TRUE(A::supplyCell(*app) && A::supplyCell(*app)->index==1);
+    const auto &grids=A::projection(*app).grids;
+    const auto grid=std::find_if(grids.begin(),grids.end(),[&](const auto &g){return g.container==bag;});
+    ASSERT_NE(grid,grids.end());
+    const auto b=grid->viewport.bounds({1,0},{1,1});
+    const MousePosition second{b.x+b.width*.5F,b.y+b.height*.5F};
+    ASSERT_FALSE(profileAssetAtCell(profile(),content,bag,{1,0}));
+    send(Pointer::LeftButtonDown,shelf);
+    send(Pointer::Motion,second);
+    ASSERT_EQ(A::phase(*app),InventoryPointerPhase::Dragging);
+    const auto pending=profileStateFingerprint(profile());
+    stand(townSupplyPoint(0));
+    send(Pointer::LeftButtonUp,second);
+    EXPECT_EQ(profileStateFingerprint(profile()),pending);
+    stand(townSupplyPoint(1));
+    send(Pointer::LeftButtonDown,shelf);
+    send(Pointer::Motion,second);
+    send(Pointer::LeftButtonUp,second);
+    const auto next=profileAssetAtCell(profile(),content,bag,{1,0});
+    ASSERT_TRUE(next);
+    ASSERT_NE(next,first);
+    ASSERT_EQ(profile().homeFounding.town.supply.remaining[1],0);
+    clear();
+    ASSERT_NO_FATAL_FAILURE(A::drawTownKit(*app));
+    trace("town-kit-two-stacks.png");
+    send(Pointer::LeftButtonDown,second);
+    send(Pointer::Motion,shelf);
+    send(Pointer::LeftButtonUp,shelf);
+    EXPECT_NE(profile().assets.find(*first),nullptr);
+    EXPECT_EQ(profile().assets.find(*next),nullptr);
+    EXPECT_EQ(profile().homeFounding.town.supply.remaining[1],1);
+    EXPECT_EQ(profile().homeFounding.town.supply.remaining[0],0);
+    EXPECT_TRUE(validateProfileState(profile(),content).valid);
 }
 
 TEST_F(UiFinalContainersTest, RaidFieldKitRevokesCorpseDragBeforeQueuedDropWhenOutOfRange) {

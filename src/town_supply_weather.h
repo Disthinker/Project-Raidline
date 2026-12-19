@@ -24,6 +24,8 @@ public:
     void clear();
     TownSupplyWeatherEvents advance(float dt, std::uint64_t worldMinutes, bool inHall);
     [[nodiscard]] float rain() const;
+    // Fraction of the window's incoming shaft that survives the dust film.
+    [[nodiscard]] float glassTransmission(int window) const;
     [[nodiscard]] int frame() const; // -1 between visits
     void drawIndoor(SDL_Renderer *) const;
     void drawStreet(SDL_Renderer *, Vec2 outdoorDoor) const;

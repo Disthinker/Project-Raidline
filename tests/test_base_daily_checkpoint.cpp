@@ -230,7 +230,7 @@ TEST(TownCheckpointTest, FailedCheckpointPreventsSwitchingProfilesUntilRetry) {
   EXPECT_FLOAT_EQ(saved.profile->homeFounding.town.clearanceSeconds,.5F);
 }
 
-TEST(TownCheckpointTest, StationaryFramesStayCleanAndMovementKeepsDailyCadence) {
+TEST(TownCheckpointTest, StationaryNeedsCoalesceAndMovementKeepsDailyCadence) {
   raidline::test::TemporaryDirectory dir{"raidline-town-motion-"};
   GameFlow flow;
   flow.configurePersistence(dir.path());
@@ -239,9 +239,21 @@ TEST(TownCheckpointTest, StationaryFramesStayCleanAndMovementKeepsDailyCadence) 
   flow.updateBase({},.05F);
   ASSERT_TRUE(session.checkpointWorldClock());
   const auto idle=session.baseDailyCheckpointStatus().requestedGeneration;
-  for (int i=0;i<24;++i) flow.updateBase({},.05F);
-  ASSERT_EQ(session.baseDailyCheckpointStatus().requestedGeneration,idle);
+  // Standing still consumes food and water. Only the slow town checkpoint
+  // may be requested until movement or another daily change occurs.
+  const auto initial=session.profile().homeFounding.town.survival;
+  for (int i=1;i<=24;++i) {
+    flow.updateBase({},.05F);
+    ASSERT_EQ(session.baseDailyCheckpointStatus().requestedGeneration,idle+i/20) << i;
+  }
+  const auto needs=session.profile().homeFounding.town.survival;
+  EXPECT_LT(needs.satiety,initial.satiety);
+  EXPECT_LT(needs.water,initial.water);
   ASSERT_TRUE(session.checkpointWorldClock());
+  const auto resting=SaveRepository{dir.path()}.load(publishedContentRegistry());
+  ASSERT_TRUE(resting.profile);
+  EXPECT_DOUBLE_EQ(resting.profile->homeFounding.town.survival.water,needs.water);
+  EXPECT_DOUBLE_EQ(resting.profile->homeFounding.town.survival.satiety,needs.satiety);
   const auto baseline=session.baseDailyCheckpointStatus().requestedGeneration;
   BaseInput move;
   move.moveRight=true;

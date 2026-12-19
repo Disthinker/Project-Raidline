@@ -298,7 +298,7 @@ HealReceipt executeHeal(
         return {true, true, DomainErrorCode::None, {}, profile.revision, 0};
     if (context.expectedRevision != profile.revision)
         return fail(DomainErrorCode::StaleRevision, "profile revision is stale");
-    if (profile.currentHealth >= 100)
+    if (profile.currentHealth >= playerHealthLimit(profile))
         return fail(DomainErrorCode::InvalidQuantity, "health is already full");
     if (profile.revision == std::numeric_limits<ProfileRevision>::max())
         return fail(DomainErrorCode::RevisionOverflow,
@@ -324,7 +324,7 @@ HealReceipt executeHeal(
         return fail(DomainErrorCode::InvalidQuantity,
                     "Medkit has no usable charge");
 
-    const int healed = std::min(30, 100 - candidate.currentHealth);
+    const int healed = std::min(30, playerHealthLimit(candidate) - candidate.currentHealth);
     candidate.currentHealth += healed;
     --medkit->remainingCharges;
     if (medkit->remainingCharges == 0)

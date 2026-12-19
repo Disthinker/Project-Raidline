@@ -1,4 +1,5 @@
 #include "app.h"
+#include "home_town_supply.h"
 #include "ui_raid_search.h"
 #include "app_view_support.h"
 #include "app_inventory_layout.h"
@@ -350,6 +351,117 @@ void App::renderProfileGrid(
 
 }
 
+void App::renderTownSupplyCell(const TownSupplyCell &cell)
+{
+    // Indices mirror kTownSupplyKeys. Entry 6 is the stockroom door, never loot.
+    constexpr std::array<std::string_view,12> zh{
+        "左侧货架","右侧货架","冷柜","收银台","纸箱","仓储架",{},
+        "厨房柜","床头柜","五金架","衣架","员工柜"};
+    constexpr std::array<std::string_view,12> en{
+        "Left shelf","Right shelf","Cooler","Counter","Carton","Stock shelf",{},
+        "Kitchen cabinet","Nightstand","Hardware rack","Clothes rack","Staff locker"};
+    if (cell.index<0 || static_cast<std::size_t>(cell.index)>=zh.size() || zh[cell.index].empty())
+        return;
+    // Only townSupplyCell() resolves an in-range, opened and identified target.
+    // A stale projection must not disclose an item or preserve an old drop zone.
+    const auto live=townSupplyCell();
+    const bool searching=!cell.item && browsingTown_==cell.index && cell.index==gameFlow_.townSupplyTarget() &&
+        !gameSession_.profile().homeFounding.town.supply.known[cell.index];
+    if (!searching && (!live ||
+        live->index!=cell.index || live->item!=cell.item || live->stocked!=cell.stocked)) return;
+    const bool chinese=uiTextRenderer_.language()==UiLanguage::SimplifiedChinese;
+    const auto b=townSupplyGrid(cell.index);
+    const auto title=(chinese?zh:en)[cell.index];
+    const float width=std::max(b.w,std::ceil(uiTextRenderer_.measure(title,18))+2.f);
+    const SDL_FRect paper{b.x-16,b.y-53,width+32,b.h+69};
+    SDL_SetRenderDrawColor(renderer_,43,39,35,250);
+    SDL_RenderFillRect(renderer_,&paper);
+    SDL_SetRenderDrawColor(renderer_,119,102,80,255);
+    SDL_RenderRect(renderer_,&paper);
+    SDL_RenderLine(renderer_,b.x,b.y-11,paper.x+paper.w-16,b.y-11);
+    SDL_SetRenderDrawColor(renderer_,235,222,196,255);
+    uiTextRenderer_.renderBox(renderer_,{b.x,b.y-45,width,30},title,{18,UiTextAlign::Left,1});
+    SDL_SetRenderDrawColor(renderer_,54,52,48,255);
+    SDL_RenderFillRect(renderer_,&b);
+    SDL_SetRenderDrawColor(renderer_,93,87,77,255);
+    SDL_RenderRect(renderer_,&b);
+    const auto shape=townSupplySize(cell.index);
+    const float unit=b.w/shape.width;
+    for(int x=1;x<shape.width;++x)
+        SDL_RenderLine(renderer_,b.x+x*unit,b.y,b.x+x*unit,b.y+b.h);
+    for(int y=1;y<shape.height;++y)
+        SDL_RenderLine(renderer_,b.x,b.y+y*unit,b.x+b.w,b.y+y*unit);
+    if(searching){
+        ui_raid_search::drawUnknown(renderer_,{b.x,b.y,unit,unit},b,true,
+                                    gameFlow_.townSupplyElapsed(),fieldKitReducedMotion_);
+        return;
+    }
+    for(const auto &p:townSupplyStacks(gameSession_.profile().homeFounding.town.supply,cell.index)){
+        AssetRecord display{};
+        display.definitionId=ItemDefinitionId{p.item};
+        display.quantity=p.quantity;
+        const auto size=inventoryFootprint(publishedContentRegistry().item(display.definitionId),ItemOrientation::Degrees0);
+        renderFieldKitItem(display,{b.x+p.x*unit,b.y+p.y*unit,unit*size.width,unit*size.height},true,true);
+    }
+}
+
+bool App::renderTownSupplyDrag(const ProfileState &profile,const ProfileDragSource &source,
+                               const InventoryDragVisual &drag)
+{
+    const bool taking=!source.instanceId;
+    if (!townSupplyPress_) return taking;
+    const auto &start=*townSupplyPress_;
+    if (!taking && !contains(townSupplyGrid(start.index),drag.pointerPosition)) return false;
+    const auto cell=townSupplyCell(drag.pointerPosition);
+    if (!cell || cell->index!=start.index || start.revision!=profile.revision) return true;
+    const auto *asset=profile.assets.find(source.instanceId);
+    if(taking?!start.item:!asset) return true;
+    const auto &def=taking?*start.item:publishedContentRegistry().item(asset->definitionId);
+    bool allowed=false;
+    auto targetBounds=cell->bounds;
+    AssetRecord display{};
+    display.definitionId=def.definitionId;
+    if (taking) {
+        const auto target=profileInventoryInteraction_.hoveredTarget();
+        const auto *stored=target ? std::get_if<StoredCellTarget>(&*target) : nullptr;
+        if (!stored) {
+            const float unit=carriedMetrics(activeProfileCanvas()).bagCell;
+            const SDL_FRect ghost{drag.pointerPosition.x-drag.grabOffsetInCells.x*unit,
+                                  drag.pointerPosition.y-drag.grabOffsetInCells.y*unit,
+                                  drag.footprint.width*unit,drag.footprint.height*unit};
+            SDL_SetRenderDrawColor(renderer_,45,39,32,190);
+            SDL_RenderFillRect(renderer_,&ghost);
+            renderFieldKitItem(display,ghost,false,false);
+            return true;
+        }
+        const auto &at=stored->location;
+        const auto &content=publishedContentRegistry();
+        const auto id=profileAssetAtCell(profile,content,at.container,at.origin);
+        const auto *stack=id ? profile.assets.find(*id) : nullptr;
+        allowed=stack ? stack->definitionId==def.definitionId && !stack->reliefBatchId &&
+                            stack->quantity<def.maxStackSize :
+            profilePlacementFits(profile,content,at.container,at.origin,def,ItemOrientation::Degrees0);
+        for (const auto &grid : fieldKitProjection_.grids) {
+            if (!grid.carried || grid.container!=at.container) continue;
+            const auto b=grid.viewport.bounds(at.origin,drag.footprint);
+            const SDL_FRect bounds{b.x,b.y,b.width,b.height};
+            if (!SDL_GetRectIntersectionFloat(&bounds,&grid.clip,&targetBounds)) return true;
+            break;
+        }
+    } else {
+        const float unit=townSupplyGrid(cell->index).w/townSupplySize(cell->index).width;
+        targetBounds.w=def.inventoryWidthCells*unit;
+        targetBounds.h=def.inventoryHeightCells*unit;
+        allowed=townCanDeposit(profile.homeFounding.town.supply,cell->index,cell->origin,*asset,publishedContentRegistry()) &&
+            assetIsCarried(profile,source.instanceId) && profileDragSourceMatches(profile,source);
+    }
+    if (allowed && !profileUiBusy()) SDL_SetRenderDrawColor(renderer_,157,207,181,255);
+    else SDL_SetRenderDrawColor(renderer_,255,151,134,255);
+    SDL_RenderRect(renderer_,&targetBounds);
+    if (allowed && !profileUiBusy()) renderFieldKitItem(display,targetBounds,false,false);
+    return true;
+}
+
 void App::renderProfileDragFeedback(
     bool includeStash,
     bool inRaid,
@@ -362,6 +474,7 @@ void App::renderProfileDragFeedback(
         return;
     }
     const ProfileState &profile = gameSession_.profileForInventoryPresentation();
+    if (!inRaid && renderTownSupplyDrag(profile,*source,*visual)) return;
     const AssetRecord *asset = profile.assets.find(source->instanceId);
     if (asset == nullptr || (inRaid && !gameSession_.raidSearchKnown(source->instanceId)))
     {
@@ -734,7 +847,11 @@ void App::renderProfileDragFeedback(
         visual->pointerPosition.y - visual->grabOffsetInCells.y * ghostCell,
         static_cast<float>(visual->footprint.width) * ghostCell,
         static_cast<float>(visual->footprint.height) * ghostCell};
-    renderProfileAsset(ghost, ghostBounds, ghostCell, 150);
+    // Keep the carried copy and pointer image consistent for town supplies,
+    // including the cola whose retired legacy texture is still in old packs.
+    if (canvas && ghost.definitionId.value()=="item.loot.cola_basic")
+        renderFieldKitItem(ghost,ghostBounds,false,true);
+    else renderProfileAsset(ghost, ghostBounds, ghostCell, 150);
     SDL_SetRenderDrawColor(renderer_, color.r, color.g, color.b, 255);
     SDL_RenderRect(renderer_, &ghostBounds);
     uiTextRenderer_.render(
@@ -807,8 +924,14 @@ void App::rebuildFieldKitProjection(const ProfileState &profile, bool includeSta
             grid.occupied += shape.width * shape.height;
             const auto b = view.viewport->bounds(stored.origin, shape);
             const SDL_FRect cell{b.x, b.y, b.width, b.height};
-            if (SDL_HasRectIntersectionFloat(&cell, &*view.clip))
-                grid.items.push_back({asset->instanceId, cell});
+            // SDL counts zero-area contact as intersection. Touching the
+            // adjacent divider must not add a second hit/selection entry.
+            if (view.rightPanel ? (stored.origin.x>=view.viewport->origin.x &&
+                    stored.origin.y>=view.viewport->origin.y &&
+                    stored.origin.x+shape.width<=view.viewport->origin.x+view.viewport->window.width &&
+                    stored.origin.y+shape.height<=view.viewport->origin.y+view.viewport->window.height)
+                : SDL_HasRectIntersectionFloat(&cell,&*view.clip))
+                grid.items.push_back({asset->instanceId,cell});
         }
         std::sort(grid.items.begin(),grid.items.end(),[](const auto &a,const auto &b) {
             return a.bounds.y==b.bounds.y ? a.bounds.x<b.bounds.x : a.bounds.y<b.bounds.y;
@@ -850,6 +973,15 @@ bool App::renderFieldKitSheet(bool includeStash)
         uiTextRenderer_.setPixelStyle(true);
         if (page.external) fieldKit_->drawLoot(page.lootKind);
         renderFieldKitContents(profile, includeStash);
+        if (!includeStash && !page.inRaid) {
+            if (const auto cell=townSupplyCell()) renderTownSupplyCell(*cell);
+            else if(browsingTown_>=0 && browsingTown_==gameFlow_.townSupplyTarget() &&
+                !gameSession_.profile().homeFounding.town.supply.known[browsingTown_]) {
+                const auto grid=fieldKit_->bounds("stash-grid");
+                const SDL_FRect slot{grid.x,grid.y,52,52};
+                renderTownSupplyCell({browsingTown_,nullptr,slot,false});
+            }
+        }
         if (includeStash || page.external) {
             for (const auto &grid : page.grids)
                 if (!grid.carried) renderFieldKitToolbar(grid.viewport, page.hasReturns, page.hasLegacy);

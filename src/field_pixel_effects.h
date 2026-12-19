@@ -34,8 +34,9 @@ public:
                const RaidSpaceBlockerIndex &);
     void sampleFootfall(Vec2 position, PlayerMotionFrame, const std::array<FieldFootPose,2> &feet,
                         float seconds, bool movingInput, const SurfaceQuery &, const RaidSpaceBlockerIndex &);
-    void drawGround(SDL_Renderer *, Vec2 observer, const Visibility &, const RaidSpaceBlockerIndex &) const;
-    void drawAir(SDL_Renderer *, const Visibility &) const;
+    void drawGround(SDL_Renderer *, Vec2 observer, const Visibility &, const RaidSpaceBlockerIndex &,
+                    const Visibility &surface = {}) const;
+    void drawAir(SDL_Renderer *, const Visibility &,const Visibility &surface = {}) const;
     void drawPlayerAir(SDL_Renderer *, bool foreground, Vec2 observer, float ambient, const Visibility &,
                        const RaidSpaceBlockerIndex &) const;
 
@@ -51,10 +52,11 @@ private:
         Kind kind;
         float age{}, life{}, lift{}, gravity{}, angle{}, spin{}, radius{1.F};
         Vec2 contact{};
+        mutable bool observed{}; // belongs to this detached fleck, reset on reuse
         [[nodiscard]] Vec2 ground(float) const;
         [[nodiscard]] Vec2 screen(float) const;
     };
-    struct Mark { Vec2 at; Kind kind; float age{}, direction{}, power{}; bool brake{}; float tilt{}; };
+    struct Mark { Vec2 at; Kind kind; float age{}, direction{}, power{}; bool brake{}; float tilt{}; mutable bool observed{}; };
     struct Casing {
         Vec2 origin, velocity, reboundVelocity;
         float age{}, height{}, length{}, lift{}, gravity{}, bounce{}, slide{}, angle{}, spin{}, roll{};
@@ -64,6 +66,8 @@ private:
     };
     struct Flash { Vec2 at; Kind kind; float age{}, power{}; bool nearFoot{}; float life{}; };
     void drawCasing(SDL_Renderer *,const Casing &,const Casing::Pose &,std::uint8_t light=255) const;
+    struct Dust { Vec2 at; float age; float drift; };
+    std::vector<Dust> dust_;
     Texture casingAtlas_;
     std::vector<Fleck> flecks_;
     std::vector<Mark> marks_;

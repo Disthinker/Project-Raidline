@@ -1,7 +1,13 @@
 #include "app.h"
+#include "ui_town_actor_visibility.h"
+#include "vfx_town_survival.h"
+#include "town_survival_art.h"
 #include "ui_raid_search.h"
+#include "home_town_supply.h"
 #include "ui_weapon_flashlight.h"
 #include "home_town_rooms.h"
+#include "home_town_spatial.h"
+#include "base_ground_domain.h"
 #include <array>
 #include "app_view_support.h"
 #include "ui_field_canvas.h"
@@ -284,7 +290,12 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
         const auto field = playerVisibilityField(observation.observer, world.weaponAimWorldPosition(),
             world.playerFacingDirection(), brightness, world.weaponLightReach(), geometry.allBlockerBounds());
         raidVisibilityV6_.prepare(field, geometry, observation.smoke, brightness, visible,
-                                  observation.geometryRevision, observation.spaceId.value());
+                                  observation.geometryRevision, observation.spaceId.value(), world.townRoom());
+        if (const auto *inside=world.townRoom()) {
+            if (inside->id=="food")
+                townSupplyArt_.receivers(raidVisibilityV6_,gameSession_.profile().homeFounding.town.supply,observation.observer);
+            else if (survivalArt_) survivalArt_->receivers(raidVisibilityV6_,inside->id);
+        }
     }
     fieldPixelEffects_.drawGround(renderer_,observation.observer,[&](Vec2 p) {
         if (p.x<visible.position.x || p.x>=visible.position.x+visible.size.x ||
@@ -304,8 +315,14 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
     }
     else if (!terrainOnly)
         renderBaseLandmarks(visible, false);
-    for (const BaseGroundAssetProjection &ground :
-         gameFlow_.baseGroundAssets())
+    // Keep the interaction/map candidate list strict. Rendering needs all
+    // items in this space, including those visible beyond short furniture.
+    const auto *room=world.townRoom();
+    const auto groundItems=walkingView && room && furnishedTownRoom(room->id)
+        ? projectBaseGroundAssets(gameSession_.profile(),
+            RegionalBaseSiteDefinitionId{world.siteDefinitionId()},room->id)
+        : gameFlow_.baseGroundAssets();
+    for (const BaseGroundAssetProjection &ground : groundItems)
     {
         if (ground.position.x < visible.position.x - 96.0F ||
             ground.position.y < visible.position.y - 96.0F ||
@@ -323,7 +340,9 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
         const InventoryFootprint footprint = inventoryFootprint(
             definition, asset->orientation);
         constexpr float cellSize{22.0F};
-        const Vec2 drawSize = definition.basePlacement.has_value()
+        const auto &id=asset->definitionId.value();
+        const bool provision=survivalArt_ && (id=="item.loot.canned_meal" || id=="item.loot.sealed_water");
+        const Vec2 drawSize = provision ? Vec2{32,32} : definition.basePlacement.has_value()
             ? orientedSize(definition.worldRenderSize, asset->orientation)
             : Vec2{
                   static_cast<float>(footprint.width) * cellSize,
@@ -340,7 +359,8 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
                 SDL_RenderFillRect(renderer_, &area);
                 const float sx = area.w / footprint.size.x, sy = area.h / footprint.size.y;
                 const SDL_FRect item{area.x + 5*sx, area.y + 5*sy, bounds.w*sx, bounds.h*sy};
-                renderProfileAsset(*asset, item, cellSize, 255, false, false);
+                if (!provision || !survivalArt_->item(renderer_,id,item))
+                    renderProfileAsset(*asset, item, cellSize, 255, false, false);
             }));
             continue;
         }
@@ -361,7 +381,8 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
                 halo.w + 6.0F, halo.h + 6.0F};
             SDL_RenderRect(renderer_, &outer);
         }
-        renderProfileAsset(*asset, bounds, cellSize, 255, false, false);
+        if (!provision || !survivalArt_->item(renderer_,id,bounds))
+            renderProfileAsset(*asset, bounds, cellSize, 255, false, false);
     }
 
     if (walkingView && world.layout().layoutVersion==kFixedHomeTownLayout &&
@@ -372,22 +393,22 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
             if (store && !store->doors.empty()) {
                 const auto door=store->doors.front().outdoorPoint;
                 environmentWind_.draw(renderer_,visible,geometry,[&](Vec2 p) {
-                    return std::abs(p.x-door.x)<470 && p.y>door.y-390 && p.y<door.y-142 &&
-                           raidVisibilityV6_.visiblePoint(p);
+                    return std::abs(p.x-door.x)<470 && p.y>door.y-46 && p.y<door.y+122 &&
+                           raidVisibilityV6_.surfaceVisible(p);
                 });
             }
         } else if (room->id=="food") {
             const auto eye=observation.observer;
-            const bool inStock=townSupplyInStock(eye);
+
             const auto observed=[&](Vec2 p) {
-                return (inStock || !townSupplyInStock(p)) && raidVisibilityV6_.visiblePoint(p);
+                return townRoomVisible(room->id,eye,p) && raidVisibilityV6_.surfaceVisible(p);
             };
             // The light enters on the room side of the north wall. A closed
             // shutter or an unrevealed stock area never becomes a light source.
             const float power=brightness*(1.F-.65F*townSupplyWeather_.rain());
             const std::array<VfxMotes::Aperture,2> windows{{
-                {{362,275},{464,275},{.22F,1.F},166.F,power},
-                {{514,275},{618,275},{.22F,1.F},166.F,power}}};
+                {{362,275},{464,275},{.22F,1.F},166.F,power*townSupplyWeather_.glassTransmission(0)},
+                {{514,275},{618,275},{.22F,1.F},166.F,power*townSupplyWeather_.glassTransmission(1)}}};
             const float reach=world.weaponLightReach();
             const auto lamp=uiFlashlightAim(eye,world.weaponAimWorldPosition(),
                 world.playerFacingDirection(),reach,world.weaponLightWalls());
@@ -406,6 +427,7 @@ void App::renderBaseWorldActivity(Rect visible, bool drawAvatar)
     const auto visibleEffect=[&](Vec2 p) {
         return p.x>=visible.position.x && p.x<visible.position.x+visible.size.x &&
                p.y>=visible.position.y && p.y<visible.position.y+visible.size.y &&
+               (!world.townRoom() || townRoomVisible(world.townRoom()->id,world.observation().observer,p)) &&
                world.playerEffectsGeometry().hasLineOfSight(
                    {world.playerPosition().x+world.playerSize().x*.5F,
                     world.playerPosition().y+world.playerSize().y*.5F},p);
@@ -421,6 +443,8 @@ void App::renderBaseWorldActivity(Rect visible, bool drawAvatar)
     {
         if(!baseConstructionPanelOpen_ && !world.enemyObservable(enemy.combatTargetId()))continue;
         const Rect enemyBounds = enemy.bounds();
+        if (const auto *room=world.townRoom(); room && !townRoomVisible(room->id,world.observation().observer,
+            {enemyBounds.position.x+enemyBounds.size.x*.5F,enemyBounds.position.y+enemyBounds.size.y*.5F})) continue;
         if (enemyBounds.position.x < visible.position.x - 96.0F ||
             enemyBounds.position.y < visible.position.y - 96.0F ||
             enemyBounds.position.x > visible.position.x + visible.size.x + 96.0F ||
@@ -442,9 +466,17 @@ void App::renderBaseWorldActivity(Rect visible, bool drawAvatar)
                 ? kEnemyMoveLeftRowY : kEnemyMoveRightRowY,
             kEnemyMoveSourceFrameWidth,
             kEnemyMoveSourceFrameHeight};
-        SDL_RenderTexture(
-            renderer_, enemyMoveHorizontalTexture_.get(), &source,
-            &destination);
+        // The roster, domain observation and room partition above remain
+        // authoritative. Both base views still clip this information pass.
+        if (world.townRoom() && !baseConstructionPanelOpen_ &&
+            !basePlacementState_ && !baseFixedFacilityPlacementState_) {
+            const auto mask=townActorMask(enemy,raidVisibilityV6_);
+            if (mask.empty()) continue;
+            mask.draw(renderer_,enemyMoveHorizontalTexture_.get(),source,destination);
+            if (!mask.full()) continue; // A whole alert frame would reveal hidden columns.
+        } else {
+            SDL_RenderTexture(renderer_,enemyMoveHorizontalTexture_.get(),&source,&destination);
+        }
         if (!enemy.isDead())
         {
             SDL_SetRenderDrawColor(
@@ -460,6 +492,7 @@ void App::renderBaseWorldActivity(Rect visible, bool drawAvatar)
     }
 
     if (drawAvatar) {
+        TownSurvivalArt::sealHidden(renderer_,world.townRoom(),world.observation().observer);
         renderPlayerAvatar(world.playerPosition(), world.playerSize(), world.playerMotionFrame(),true);
     }
     renderMeleeSwing(world.melee());
@@ -604,6 +637,7 @@ void App::renderBaseWorld()
             SDL_RenderGeometry(renderer_, indoorInformationLayer_.get(), litVertices.data(),
                 static_cast<int>(litVertices.size()), nullptr, 0);
         SDL_SetRenderViewport(renderer_,&worldViewport);
+        TownSurvivalArt::sealHidden(renderer_,world.townRoom(),world.observation().observer);
         renderBaseLandmarks(sceneBounds, true);
         renderPlayerAvatar(world.playerPosition(), world.playerSize(), world.playerMotionFrame(),true);
     }
@@ -611,6 +645,30 @@ void App::renderBaseWorld()
         renderBaseLandmarks(sceneBounds, true);
 
     renderMuzzleCross();
+#ifndef NDEBUG
+    if (const auto *room=world.townRoom(); townContactsOpen_ && room && furnishedTownRoom(room->id)) {
+        const auto center=world.observation().observer;
+        const auto outline=[&](Rect box,SDL_Color c) {
+            const SDL_FRect rect{box.position.x,box.position.y,box.size.x,box.size.y};
+            SDL_SetRenderDrawColor(renderer_,c.r,c.g,c.b,255);
+            SDL_RenderRect(renderer_,&rect);
+        };
+        for (std::size_t i=0;i<room->walls.size();++i) {
+            if (townOcclusion(*room,i)==TownOcclusion::Solid) continue;
+            const auto box=townFootprint(*room,i);
+            const Vec2 p{box.position.x+box.size.x*.5F,box.position.y+box.size.y*.5F};
+            if (!townRoomVisible(room->id,center,p)) continue;
+            outline(box,{255,185,48,255});
+        }
+        const Rect body{world.playerPosition(),world.playerSize()};
+        outline(body,{163,169,181,255});
+        outline(townContact(body,TownOcclusion::Low),{0,255,212,255});
+        const float x=body.position.x+body.size.x*.5F;
+        const float y=body.position.y+body.size.y*.5F+kTownSoleY;
+        SDL_SetRenderDrawColor(renderer_,255,255,255,255);
+        SDL_RenderLine(renderer_,x-14,y,x+14,y);
+    }
+#endif
     static_cast<void>(SDL_SetRenderViewport(renderer_, nullptr));
     static_cast<void>(SDL_SetRenderScale(renderer_, 1.0F, 1.0F));
 
@@ -619,6 +677,8 @@ void App::renderBaseWorld()
 
 void App::renderBaseWorldInteractionHud()
 {
+    if (survivalVfx_ && gameFlow_.baseWorld().layout().layoutVersion==kFixedHomeTownLayout &&
+        gameFlow_.baseWorld().siteDefinitionId()==kFoundingRegion.value()) survivalVfx_->draw(renderer_);
     if (!baseWorldHudVisible()) return;
     renderBaseCombatVitals();
     renderMeleeStatus();
@@ -633,36 +693,47 @@ void App::renderBaseWorldInteractionHud()
         using namespace ui_raid_search;
         // Native visual bounds in the 334 x 273 store. The two fixtures on
         // either side of an aisle have separate approach points.
-        static constexpr std::array<SDL_FRect,7> bounds{{
+        static constexpr std::array<SDL_FRect,12> bounds{{
             {73,159,18,61},{134,159,18,61},{69,106,46,48},{219,167,27,58},
-            {22,19,41,47},{121,19,45,44},{132,94,28,43}
+            {22,19,41,47},{121,19,45,44},{132,94,28,43},
+            {38,13,109,59},{284,37,23,27},{92,99,48,48},{44,104,48,48},{227,7,48,48}
         }};
-        static constexpr std::array<std::string_view,7> labels{
-            "左侧货架","右侧货架","冷柜","收银台","纸箱","仓储架","仓门"};
+        static constexpr std::array<std::string_view,12> labels{
+            "左侧货架","右侧货架","冷柜","收银台","纸箱","仓储架","仓门","厨房柜","床头柜","五金架","衣架","员工柜"};
         const auto &s=gameSession_.profile().homeFounding.town.supply;
         const auto i=static_cast<std::size_t>(supplyTarget);
         const bool door=i==6;
         const auto origin=baseBuildViewportOrigin(baseWorldCameraOffset(),1.F,raidWorldScreenShakePixels());
-        const auto &b=bounds[i];
         const auto p=world.playerPosition(), size=world.playerSize();
         const SDL_FRect avatar{origin.x+p.x,origin.y+p.y-18,size.x,size.y+18};
         const SDL_FRect viewport{0,0,float(kWindowWidth),float(kWindowHeight)};
         const Choice choice{i+1,door?Action::Pick:Action::Search};
-        Row row{choice,{origin.x+2*b.x,origin.y+2*b.y,2*b.w,2*b.h},labels[i]};
-        const auto progress=gameFlow_.townSupplyProgress();
-        if (door) row.missingTool=!gameSession_.raidLockpickCarried();
-        else {
-            row.emptiedByTransfer=s.known[i] && s.remaining[i]==0;
-            row.state=!s.opened[i]?SearchState::Unsearched:!s.known[i]?SearchState::Incomplete:
-                row.emptiedByTransfer?SearchState::Empty:SearchState::Remaining;
+        std::vector<Row> rows;
+        for (const int target:gameFlow_.townSupplyTargets()) {
+            const auto j=static_cast<std::size_t>(target);
+            const auto &b=bounds[j];
+            Row row{{j+1,j==6?Action::Pick:Action::Search},
+                {origin.x+2*b.x,origin.y+2*b.y,2*b.w,2*b.h},labels[j]};
+            if (j==6) row.missingTool=!gameSession_.raidLockpickCarried();
+            else {
+                row.emptiedByTransfer=s.known[j] && s.empty(j);
+                row.state=!s.opened[j]?SearchState::Unsearched:!s.known[j]?SearchState::Incomplete:
+                    row.emptiedByTransfer?SearchState::Empty:SearchState::Remaining;
+            }
+            rows.push_back(row);
         }
+        const auto progress=gameFlow_.townSupplyProgress();
+        const float failure=door?gameFlow_.townSupplyFailure():0.F;
         const auto point=townSupplyPoint(supplyTarget);
         drawGroundMark(renderer_,{origin.x+point.x,origin.y+point.y+36.F});
-        drawWorld(renderer_,uiTextRenderer_,std::span<const Row>{&row,1},choice,viewport,avatar,
-                  {progress>0.F?Phase::Holding:Phase::Idle,progress,progress*4.F,false});
+        drawWorld(renderer_,uiTextRenderer_,rows,choice,viewport,avatar,
+                  {failure>0.F?Phase::Failed:progress>0.F?Phase::Holding:Phase::Idle,
+                   progress,failure>0.F?.55F-failure:gameFlow_.townSupplyElapsed(),false});
         if (!door && progress>0.F) {
-            const SDL_FRect slot{avatar.x+size.x+22,avatar.y,52,52};
-            drawUnknown(renderer_,slot,viewport,true,progress*.7F,false);
+            const auto &def=publishedContentRegistry().item(ItemDefinitionId{std::string{townSupplyItemId(supplyTarget)}});
+            const auto shape=inventoryFootprint(def,ItemOrientation::Degrees0);
+            const SDL_FRect slot{avatar.x+size.x+22,avatar.y,52.F*shape.width,52.F*shape.height};
+            drawUnknown(renderer_,slot,viewport,true,gameFlow_.townSupplyElapsed(),false);
         }
     }
 
@@ -682,8 +753,7 @@ void App::renderBaseWorldInteractionHud()
     }
     if (const auto townPrompt = gameFlow_.townInteractionPrompt();
         !townPrompt.empty() && (prompt.empty() || gameFlow_.townSupplyContext()))
-        prompt = supplyTarget>=0 && supplyTarget<6 && gameFlow_.townSupplyProgress()==0.F &&
-            !gameSession_.profile().homeFounding.town.supply.known[supplyTarget] &&
+        prompt = supplyTarget>=0 && supplyTarget!=6 &&
             visibleWeaponOptic()==WeaponOpticMode::None ? std::string{} : townPrompt;
     else if (const auto facility = world.interactableFacility(); prompt.empty() && facility)
         prompt = fmt::format(fmt::runtime(zh ? "E · 打开 {}" : "E · Open {}"),
@@ -925,7 +995,26 @@ void App::renderBase()
         medicalWheelOpen_=false;medicalWheelOptions_.clear();cancelThrowableUi();cancelMagazineWheel();
         uiMessage_="QUICK WHEEL BACKDROP UNAVAILABLE";wheelBackdrop=false;
     }
+    // Capture the entire world at one phase before scaling. Keep inventory
+    // and all other UI in the renderer's native text pipeline.
+    int width{},height{};
+    SDL_GetRenderOutputSize(renderer_,&width,&height);
+    bool offscreen=!SDL_GetRenderTarget(renderer_) && (width!=1280 || height!=720);
+    if(offscreen && !largeRaidScene_.valid()){
+        largeRaidScene_=Texture{SDL_CreateTexture(renderer_,SDL_PIXELFORMAT_RGBA8888,
+            SDL_TEXTUREACCESS_TARGET,1280,720)};
+        if(largeRaidScene_.valid()){
+            SDL_SetTextureScaleMode(largeRaidScene_.get(),SDL_SCALEMODE_NEAREST);
+            SDL_SetTextureBlendMode(largeRaidScene_.get(),SDL_BLENDMODE_NONE);
+        }
+    }
+    offscreen=offscreen && largeRaidScene_.valid() && SDL_SetRenderTarget(renderer_,largeRaidScene_.get());
+    if(offscreen){SDL_SetRenderDrawColor(renderer_,0,0,0,255);SDL_RenderClear(renderer_);}
     renderBaseWorld();
+    if(offscreen){
+        SDL_SetRenderTarget(renderer_,nullptr);
+        SDL_RenderTexture(renderer_,largeRaidScene_.get(),nullptr,nullptr);
+    }
     if(wheelBackdrop) {
         if(quickWheelBackdrop_.compose()) {
             renderMedicalWheel();

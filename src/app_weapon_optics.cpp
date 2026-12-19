@@ -1,4 +1,5 @@
 #include "app.h"
+#include "town_survival_art.h"
 #include "ui_raid_world_viewport.h"
 
 #include <algorithm>
@@ -159,6 +160,7 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
     }
 
     if (inBase) {
+        TownSurvivalArt::sealHidden(renderer_,base.townRoom(),base.observation().observer);
         renderBaseLandmarks(visible, true);
     } else {
         renderRaidBloodAir();

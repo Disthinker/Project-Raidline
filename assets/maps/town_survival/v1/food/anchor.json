@@ -1,0 +1,68 @@
+{
+  "file": "facade.png",
+  "sha256": "f74581b7178281acec545a05e8c38ea85c1ada9563dce6080133b6ec53745d94",
+  "size": [
+    224,
+    200
+  ],
+  "anchor": [
+    110,
+    200
+  ],
+  "anchorType": "south sill center, bottom exclusive",
+  "units": "native grid",
+  "worldPerPixel": 2,
+  "foot": [
+    0,
+    100,
+    224,
+    100
+  ],
+  "footRelativeToAnchor": [
+    -110,
+    -100,
+    224,
+    100
+  ],
+  "roof": [
+    0,
+    0,
+    224,
+    90
+  ],
+  "parapet": [
+    0,
+    90,
+    224,
+    10
+  ],
+  "wall": [
+    0,
+    100,
+    224,
+    98
+  ],
+  "sill": [
+    85,
+    198,
+    50,
+    2
+  ],
+  "world": {
+    "size": [
+      448,
+      400
+    ],
+    "anchor": [
+      220,
+      400
+    ],
+    "footRelativeToAnchor": [
+      -220,
+      -200,
+      448,
+      200
+    ]
+  },
+  "usage": "Visual registration only. Anchor to south edge, not actor stand point. No transparent padding needed. Sill is not the gameplay trigger."
+}

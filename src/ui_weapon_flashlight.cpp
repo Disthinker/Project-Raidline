@@ -283,7 +283,7 @@ void buildMesh(const Beam &beam, std::span<const Rect> walls, std::vector<SDL_Ve
                         : range;
                 if (auto h = intersect(beam.lamp, rays[j], *surface); h && incidence > .00001f)
                     faceThickness[j] = std::min(
-                        {std::max(0.f, (h->leave / beam.scale) - ends[j]), 6.f / incidence, range - ends[j]});
+                        {std::max(0.f, (h->leave / beam.scale) - ends[j]), (pulse ? 26.F/beam.scale : 6.F) / incidence, range - ends[j]});
             }
         }
         std::array<SDL_Vertex, 2> previous{};
@@ -324,8 +324,8 @@ void buildMesh(const Beam &beam, std::span<const Rect> walls, std::vector<SDL_Ve
         // Project a short vertical receiver strip into the actual top-down wall
         // footprint. The front-face light and ground light share the emitter.
         hasPrevious = false;
-        // Pulse irradiance is constant over the short lit face strip.
-        const int faceSlices = pulse ? 1 : 8;
+        // The first opaque receiver absorbs the pulse inside its actual thickness.
+        const int faceSlices = pulse ? 4 : 8;
         for (int slice = 0; slice <= faceSlices; ++slice)
         {
             const float h = static_cast<float>(slice) / faceSlices;
@@ -337,6 +337,7 @@ void buildMesh(const Beam &beam, std::span<const Rect> walls, std::vector<SDL_Ve
                           pulse ? pulse->sample(beam, rays[j], ends[j], first.normal, true)
                                 : irradiance(beam, rays[j], ends[j], h * height * 1.65f, first.normal, true),
                           {}};
+                if(pulse)row[j].color.a*=1.25F-.95F*h;
             }
             strip(row);
         }

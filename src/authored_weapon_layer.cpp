@@ -1,4 +1,5 @@
 #include "authored_weapon_layer.h"
+#include "town_reveal.h"
 #include "authored_weapon_pose.h"
 #include "texture.h"
 
@@ -149,10 +150,81 @@ Clip readClip(const Json &j, const PartMap &parts, SDL_FRect bounds,SDL_Surface 
     return clip;
 }
 
-Texture loadSheet(SDL_Renderer *renderer, const std::filesystem::path &path)
+// Foot planes have separate pivots. All jacket-to-hair planes share a pivot.
+using YouthPixels = std::array<std::array<bool,48>,48>;
+
+std::vector<SDL_Rect> youthRuns(const YouthPixels &pixels)
+{
+    std::vector<SDL_Rect> result;
+    for (int y=0;y<48;++y) {
+        for (int x=0;x<48;) {
+            if (!pixels[y][x]) { ++x; continue; }
+            const int start=x;
+            while (x<48 && pixels[y][x]) ++x;
+            result.push_back({start,y,x-start,1});
+        }
+    }
+    return result;
+}
+
+template<class Emit>
+void visitYouthPlanes(const SDL_FRect &bounds,const AuthoredWeaponComposition &composition,
+                      const AuthoredSpriteDraw &d,Emit emitPlane)
+{
+    const float sx=bounds.w/64.F, sy=bounds.h/64.F;
+    // Keep the original authored pivots, free/attached hands and render order.
+    // All eleven planes share the designer's 48x48 canvas and sole (24,45).
+    const bool left=composition.facingLeft;
+    auto plane=[&](int n,float x,float y,float px,float py) {
+        const float scale=std::abs(bounds.w-90.F)<.01F ? 2.F : std::min(sx,sy)*64.F/48.F;
+        const float snap=scale==2.F?2.F:1.F;
+        SDL_FRect dst{snap*std::round((x-scale*(left?48-px:px))/snap),
+            snap*std::round((y-scale*py)/snap),48*scale,48*scale};
+        emitPlane(n,dst,left);
+    };
+    const float footY=bounds.y+61*sy, cx=bounds.x+32*sx;
+    const float bob=(composition.torso.y-51.5F)*sy;
+    auto shoe=[&](bool near){
+        auto pos=composition.soles[near?0:1];
+        plane(near?2:1,bounds.x+pos.x*sx,bounds.y+pos.y*sy,near?28.5F:18.5F,45);
+    };
+    const auto upper=[&]{
+        for(int n=3;n<=9;++n)plane(n,cx,footY+bob,24,45);
+    };
+    if(d.part==Layer::Body){
+        const auto swing=(composition.soles[0].x-composition.soles[1].x)*.25F;
+        plane(0,cx-swing,footY+bob,24,45);
+        shoe(false); shoe(true);upper();
+        plane(10,cx+swing,footY+bob,24,45);
+    } else if(d.part==Layer::UpperBody)upper();
+    else if(d.part==Layer::NearFoot || d.part==Layer::FarFoot)shoe(d.part==Layer::NearFoot);
+    else {
+        const bool near=d.part==Layer::NearHand;
+        plane(near?10:0,bounds.x+d.position.x*sx,bounds.y+d.position.y*sy,
+              near?10.F:37.5F,near?32.F:30.5F);
+    }
+}
+
+Texture loadSheet(SDL_Renderer *renderer, const std::filesystem::path &path, YouthPixels *ink=nullptr)
 {
     const auto utf8 = path.u8string();
-    Texture image{IMG_LoadTexture(renderer, reinterpret_cast<const char *>(utf8.c_str()))};
+    const auto *file = reinterpret_cast<const char *>(utf8.c_str());
+    Texture image;
+    if (ink) {
+        // Extract occupancy directly from the same original pixels uploaded to SDL.
+        const std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> sheet{IMG_Load(file),SDL_DestroySurface};
+        if (!sheet || sheet->w!=48 || sheet->h!=48)
+            throw std::runtime_error("invalid youth plane");
+        for (int y=0;y<48;++y) for (int x=0;x<48;++x) {
+            Uint8 r{},g{},b{},a{};
+            if (!SDL_ReadSurfacePixel(sheet.get(),x,y,&r,&g,&b,&a))
+                throw std::runtime_error(SDL_GetError());
+            if (a>180) (*ink)[y][x]=true;
+        }
+        image=Texture{SDL_CreateTextureFromSurface(renderer,sheet.get())};
+    } else {
+        image=Texture{IMG_LoadTexture(renderer,file)};
+    }
     if (!image.valid() || !SDL_SetTextureScaleMode(image.get(), SDL_SCALEMODE_NEAREST) ||
         !SDL_SetTextureBlendMode(image.get(), SDL_BLENDMODE_BLEND))
         throw std::runtime_error(SDL_GetError());
@@ -192,6 +264,10 @@ AuthoredSpriteDraw sprite(Layer kind, const Placement &p)
 struct AuthoredWeaponLayer::Data
 {
     Texture body, parts;
+    std::array<Texture,11> youth;
+    std::array<std::vector<SDL_Rect>,3> youthInk;
+    Texture revealScratch;
+    bool young{};
     PartMap definitions;
     std::map<std::string, Clip, std::less<>> clips;
     std::array<std::map<std::string, const Clip *, std::less<>>, 2> byKey;
@@ -209,6 +285,24 @@ bool AuthoredWeaponLayer::load(SDL_Renderer *renderer, const std::filesystem::pa
     {
         const auto directory = assetRoot / "characters/player/authored_weapon_v1";
         auto data = std::make_unique<Data>();
+        const auto hero=assetRoot/"characters/player/young_v5";
+        if(std::filesystem::exists(hero)){
+            constexpr std::array names{"far_hand","far_foot","near_foot","jacket","patch","snaps",
+                "head","ear","expression","hair","near_hand"};
+            std::array<YouthPixels,3> masks{};
+            for(size_t i=0;i<names.size();++i){
+                auto *ink=(i>=1 && i<=9)?&masks[i<=2?i-1:2]:nullptr;
+                auto t=loadSheet(renderer,hero/(std::string(names[i])+".png"),ink);
+                if(t.get()->w!=48 || t.get()->h!=48)return false;
+                data->youth[i]=std::move(t);
+            }
+            for (std::size_t i=0;i<masks.size();++i) data->youthInk[i]=youthRuns(masks[i]);
+            Texture scratch{SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,384,384)};
+            if (scratch.valid() && SDL_SetTextureScaleMode(scratch.get(),SDL_SCALEMODE_NEAREST) &&
+                SDL_SetTextureBlendMode(scratch.get(),SDL_BLENDMODE_BLEND))
+                data->revealScratch=std::move(scratch);
+            data->young=true;
+        }
         data->body = loadSheet(renderer, directory / "body.png");
         data->parts = loadSheet(renderer, directory / "parts.png");
         const auto bodyPath=(directory/"body.png").u8string();
@@ -269,6 +363,8 @@ AuthoredWeaponComposition AuthoredWeaponLayer::compose(const AuthoredWeaponPoseF
     }
     const Frame &body = frameAt(*clip, pose.bodyIndex);
     result.soles=body.soles;
+    result.facingLeft=left;
+    result.torso=body.torso;
     if (pose.gun == AuthoredGunKind::Unarmed)
     {
         result.draws[result.count++] = {Layer::Body, body.body};
@@ -412,6 +508,38 @@ std::optional<SDL_FPoint> AuthoredWeaponLayer::ejectionPoint(const SDL_FRect &bo
     return muzzlePoint(bounds,pose,&socket);
 }
 
+void AuthoredWeaponLayer::revealPose(SDL_Renderer *renderer,const SDL_FRect &bounds,
+    const AuthoredWeaponComposition &composition,TownReveal &out) const
+{
+    out.ink.clear();
+    out.scratch=nullptr;
+    out.facing=composition.facingLeft?-1:1;
+    if (!renderer || !data_ || !data_->young || bounds.w<=0 || bounds.h<=0 ||
+        !composition.count || composition.count>composition.draws.size() ||
+        SDL_GetRendererFromTexture(data_->youth[1].get())!=renderer) return;
+    const auto append=[&](int n,const SDL_FRect &dst,bool left){
+        // Plane 3 represents the pre-unioned upper body. Hands never open a reveal.
+        if (n<1 || n>3) return;
+        const float scale=dst.w/48.F;
+        const auto edge=[&](float origin,int pixel){
+            return static_cast<int>(std::round(origin+pixel*scale));
+        };
+        for (const SDL_Rect &run:data_->youthInk[n-1]) {
+            const int col=left?48-run.x-run.w:run.x;
+            const int x=edge(dst.x,col),y=edge(dst.y,run.y);
+            const int w=edge(dst.x,col+run.w)-x,h=edge(dst.y,run.y+run.h)-y;
+            if(w>0 && h>0) out.ink.push_back({x,y,w,h});
+        }
+    };
+    for (std::size_t i=0;i<composition.count;++i) {
+        const auto &d=composition.draws[i];
+        if (d.part==Layer::Body || d.part==Layer::UpperBody ||
+            d.part==Layer::NearFoot || d.part==Layer::FarFoot)
+            visitYouthPlanes(bounds,composition,d,append);
+    }
+    if (!out.ink.empty()) out.scratch=data_->revealScratch.get();
+}
+
 void AuthoredWeaponLayer::draw(SDL_Renderer *renderer, const SDL_FRect &bounds,
                                const AuthoredWeaponComposition &composition,
                                const AuthoredGunSprite *replacement) const
@@ -461,6 +589,13 @@ void AuthoredWeaponLayer::draw(SDL_Renderer *renderer, const SDL_FRect &bounds,
             continue;
         }
         if (d.part == Layer::FarHand && d.attached && attachedFarPosition) d.position = *attachedFarPosition;
+        if(data_->young && d.part!=Layer::Gun) {
+            visitYouthPlanes(bounds,composition,d,[&](int n,const SDL_FRect &dst,bool left) {
+                SDL_RenderTextureRotated(renderer,data_->youth[n].get(),nullptr,&dst,0,nullptr,
+                    left?SDL_FLIP_HORIZONTAL:SDL_FLIP_NONE);
+            });
+            continue;
+        }
         const bool fromParts = d.part == Layer::Gun || d.part == Layer::NearHand || d.part == Layer::FarHand;
         auto *sheet = (fromParts ? data_->parts : data_->body).get();
         const SDL_FRect dst{bounds.x + (d.position.x - d.pivot.x) * sx, bounds.y + (d.position.y - d.pivot.y) * sy,

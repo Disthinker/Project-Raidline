@@ -127,6 +127,17 @@ void App::renderEmptyPlayerCorpses(bool useVisibilityField)
             {corpse.position.x - corpse.size.x * 0.5F,
              corpse.position.y - corpse.size.y * 0.5F},
             corpse.size};
+        if(useVisibilityField) {
+            const Rect shape{{corpse.position.x-corpse.size.x*.34F,corpse.position.y-corpse.size.y*.18F},
+                {corpse.size.x*.68F,corpse.size.y*.36F}};
+            const bool seen=raidVisibilityV6_.drawRemains(renderer_,"empty/"+corpse.corpseId+"/"+std::to_string(corpse.cycleIndex),
+                shape,[&](const SDL_FRect &rect){
+                    SDL_SetRenderDrawColor(renderer_,62,67,53,255);SDL_RenderFillRect(renderer_,&rect);
+                    SDL_SetRenderDrawColor(renderer_,123,126,101,255);SDL_RenderRect(renderer_,&rect);
+                });
+            if(seen)renderWorldLabel(shape.position.x,shape.position.y-20.F,"CORPSE EMPTY");
+            continue;
+        }
         if (!(useVisibilityField ? raidVisibilityV6_.visiblePoint(corpse.position) :
               (base ? gameFlow_.baseWorld().boundsObservable(bounds)
                     : gameSession_.world().raidBoundsObservable(bounds))))

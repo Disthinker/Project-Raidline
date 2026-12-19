@@ -40,9 +40,12 @@ struct AuthoredWeaponComposition
 {
     std::array<AuthoredSpriteDraw, 6> draws{};
     std::size_t count{};
+    bool facingLeft{};
+    SDL_FPoint torso{};
     std::array<SDL_FPoint,2> soles{{{32,60},{32,59}}};
 };
 
+struct TownReveal;
 class AuthoredWeaponLayer
 {
 public:
@@ -59,6 +62,7 @@ public:
                                                               const AuthoredGunSprite *replacement);
     [[nodiscard]] static std::optional<SDL_FPoint> ejectionPoint(const SDL_FRect &,
         const AuthoredWeaponComposition &, const AuthoredGunSprite &);
+    void revealPose(SDL_Renderer *,const SDL_FRect &,const AuthoredWeaponComposition &,TownReveal &) const;
     void draw(SDL_Renderer *, const SDL_FRect &bodyBounds, const AuthoredWeaponComposition &,
               const AuthoredGunSprite *replacement = nullptr) const;
 private:

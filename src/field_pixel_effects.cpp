@@ -152,12 +152,13 @@ FieldPixelEffects::Casing::Pose FieldPixelEffects::Casing::sample(float t) const
 }
 void FieldPixelEffects::advance(float seconds,const RaidSpaceBlockerIndex &walls) {
     if (!(seconds>0.F) || !std::isfinite(seconds)) return;
+    std::erase_if(dust_,[&](auto &p){p.age+=seconds;return p.age>=.81F;});
     std::erase_if(flecks_,[&](Fleck &p) {
         p.age+=seconds;
         if (p.age<p.life) return false;
         const auto landing=p.ground(p.life);
         if (p.kind==Kind::Wood || (p.kind==Kind::Mud && walls.hasLineOfSight(p.contact,landing)))
-            keep(marks_,160,Mark{landing,p.kind,0.F,p.angle+p.spin*p.life,p.radius});
+            keep(marks_,160,Mark{landing,p.kind,0.F,p.angle+p.spin*p.life,p.radius,false,0.F,p.observed});
         if (p.kind==Kind::Water && p.radius>1.F && walls.hasLineOfSight(p.contact,landing))
             keep(marks_,160,Mark{landing,Kind::WaterDrop});
         return true;
@@ -276,7 +277,10 @@ void FieldPixelEffects::sampleFootfall(Vec2 p,PlayerMotionFrame motion,const std
 
     const auto at=feet[foot].sole;
     const auto ground=surface(at);
-    if (ground==FootfallSurface::Dry) return;
+    if (ground==FootfallSurface::Dry) {
+        if(dust_.size()<12)dust_.push_back({at,0.F,foot?1.F:-1.F});
+        return;
+    }
     // Calibrate the authored clip to the reference's slow walk and faster run.
     // Actual movement still attenuates a partial step or a slowed gait.
     const bool fast=brake || running;
@@ -310,7 +314,7 @@ void FieldPixelEffects::sampleFootfall(Vec2 p,PlayerMotionFrame motion,const std
     }
 }
 void FieldPixelEffects::drawGround(SDL_Renderer *r,Vec2 observer,const Visibility &visible,
-                                   const RaidSpaceBlockerIndex &walls) const {
+                                   const RaidSpaceBlockerIndex &walls,const Visibility &surface) const {
     if (marks_.empty() && casings_.empty()) return;
     const PlayerEffectInk ink(r);
     const auto exposed=[&](Vec2 p) {return playerEffectVisible(observer,p,visible,walls);};
@@ -348,7 +352,8 @@ void FieldPixelEffects::drawGround(SDL_Renderer *r,Vec2 observer,const Visibilit
                 if (m.power>.35F || m.brake) ripple(m.age-.15F,.66F,14.F+4.F*m.power,.60F);
             }
         } else if (m.kind==Kind::Wood) {
-            if (visible(m.at)) chip(r,m.at,m.direction,m.direction*.82F,m.power,alpha(224.F*std::min(1.F,(6.F-m.age)*2.F)));
+            if(visible(m.at))m.observed=true;
+            if (m.observed && (surface ? surface(m.at) : visible(m.at))) chip(r,m.at,m.direction,m.direction*.82F,m.power,alpha(224.F*std::min(1.F,(6.F-m.age)*2.F)));
         } else if (exposed(m.at)) {
             if(m.direction!=1.F && m.direction!=-1.F) {
                 ink.point(m.at,m.power,{70,57,43,180});
@@ -385,7 +390,7 @@ void FieldPixelEffects::drawCasing(SDL_Renderer *r,const Casing &c,const Casing:
     SDL_RenderTexture(r,casingAtlas_.get(),&src,&dst);
     if (light!=255) SDL_SetTextureColorMod(casingAtlas_.get(),255,255,255);
 }
-void FieldPixelEffects::drawAir(SDL_Renderer *r,const Visibility &visible) const {
+void FieldPixelEffects::drawAir(SDL_Renderer *r,const Visibility &visible,const Visibility &surface) const {
     if (flecks_.empty() && flashes_.empty()) return;
     Blend blend(r);
     for (const auto &f:flashes_) {
@@ -397,12 +402,17 @@ void FieldPixelEffects::drawAir(SDL_Renderer *r,const Visibility &visible) const
     for (const auto &p:flecks_) {
         if (p.kind!=Kind::Metal && p.kind!=Kind::Wood) continue;
         const auto at=p.screen(p.age);
-        if (!visible(p.ground(p.age)) || !visible(at)) continue;
+        // Sparks and wood chips have no live owner after launch. Never
+        // disclose a new one in the blind spot or bypass a physical blocker.
+        const auto ground=p.ground(p.age);
+        if(!p.observed && visible(ground) && visible(at))p.observed=true;
+        const auto &allow=p.observed && surface ? surface : visible;
+        if (!allow(ground) || !allow(at)) continue;
         if (p.kind==Kind::Metal) {
             const float t=p.age/p.life;
             const auto tail=p.screen(std::max(0.F,p.age-.036F*(1.F-.66F*t)));
             const auto a=alpha(255.F*(1.F-std::pow(t,2.3F)));
-            if (visible(tail)) line(r,tail,at,{255,182,87,a});
+            if (allow(tail)) line(r,tail,at,{255,182,87,a});
             pixel(r,at,1.F,{255,242,184,a});
         } else {
             const float angle=p.angle+p.spin*p.age;
@@ -413,6 +423,19 @@ void FieldPixelEffects::drawAir(SDL_Renderer *r,const Visibility &visible) const
 
 void FieldPixelEffects::drawPlayerAir(SDL_Renderer *r,bool foreground,Vec2 observer,float ambient,
                                       const Visibility &visible,const RaidSpaceBlockerIndex &walls) const {
+    if(!foreground && !dust_.empty()){
+        Blend blend(r);
+        for(const auto &d:dust_) {
+            const float t=d.age/.81F;
+            for(int i=-2;i<=2;++i) {
+                const auto p=add(d.at,{(i*5.F+d.drift*4)*t,-(5.F+2*std::abs(i))*t});
+                if(!playerEffectVisible(observer,p,visible,walls) || !walls.hasLineOfSight(d.at,p))continue;
+                const SDL_FRect area{2*std::floor(p.x/2),2*std::floor(p.y/2),i?4.F:6.F,2};
+                color(r,{180,163,134,alpha((1-t)*(.34F+.66F*ambient)*108)});
+                SDL_RenderFillRect(r,&area);
+            }
+        }
+    }
     if (flecks_.empty() && flashes_.empty() && (!foreground || casings_.empty())) return;
     const auto exposed=[&](Vec2 p) {return playerEffectVisible(observer,p,visible,walls);};
     const PlayerEffectInk ink(r);

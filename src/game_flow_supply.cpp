@@ -1,4 +1,5 @@
 #include "game_flow.h"
+#include "raid_search.h"
 
 #include "home_town_rooms.h"
 #include "home_town_supply.h"
@@ -11,10 +12,14 @@
 
 namespace {
 constexpr int kStockDoor = 6;
-constexpr float kInspectSeconds = .7F;
+float inspectSeconds(int slot)
+{
+    const auto &item=publishedContentRegistry().item(ItemDefinitionId{std::string{townSupplyItemId(slot)}});
+    return RaidSearch::itemSeconds(item);
+}
 constexpr float kPickSeconds = 4.F;
-constexpr std::array<std::string_view, 6> kFixtures{
-    "左侧货架", "右侧货架", "冷柜", "收银台", "纸箱", "仓储架"};
+constexpr std::array<std::string_view, 12> kFixtures{
+    "左侧货架", "右侧货架", "冷柜", "收银台", "纸箱", "仓储架","仓门","厨房柜","床头柜","五金架","衣架","员工柜"};
 
 Vec2 playerCenter(const BaseWorld &world)
 {
@@ -56,31 +61,51 @@ int doorStrikeDamage(const WorldMeleeRuntime &melee, const ProfileState &profile
 }
 }
 
-int GameFlow::townSupplyTarget() const
+std::vector<int> GameFlow::townSupplyTargets() const
 {
+    std::vector<int> result;
     if (!townSupplyContext() || !baseWorld_.townRoom() || baseWorld_.nearbyTownDoor() ||
-        baseWorld_.playerControlled()) return -1;
+        baseWorld_.playerControlled()) return result;
     const auto center = playerCenter(baseWorld_);
     const bool open = gameSession_.profile().homeFounding.town.supply.doorOpen;
-    int nearest = -1;
-    float distance = std::numeric_limits<float>::max();
-    for (int index = 0; index <= kStockDoor; ++index) {
-        if (!townSupplyReachable(center, index, open)) continue;
-        const auto point = townSupplyPoint(index);
-        const float dx = center.x - point.x, dy = center.y - point.y;
-        if (const float d = dx*dx + dy*dy; d < distance &&
-            baseWorld_.playerEffectsGeometry().hasLineOfSight(center, point)) {
-            distance = d;
-            nearest = index;
-        }
-    }
-    return nearest;
+    for (int i=0; i<static_cast<int>(kFixtures.size()); ++i)
+        if ((baseWorld_.townRoom()->id=="food" ? townSupplyReachable(center,i,open)
+             : survivalReachable(baseWorld_.townRoom()->id,center,i)) &&
+            baseWorld_.playerEffectsGeometry().hasLineOfSight(center,townSupplyPoint(i)))
+            result.push_back(i);
+    const auto distance=[&](int i) {
+        const auto pt=townSupplyPoint(i);
+        return (pt.x-center.x)*(pt.x-center.x)+(pt.y-center.y)*(pt.y-center.y);
+    };
+    std::ranges::sort(result,[&](int a,int b){
+        const auto da=distance(a),db=distance(b);
+        return da==db?a<b:da<db;
+    });
+    return result;
+}
+
+int GameFlow::townSupplyTarget() const
+{
+    const auto options=townSupplyTargets();
+    if (options.empty()) return -1;
+    return std::ranges::find(options,supplyPreferred_)!=options.end()?supplyPreferred_:options.front();
+}
+
+bool GameFlow::cycleTownSupply(int direction)
+{
+    const auto options=townSupplyTargets();
+    if (options.size()<2 || !direction) return false;
+    const auto it=std::ranges::find(options,supplyPreferred_);
+    const auto start=it==options.end()?0U:static_cast<std::size_t>(it-options.begin());
+    cancelTownSupply();
+    supplyPreferred_=options[(start+(direction>0?1:options.size()-1))%options.size()];
+    return true;
 }
 
 float GameFlow::townSupplyProgress() const
 {
     if (supplyTarget_ < 0 || supplyTarget_ != townSupplyTarget()) return 0.F;
-    return std::clamp(supplySeconds_ / (supplyTarget_ == kStockDoor ? kPickSeconds : kInspectSeconds), 0.F, 1.F);
+    return std::clamp(supplySeconds_ / (supplyTarget_ == kStockDoor ? kPickSeconds : inspectSeconds(supplyTarget_)), 0.F, 1.F);
 }
 
 std::string GameFlow::townSupplyPrompt() const
@@ -101,19 +126,21 @@ std::string GameFlow::townSupplyPrompt() const
         return prompt;
     }
     const std::string name{kFixtures[index]};
-    if (!supply.known[index]) return "F 搜索" + name;
-    if (supply.remaining[index] == 0) return name + " · 空 · F 放回" + std::string(townSupplyItemName(index));
-    return "F 取出" + std::string(townSupplyItemName(index)) + " · " + name;
+    return "F 搜索" + name + (supply.known[index] && supply.empty(index) ? " · 空" : "");
 }
 
 void GameFlow::cancelTownSupply() noexcept
 {
     supplyTarget_ = -1;
+    supplyFailure_ = 0.F;
     supplySeconds_ = 0.F;
 }
 
 void GameFlow::updateTownSupply(BaseInput &input, float seconds)
 {
+    supplyFailure_=std::max(0.F,supplyFailure_-seconds);
+    if (input.moveUp || input.moveDown || input.moveLeft || input.moveRight ||
+        (supplyPreferred_>=0 && townSupplyTarget()!=supplyPreferred_)) supplyPreferred_=-1;
     const bool pressed = input.interactJustPressed;
     const bool held = input.interactPressed;
     const bool blocked = input.inventoryOpen || input.throwableModal || input.freezeObservationDirection ||
@@ -152,6 +179,7 @@ void GameFlow::updateTownSupply(BaseInput &input, float seconds)
             return;
         }
         if (pressed) {
+            supplyFailure_=0.F;
             supplyTarget_ = index;
             supplySeconds_ = 0.F;
         }
@@ -161,16 +189,14 @@ void GameFlow::updateTownSupply(BaseInput &input, float seconds)
         const bool failed = pickFailed(gameSession_.profile());
         const auto result = gameSession_.operateTownSupply(index, failed ? "fail" : "unlock", center);
         townNotice_ = result.message;
+        if (result.succeeded && failed) supplyFailure_=.55F;
         if (result.succeeded && !failed) baseWorld_.setTownSupplyDoor(true);
         return;
     }
     if (supplyTarget_ < 0) {
         const auto &supply = gameSession_.profile().homeFounding.town.supply;
-        if (supply.known[index]) {
-            townNotice_ = gameSession_.operateTownSupply(index,
-                supply.remaining[index] > 0 ? "take" : "put", center).message;
-            return;
-        }
+        // F never transfers items. The inventory gesture commits a transfer.
+        if (supply.known[index]) return;
         if (!supply.opened[index]) {
             const auto result = gameSession_.operateTownSupply(index, "open", center);
             if (!result.succeeded) {
@@ -183,7 +209,7 @@ void GameFlow::updateTownSupply(BaseInput &input, float seconds)
     // Opening starts automatic identification. A movement, action or modal
     // interruption clears only the current item's unfinished progress.
     supplySeconds_ += seconds;
-    if (supplySeconds_ + .00001F < kInspectSeconds) return;
+    if (supplySeconds_ + .00001F < inspectSeconds(index)) return;
     cancelTownSupply();
     townNotice_ = gameSession_.operateTownSupply(index, "identify", center).message;
 }
