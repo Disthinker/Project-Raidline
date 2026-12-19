@@ -66,6 +66,9 @@ class VfxTownSurvival;
 #include "ui_quick_wheel_presentation.h"
 #include "ui_quick_wheel_backdrop.h"
 #include "ui_base_supply_presentation.h"
+#include "ui_merchant.h"
+#include "ui_town_needs.h"
+#include "town_needs.h"
 #include "ui_weapon_components_presentation.h"
 #include "ui_gunsmith_art.h"
 #include "ui_base_medical_presentation.h"
@@ -212,6 +215,7 @@ private:
     friend struct UiMagazineWheelTestAccess;
     friend struct PlayerInventoryLatencyTestAccess;
     friend struct UiBaseSupplyTestAccess;
+    friend struct UiMerchantAppTestAccess;
     friend struct UiWeaponComponentsTestAccess;
     friend struct UiBaseMedicalTestAccess;
     friend struct UiBaseWorkshopTestAccess;
@@ -439,6 +443,21 @@ private:
     std::vector<UiWorkshopEvent> pendingGeneratorEvents_;
     void resetBaseGeneratorUi();
     void handleBaseGeneratorEvent(const UiWorkshopEvent &);
+    UiTownNeeds needsPanel_;
+    bool needsOpen_{};
+    std::optional<SDL_FPoint> needsPointer_;
+    TownNeeds kitNeeds_;
+    std::vector<UiTownNeeds::Row> needRows() const;
+    bool routeNeeds(const SDL_Event &);
+    void drawNeeds();
+    UiMerchant merchant_;
+    bool merchantReady_{};
+    bool merchantServices_{};
+    std::optional<UiMerchantProjection> merchantProjection_;
+    UiMerchant::View merchantView();
+    void handleMerchantAction(const UiMerchant::Result &);
+    void returnToMerchant();
+    bool drawMerchantItem(const UiMerchantItem &, SDL_FRect);
     UiBaseSupplyState supplyUi_;
     UiBaseMedicalState medicalUi_;
     UiBaseMedicalProjection medicalProjection_;
@@ -571,7 +590,7 @@ private:
     void rebuildFieldKitProjection(const ProfileState &, bool includeStash);
     void renderFieldKitContents(const ProfileState &, bool includeStash);
     void renderFieldKitDetail(const ProfileState &, float dt);
-    void renderFieldKitItem(const AssetRecord &, SDL_FRect, bool showName, bool showQuantity);
+    void renderFieldKitItem(const AssetRecord &, SDL_FRect, bool showOverlay, bool showQuantity);
     void renderFieldKitToolbar(const ProfileInventoryViewport &, bool hasReturns, bool hasLegacy);
     std::string profilePresentationProfileId_;
     MousePosition profilePresentationPointer_{};

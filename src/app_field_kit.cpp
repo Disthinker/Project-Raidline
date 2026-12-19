@@ -22,59 +22,6 @@ void fill(SDL_Renderer *renderer, SDL_FRect box, SDL_Color c) {
     SDL_RenderFillRect(renderer,&box);
 }
 
-std::string fieldItemName(const ItemDefinition &def, UiTextRenderer &text, float width) {
-    // The narrowest rotated footprint has 28 px of ink. Prefer the complete
-    // name where it fits. Do not derive an alias from a clipped UTF-8 prefix.
-    const auto lang=text.language();
-    const auto full=localizeUiText(lang,def.displayName);
-    if (!ui_town_survival::isProvisionIcon(def.definitionId.value()) &&
-        text.measure(full,12)<=width-4) return full;
-    struct Name { std::string_view id, zh, en; };
-    static constexpr Name names[]{
-        {"item.component.weapon_flashlight_basic", "枪灯", "Light"}, {"item.component.auxiliary_flashlight", "副手电", "Lamp"},
-        {"item.component.laser_indicator", "激光器", "Laser"}, {"item.battery.universal", "电池", "Cell"},
-        {"item.device.night_vision_basic", "夜视仪", "NVG"}, {"item.component.suppressor_5_45", "消音器", "Can"},
-        {"item.component.optic_1_5x_5_45", "1.5倍", "1.5x"}, {"item.component.optic_4x_5_45", "4倍镜", "4x"},
-        {"item.component.precision_barrel", "枪管", "Barrel"}, {"item.component.rail_handguard", "轨护木", "Rail"},
-        {"item.component.vertical_grip", "竖握把", "Grip"}, {"item.loot.book_basic", "旧书", "Book"},
-        {"item.loot.toilet_paper", "卫生纸", "Paper"}, {"item.ammunition.9mm_basic", "9mm弹", "9mm"},
-        {"item.ammunition.9mm_enhanced", "9mm+", "9mm+"}, {"item.ammunition.5_45x39_standard", "5.45弹", "5.45"},
-        {"item.ammunition.5_45x39_enhanced", "5.45+", "5.45+"}, {"item.ammunition.5_45x39_expanding", "扩张弹", "Expand"},
-        {"item.ammunition.7_62x51_standard", "7.62弹", "7.62"}, {"item.ammunition.7_62x51_enhanced", "7.62+", "7.62+"},
-        {"item.magazine.9mm_30", "9mm匣", "9 mag"}, {"item.magazine.9mm_15_pistol", "短弹匣", "15rd"},
-        {"item.magazine.5_45x39_30", "5.45匣", "5.45M"}, {"item.magazine.7_62x51_20", "7.62匣", "7.62M"},
-        {"item.magazine.7_62x51_100_box", "100发弹箱", "100-rd box"}, {"item.weapon.dmr_7_62x51_service", "精确步枪", "7.62 DMR"},
-        {"item.weapon.carbine_5_45_compact", "卡宾枪", "Carbine"}, {"item.medical.bandage_basic", "绷带", "Wrap"},
-        {"item.medical.bandage_roll_basic", "绷带卷", "Roll"}, {"item.medical.tourniquet_basic", "止血带", "TQ"},
-        {"item.medical.field_splint", "夹板", "Splint"}, {"item.medical.painkiller_basic", "止痛药", "Pills"},
-        {"item.maintenance.weapon_kit_basic", "修枪包", "Repair"}, {"item.maintenance.armor_kit_basic", "修甲包", "Patch"},
-        {"item.protective_gear.helmet_scout", "侦察盔", "Scout"}, {"item.protective_gear.helmet_heavy", "重型头盔", "Heavy helm"},
-        {"item.protective_gear.body_armor_light", "轻型护甲", "Light vest"}, {"item.loot.scrap_parts", "废零件", "Scrap"},
-        {"item.loot.electronics", "电子元件", "Electronics"}, {"item.loot.sealed_water", "饮用水", "Water"},
-        {"item.loot.canned_meal", "罐头", "Food"}, {"item.loot.cleaning_supplies", "清洁剂", "Soap"},
-        {"item.loot.compact_game_set", "游戏盒", "Game"}, {"item.loot.first_aid_stock", "急救品", "Aid"},
-        {"item.loot.industrial_fasteners", "紧固件", "Bolts"}, {"item.loot.copper_wire_spool", "铜线卷", "Wire"},
-        {"item.loot.machine_tool_set", "机修工具", "Tool set"}, {"item.loot.precision_components", "精密件", "Parts"},
-        {"item.loot.raw_intelligence_document", "情报", "Intel"}, {"item.loot.freight_crate_key", "钥匙", "Key"},
-        {"item.loot.armor_repair_blueprint", "蓝图", "Plan"}, {"item.intelligence.hospital_floorplan", "楼层图", "Map"},
-        {"item.loot.freight_breach_wedges", "破拆楔", "Wedge"}, {"item.throwable.frag_grenade_basic", "手雷", "Frag"},
-        {"item.throwable.smoke_canister", "烟雾弹", "Smoke"}, {"item.throwable.fire_bottle", "燃烧瓶", "Fire"},
-        {"item.utility.proximity_alarm", "警戒器", "Alarm"}, {"item.component.x_comp_grip", "竞锋柄", "X grip"},
-        {"item.component.g_mag25", "25发匣", "G25"}, {"item.component.s12k_mag10", "10发匣", "10rd"},
-        {"item.component.mp5_drum50", "弹鼓", "Drum"}, {"item.component.panoramic_red_dot", "红点镜", "Dot"},
-        {"item.component.ar_bastion_grip", "壁垒柄", "AR"}, {"item.component.stock_416_light", "轻枪托", "Stock"},
-        {"item.component.ak_service_grip", "AK柄", "AK"}, {"item.component.ak_mag30", "30发匣", "AK30"},
-        {"item.component.ak_mag40", "40发匣", "AK40"}, {"item.component.m14_mag20", "20发匣", "20rd"},
-        {"item.component.m14_tactical_frame", "M14架", "Frame"}, {"item.component.service_vertical_grip", "直握把", "V grip"},
-        {"item.component.lr01_scope", "LR-01", "LR-01"}, {"item.component.pkm_belt_box", "弹链箱", "Belt"},
-        {"item.loot.lockpick", "撬锁器", "Pick"}, {"item.medical.medkit_alpha", "急救包", "Medkit"},
-    };
-    const auto *entry=std::ranges::find(names,def.definitionId.value(),&Name::id);
-    if (entry!=std::end(names))
-        return std::string{lang==UiLanguage::SimplifiedChinese ? entry->zh : entry->en};
-    return compactUiItemName(def,lang);
-}
-
 void emptySearchGrid(SDL_Renderer *renderer, SDL_FRect grid) {
     const auto x=std::round(grid.x+grid.w*.5F), y=std::round(grid.y+grid.h*.5F);
     constexpr SDL_Color edge{148,134,111,255};
@@ -267,22 +214,16 @@ void App::updateFieldKitMotion(float dt) {
     fieldKitOpenProgress_ = fieldKitFoldProgress(fieldKitOpenProgress_, open, dt);
 }
 
-void App::renderFieldKitItem(const AssetRecord &asset, SDL_FRect bounds, bool showName, bool showQuantity) {
+void App::renderFieldKitItem(const AssetRecord &asset, SDL_FRect bounds, bool showOverlay, bool showQuantity) {
     const auto &content=publishedContentRegistry();
     const auto &def=content.item(asset.definitionId);
     const auto *assembled=def.weaponUse ? gunsmithArt_.sprite(renderer_,gameSession_.profileForInventoryPresentation(),
                                                               content,asset.instanceId) : nullptr;
     const auto &id=asset.definitionId.value();
-    // Published legacy identifiers are not a visual approval. In particular,
-    // seven medical definitions map to the same generic first-aid bag.
-    const auto &path=def.inventoryTexturePath;
-    const bool retired=path.ends_with("item_medkit_basic_v1_128x128.png") ||
-        path.ends_with("item_rifle_basic_v1_256x128.png") ||
-        path.ends_with("item_cola_basic_v1_64x64.png");
-    const Texture *image=retired ? nullptr :
-        assembled ? &assembled->texture : inventoryIconFor(asset.definitionId);
+    const Texture *image = assembled ? &assembled->texture : inventoryIconFor(asset.definitionId);
     const auto drawArt=[&](SDL_FRect art) {
         if (image && image->valid()) {
+            if (ui_field_item_info::drawGridIcon(renderer_,image->get(),def,art,static_cast<int>(asset.orientation))) return;
             const auto source=assembled ? assembled->content : image->contentBounds();
             const auto fit=fitInventoryTexture(source.w,source.h,
                 {art.x,art.y,art.w,art.h},asset.orientation,1);
@@ -297,21 +238,26 @@ void App::renderFieldKitItem(const AssetRecord &asset, SDL_FRect bounds, bool sh
             fieldKit_->drawSlotGuide(equipped->slot,art,{209,203,183,255});
         } else if (def.smokeUse || def.fireZoneUse || def.alarmUse) {
             renderAreaThrowableIcon(def,art,255);
-        } else if ((fieldKitProjection_.inRaid && def.category==ItemCategory::Loot) ||
+        } else if (merchantReady_ && (def.category!=ItemCategory::Loot || id=="item.loot.compact_game_set" ||
+                   id=="item.loot.first_aid_stock" || id=="item.loot.machine_tool_set" ||
+                   id=="item.loot.copper_wire_spool" || id=="item.loot.lockpick")) {
+            merchant_.drawFallback(def,asset.orientation,art);
+        } else if (def.category==ItemCategory::Loot ||
                    id=="item.loot.cola_basic" || id=="item.loot.lockpick" ||
                    id=="item.loot.cleaning_supplies") {
             // Temporary inventory marks, shared by the shelf, drag and carried views.
             if (!ui_town_survival::isProvisionIcon(id)) supplyMark(renderer_,art,id);
         }
     };
-    if (showName) {
-        // The already identified town source uses the same reserved title,
-        // art inset and overlay as one whole carried item. Never label a drag ghost.
+    if (showOverlay) {
+        // Resolve once per known item. Drag ghosts omit the inventory overlays.
         namespace info=ui_field_item_info;
         const Clip clip(renderer_,bounds);
         static_cast<void>(info::draw(renderer_,uiTextRenderer_,bounds,bounds,{true},
             [&] {
-                auto value=info::project(asset,def,fieldItemName(def,uiTextRenderer_,bounds.w));
+                auto value=info::project(asset,def);
+                if (auto it=kitNeeds_.find(asset.definitionId); it!=kitNeeds_.end() && it->second.missing())
+                    value.shortfall=it->second.missing();
                 if (!showQuantity) value.count.reset();
                 return value;
             },drawArt));
@@ -332,6 +278,7 @@ void App::renderFieldKitItem(const AssetRecord &asset, SDL_FRect bounds, bool sh
 }
 
 void App::renderFieldKitContents(const ProfileState &profile, bool includeStash) {
+    kitNeeds_ = projectTownNeeds(profile,publishedContentRegistry());
     const auto &page=fieldKitProjection_;
     const bool zh=uiTextRenderer_.language()==UiLanguage::SimplifiedChinese;
     const auto &content=publishedContentRegistry();
@@ -546,7 +493,9 @@ void App::renderFieldKitContents(const ProfileState &profile, bool includeStash)
                     if (!asset) return {};
                     const auto &def=content.item(asset->definitionId);
                     // No demand marker without a real outstanding request.
-                    auto value=info::project(*asset,def,fieldItemName(def,uiTextRenderer_,item.bounds.w));
+                    auto value=info::project(*asset,def);
+                    if (auto it=kitNeeds_.find(asset->definitionId); it!=kitNeeds_.end() && it->second.missing())
+                        value.shortfall=it->second.missing();
                     if (def.maximumCharges && !def.medicalUse) {
                         // Battery milliseconds and repair units are not uses.
                         value.count.reset();
@@ -567,7 +516,7 @@ void App::renderFieldKitContents(const ProfileState &profile, bool includeStash)
         fill(renderer_,{personal.x+personal.w+4,personal.y+(personal.h-thumb)*page.view.chestScroll/page.maxScroll,3,thumb},secondaryText);
     }
     const auto footer=bounds("footer");
-    text(footer,zh?"拖放    R 旋转    右键 操作    Tab 收起":"Drag    R Rotate    RMB Actions    Tab Close",14,brightText);
+    text(footer,zh?"拖放    R 旋转    右键 操作    N 清单    Tab 收起":"Drag    R Rotate    RMB Actions    N List    Tab Close",14,brightText);
     if (includeStash || page.external)
         text(footer,zh?"F 快速转移    PgUp / PgDn 翻页":"F Quick transfer    PgUp / PgDn Pages",
              14,brightText,UiTextAlign::Right);

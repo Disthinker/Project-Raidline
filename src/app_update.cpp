@@ -243,10 +243,12 @@ void App::updateGame(float deltaTime)
         (!inventoryWeaponComponentsOpen_ && !weaponComponentsOpen_)) componentPress_.reset();
     if (gameFlow_.state() != GameFlowState::Base || gameFlow_.activeBaseFacility() != BaseFacilityKind::Supply)
     {
-        if (supplyRowsRevision_ || supplyUi_.selection || supplyUi_.press || weaponComponentsOpen_) resetBaseSupplyUi();
+        if (supplyRowsRevision_ || supplyUi_.selection || supplyUi_.press || weaponComponentsOpen_ ||
+            merchantProjection_ || merchantServices_) resetBaseSupplyUi();
     }
     if (pauseMenu_.isOpen() || developerWeaponPanelOpen_ || inventoryOverlayState_.isOpen() || !windowHasInputFocus_)
     {
+        merchant_.cancelPointer();
         supplyUi_.press.reset(); pendingSupplyEvents_.clear();
     }
     if (profilePresentationProfileId_ != gameSession_.profile().profileId)

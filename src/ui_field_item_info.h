@@ -19,20 +19,24 @@ struct Reveal {
 };
 
 struct Known {
-    std::string name;                    // approved, localized natural item name
     std::optional<unsigned> count;       // charges (including 0/1) OR stack > 1
     std::optional<float> durability;      // fraction, missing = no rail
     std::optional<unsigned> shortfall;    // current positive deficit only, never inferred
 };
 // Invoke only in the known resolver. Preserve zero uses and zero condition.
-[[nodiscard]] Known project(const AssetRecord&,const ItemDefinition&,std::string localizedName,
+[[nodiscard]] Known project(const AssetRecord&,const ItemDefinition&,
                             std::optional<unsigned> actualShortfall = {});
 
 struct Layout {
-    SDL_FRect art{}, title{}, badge{}, counter{}, rail{};
-    bool fits{};                         // false: review the source label or layout
+    SDL_FRect art{}, badge{}, counter{}, rail{};
+    bool fits{};                         // false: count does not fit
 };
 enum class Result { Hidden, Unknown, Drawn, ReviewLabel };
+
+bool retiredInventoryArt(const ItemDefinition&);
+// Use the same texel pitch across a grid, preserving transparent padding on all sides.
+inline constexpr int inventoryCellPixels=10;
+bool drawGridIcon(SDL_Renderer*, SDL_Texture*, const ItemDefinition&, SDL_FRect, int quarterTurns);
 
 // Measure while using the field kit's pixel font.
 [[nodiscard]] Layout layout(UiTextRenderer&,SDL_FRect full,const Known&);

@@ -99,8 +99,17 @@ bool GameFlow::startGame() noexcept
     return true;
 }
 
-void GameFlow::configurePersistence(std::filesystem::path directory)
+bool GameFlow::merchantAvailable() const
 {
+    const auto &profile = gameSession_.profile();
+    if (profile.homeFounding.layoutVersion != kFixedHomeTownLayout)
+        return true; // Legacy sites have no town storyline.
+    return profile.homeFounding.established && merchantUnlocked_ && merchantUnlocked_(profile);
+}
+
+void GameFlow::configurePersistence(std::filesystem::path directory, MerchantUnlockQuery merchantUnlocked)
+{
+    merchantUnlocked_ = merchantUnlocked;
     const auto normalized = directory.lexically_normal();
     lightingRangeProfile_ = normalized.filename() == "lighting-console-v6" &&
         normalized.parent_path().filename() == "test-profiles";
@@ -246,6 +255,8 @@ void GameFlow::updateBase(
     } else {
         opened = gameSession_.updateBaseWorld(baseWorld_,input,deltaTime);
     }
+    if (opened == BaseFacilityKind::Supply && !merchantAvailable())
+        opened.reset();
     if (!activeBaseFacility_) activeBaseFacility_ = opened;
     if (activeBaseFacility_.has_value())
     {
@@ -267,6 +278,8 @@ bool GameFlow::openBaseFacilityForManagement(BaseFacilityKind facility)
         baseWorld_.facilities().end(),
         [facility](const BaseFacility &candidate)
         { return candidate.kind == facility; });
+    if (facility == BaseFacilityKind::Supply && !merchantAvailable())
+        return false;
     if (found == baseWorld_.facilities().end() || !found->active)
         return false;
     activeBaseFacility_ = facility;

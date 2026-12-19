@@ -52,9 +52,12 @@ struct UiBaseSupplyState {
 [[nodiscard]] std::optional<UiBaseSupplyHit> hitUiBaseSupply(
     Vec2, const UiBaseSupplyState &, const std::vector<UiBaseSupplyRow> &);
 
-enum class UiBaseSupplyEventKind { Down, Up, Move, Wheel };
+enum class UiBaseSupplyEventKind { Down, Up, Move, Wheel, Key };
 struct UiBaseSupplyEvent {
     UiBaseSupplyEventKind kind{};
     Vec2 position{};
     int pageDelta{};
+    SDL_Keycode key{};
+    bool repeat{};
+    bool shift{};
 };

@@ -568,6 +568,80 @@ assets:
       cluster_layout: assets/vfx/hybrid_fire_v1/clusters.json
       near_accents: assets/vfx/hybrid_fire_v1/accents.png
 
+  - id: town_economy_v1
+    family: items
+    type: runtime_reference_art
+    status: approved_offline
+    approved_in_batch: RL-HOME-TOWN-ECONOMY-v1
+    final:
+      cleaning_supplies_world: assets/items/town_economy_v1/cleaning_supplies_world.png
+      electronics_world: assets/items/town_economy_v1/electronics_world.png
+      industrial_fasteners_world: assets/items/town_economy_v1/industrial_fasteners_world.png
+      inventory_item_ammunition_5_45x39_enhanced: assets/items/town_economy_v1/inventory_r4/item.ammunition.5_45x39_enhanced.png
+      inventory_item_ammunition_5_45x39_expanding: assets/items/town_economy_v1/inventory_r4/item.ammunition.5_45x39_expanding.png
+      inventory_item_ammunition_5_45x39_standard: assets/items/town_economy_v1/inventory_r4/item.ammunition.5_45x39_standard.png
+      inventory_item_ammunition_7_62x51_enhanced: assets/items/town_economy_v1/inventory_r4/item.ammunition.7_62x51_enhanced.png
+      inventory_item_ammunition_7_62x51_standard: assets/items/town_economy_v1/inventory_r4/item.ammunition.7_62x51_standard.png
+      inventory_item_ammunition_9mm_basic: assets/items/town_economy_v1/inventory_r4/item.ammunition.9mm_basic.png
+      inventory_item_ammunition_9mm_enhanced: assets/items/town_economy_v1/inventory_r4/item.ammunition.9mm_enhanced.png
+      inventory_item_battery_universal: assets/items/town_economy_v1/inventory_r4/item.battery.universal.png
+      inventory_item_container_backpack_expedition: assets/items/town_economy_v1/inventory_r4/item.container.backpack_expedition.png
+      inventory_item_container_backpack_field: assets/items/town_economy_v1/inventory_r4/item.container.backpack_field.png
+      inventory_item_container_backpack_small: assets/items/town_economy_v1/inventory_r4/item.container.backpack_small.png
+      inventory_item_container_base_storage_crate: assets/items/town_economy_v1/inventory_r4/item.container.base_storage_crate.png
+      inventory_item_container_chest_rig_assault: assets/items/town_economy_v1/inventory_r4/item.container.chest_rig_assault.png
+      inventory_item_container_chest_rig_patrol: assets/items/town_economy_v1/inventory_r4/item.container.chest_rig_patrol.png
+      inventory_item_container_chest_rig_small: assets/items/town_economy_v1/inventory_r4/item.container.chest_rig_small.png
+      inventory_item_device_night_vision_basic: assets/items/town_economy_v1/inventory_r4/item.device.night_vision_basic.png
+      inventory_item_intelligence_hospital_floorplan: assets/items/town_economy_v1/inventory_r4/item.intelligence.hospital_floorplan.png
+      inventory_item_loot_armor_repair_blueprint: assets/items/town_economy_v1/inventory_r4/item.loot.armor_repair_blueprint.png
+      inventory_item_loot_book_basic: assets/items/town_economy_v1/inventory_r4/item.loot.book_basic.png
+      inventory_item_loot_canned_meal: assets/items/town_economy_v1/inventory_r4/item.loot.canned_meal.png
+      inventory_item_loot_cleaning_supplies: assets/items/town_economy_v1/inventory_r4/item.loot.cleaning_supplies.png
+      inventory_item_loot_cola_basic: assets/items/town_economy_v1/inventory_r4/item.loot.cola_basic.png
+      inventory_item_loot_compact_game_set: assets/items/town_economy_v1/inventory_r4/item.loot.compact_game_set.png
+      inventory_item_loot_copper_wire_spool: assets/items/town_economy_v1/inventory_r4/item.loot.copper_wire_spool.png
+      inventory_item_loot_electronics: assets/items/town_economy_v1/inventory_r4/item.loot.electronics.png
+      inventory_item_loot_extraction_fuel_can: assets/items/town_economy_v1/inventory_r4/item.loot.extraction_fuel_can.png
+      inventory_item_loot_first_aid_stock: assets/items/town_economy_v1/inventory_r4/item.loot.first_aid_stock.png
+      inventory_item_loot_freight_breach_wedges: assets/items/town_economy_v1/inventory_r4/item.loot.freight_breach_wedges.png
+      inventory_item_loot_freight_crate_key: assets/items/town_economy_v1/inventory_r4/item.loot.freight_crate_key.png
+      inventory_item_loot_industrial_fasteners: assets/items/town_economy_v1/inventory_r4/item.loot.industrial_fasteners.png
+      inventory_item_loot_lockpick: assets/items/town_economy_v1/inventory_r4/item.loot.lockpick.png
+      inventory_item_loot_machine_tool_set: assets/items/town_economy_v1/inventory_r4/item.loot.machine_tool_set.png
+      inventory_item_loot_precision_components: assets/items/town_economy_v1/inventory_r4/item.loot.precision_components.png
+      inventory_item_loot_raw_intelligence_document: assets/items/town_economy_v1/inventory_r4/item.loot.raw_intelligence_document.png
+      inventory_item_loot_scrap_parts: assets/items/town_economy_v1/inventory_r4/item.loot.scrap_parts.png
+      inventory_item_loot_sealed_water: assets/items/town_economy_v1/inventory_r4/item.loot.sealed_water.png
+      inventory_item_loot_toilet_paper: assets/items/town_economy_v1/inventory_r4/item.loot.toilet_paper.png
+      inventory_item_magazine_5_45x39_30: assets/items/town_economy_v1/inventory_r4/item.magazine.5_45x39_30.png
+      inventory_item_magazine_7_62x51_100_box: assets/items/town_economy_v1/inventory_r4/item.magazine.7_62x51_100_box.png
+      inventory_item_magazine_7_62x51_20: assets/items/town_economy_v1/inventory_r4/item.magazine.7_62x51_20.png
+      inventory_item_magazine_9mm_15_pistol: assets/items/town_economy_v1/inventory_r4/item.magazine.9mm_15_pistol.png
+      inventory_item_magazine_9mm_30: assets/items/town_economy_v1/inventory_r4/item.magazine.9mm_30.png
+      inventory_item_maintenance_armor_kit_basic: assets/items/town_economy_v1/inventory_r4/item.maintenance.armor_kit_basic.png
+      inventory_item_maintenance_weapon_kit_basic: assets/items/town_economy_v1/inventory_r4/item.maintenance.weapon_kit_basic.png
+      inventory_item_medical_bandage_basic: assets/items/town_economy_v1/inventory_r4/item.medical.bandage_basic.png
+      inventory_item_medical_bandage_roll_basic: assets/items/town_economy_v1/inventory_r4/item.medical.bandage_roll_basic.png
+      inventory_item_medical_field_splint: assets/items/town_economy_v1/inventory_r4/item.medical.field_splint.png
+      inventory_item_medical_medkit_alpha: assets/items/town_economy_v1/inventory_r4/item.medical.medkit_alpha.png
+      inventory_item_medical_medkit_basic: assets/items/town_economy_v1/inventory_r4/item.medical.medkit_basic.png
+      inventory_item_medical_painkiller_basic: assets/items/town_economy_v1/inventory_r4/item.medical.painkiller_basic.png
+      inventory_item_medical_tourniquet_basic: assets/items/town_economy_v1/inventory_r4/item.medical.tourniquet_basic.png
+      inventory_item_protective_gear_body_armor_basic: assets/items/town_economy_v1/inventory_r4/item.protective_gear.body_armor_basic.png
+      inventory_item_protective_gear_body_armor_heavy: assets/items/town_economy_v1/inventory_r4/item.protective_gear.body_armor_heavy.png
+      inventory_item_protective_gear_body_armor_light: assets/items/town_economy_v1/inventory_r4/item.protective_gear.body_armor_light.png
+      inventory_item_protective_gear_helmet_basic: assets/items/town_economy_v1/inventory_r4/item.protective_gear.helmet_basic.png
+      inventory_item_protective_gear_helmet_heavy: assets/items/town_economy_v1/inventory_r4/item.protective_gear.helmet_heavy.png
+      inventory_item_protective_gear_helmet_scout: assets/items/town_economy_v1/inventory_r4/item.protective_gear.helmet_scout.png
+      inventory_item_throwable_field_flare: assets/items/town_economy_v1/inventory_r4/item.throwable.field_flare.png
+      inventory_item_throwable_fire_bottle: assets/items/town_economy_v1/inventory_r4/item.throwable.fire_bottle.png
+      inventory_item_throwable_frag_grenade_basic: assets/items/town_economy_v1/inventory_r4/item.throwable.frag_grenade_basic.png
+      inventory_item_throwable_noise_decoy: assets/items/town_economy_v1/inventory_r4/item.throwable.noise_decoy.png
+      inventory_item_throwable_smoke_canister: assets/items/town_economy_v1/inventory_r4/item.throwable.smoke_canister.png
+      inventory_item_utility_proximity_alarm: assets/items/town_economy_v1/inventory_r4/item.utility.proximity_alarm.png
+      inventory_item_weapon_utility_knife: assets/items/town_economy_v1/inventory_r4/item.weapon.utility_knife.png
+
 deferred_families:
   - character_layers
   - weapon_attachments

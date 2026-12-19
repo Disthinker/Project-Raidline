@@ -334,6 +334,10 @@ void App::updateBase(float deltaTime)
         }
         if (input_.wasActionJustPressed(GameAction::InventoryCancel))
         {
+            if (gameFlow_.activeBaseFacility() == BaseFacilityKind::Supply && merchantServices_ && !weaponComponentsOpen_) {
+                returnToMerchant();
+                return;
+            }
             if (gameFlow_.activeBaseFacility() == BaseFacilityKind::Medical && medicalUi_.doses.open) {
                 medicalUi_.doses = {};
                 medicalUi_.press.reset();

@@ -1,4 +1,5 @@
 #include "app.h"
+#include "ui_field_item_info.h"
 #include "home_town_supply.h"
 #include "ui_raid_search.h"
 #include "app_view_support.h"
@@ -122,11 +123,11 @@ const Texture *App::inventoryIconFor(const ItemDefinitionId &id) const
 {
     if (const auto icon = catalogWeaponIcons_.find(id); icon != catalogWeaponIcons_.end())
         return &icon->second;
+    // Retired paths apply only to legacy fallback, not an approved ID-specific replacement.
+    const auto &definition = publishedContentRegistry().item(id);
+    if (ui_field_item_info::retiredInventoryArt(definition)) return nullptr;
     if (const auto legacy = legacyItemId(id))
         return &inventoryItemTextures_[static_cast<std::size_t>(*legacy)];
-    const auto &definition = publishedContentRegistry().item(id);
-    if (definition.category == ItemCategory::Medical && definition.visualAssetsPublished)
-        return &inventoryItemTextures_[static_cast<std::size_t>(ItemId::Medkit)];
     return nullptr;
 }
 
@@ -140,18 +141,17 @@ void App::renderProfileAsset(const AssetRecord &asset, const SDL_FRect &bounds,
         gunsmithArt_.sprite(renderer_, gameSession_.profileForInventoryPresentation(), publishedContentRegistry(), asset.instanceId) : nullptr;
     const Texture *texture = assembled ? &assembled->texture : inventoryIconFor(asset.definitionId);
 
-    if (definition.smokeUse || definition.fireZoneUse || definition.alarmUse)
+    if (!texture && (definition.smokeUse || definition.fireZoneUse || definition.alarmUse))
     {
-        renderAreaThrowableIcon(definition,{bounds.x,bounds.y,bounds.w,bounds.h*.66F}, alpha);
-        SDL_SetRenderDrawColor(renderer_, 214,229,222,alpha);
-        uiTextRenderer_.renderBox(renderer_, {bounds.x,bounds.y+bounds.h*.62F,bounds.w,bounds.h*.38F},
-            compactUiItemName(definition,uiTextRenderer_.language()), {11,UiTextAlign::Center,1});
+        renderAreaThrowableIcon(definition,bounds,alpha);
     }
     else if (texture != nullptr && texture->valid())
     {
         SDL_SetTextureAlphaMod(texture->get(), alpha);
         if (assembled && assembled->premultiplied) SDL_SetTextureColorMod(texture->get(), alpha, alpha, alpha);
-        if (assembled || fitImage)
+        const bool onGrid=ui_field_item_info::drawGridIcon(renderer_,texture->get(),definition,bounds,
+                                                          static_cast<int>(asset.orientation));
+        if (!onGrid && (assembled || fitImage))
         {
             const auto source = assembled ? assembled->content : texture->contentBounds();
             const auto fit = fitInventoryTexture(
@@ -162,7 +162,7 @@ void App::renderProfileAsset(const AssetRecord &asset, const SDL_FRect &bounds,
                 renderer_, texture->get(), &source, &destination,
                 orientationAngle(asset.orientation), nullptr, SDL_FLIP_NONE);
         }
-        else
+        else if (!onGrid)
             renderOrientedTexture(renderer_, texture->get(), bounds,
                                   definition.inventoryWidthCells * cellSize,
                                   definition.inventoryHeightCells * cellSize,
@@ -170,56 +170,19 @@ void App::renderProfileAsset(const AssetRecord &asset, const SDL_FRect &bounds,
         SDL_SetTextureAlphaMod(texture->get(), 255);
         if (assembled && assembled->premultiplied) SDL_SetTextureColorMod(texture->get(), 255, 255, 255);
     }
+    else if (merchantReady_)
+    {
+        merchant_.drawFallback(definition,asset.orientation,bounds);
+    }
     else
     {
-        switch (definition.category)
-        {
-        case ItemCategory::Weapon:
-        case ItemCategory::MeleeWeapon:
-            SDL_SetRenderDrawColor(renderer_, 94, 112, 122, alpha);
-            break;
-        case ItemCategory::Battery:
-        case ItemCategory::Magazine:
-        case ItemCategory::Ammunition:
-            SDL_SetRenderDrawColor(renderer_, 116, 98, 54, alpha);
-            break;
-        case ItemCategory::Container:
-            SDL_SetRenderDrawColor(renderer_, 78, 104, 82, alpha);
-            break;
-        case ItemCategory::Medical:
-            SDL_SetRenderDrawColor(renderer_, 126, 68, 68, alpha);
-            break;
-        case ItemCategory::ProtectiveGear:
-            SDL_SetRenderDrawColor(renderer_, 70, 92, 112, alpha);
-            break;
-        case ItemCategory::Maintenance:
-            SDL_SetRenderDrawColor(renderer_, 72, 112, 106, alpha);
-            break;
-        default:
-            SDL_SetRenderDrawColor(renderer_, 92, 80, 112, alpha);
-            break;
-        }
         SDL_SetRenderDrawColor(renderer_,37,47,48,static_cast<Uint8>(alpha*0.6F));
         SDL_RenderFillRect(renderer_, &bounds);
-        const std::string shortName = localizeUiLabel(
-            uiTextRenderer_.language(),
-            compactUiItemName(definition,uiTextRenderer_.language()), 80);
-        SDL_SetRenderDrawColor(renderer_, 232, 236, 232, 255);
-        uiTextRenderer_.renderBox(renderer_,
-                                  {bounds.x + 3, bounds.y + 3,
-                                   std::max(0.0F, bounds.w - 6),
-                                   std::max(0.0F, bounds.h - 24)},
-                                  shortName, {12, UiTextAlign::Left, 1});
     }
 
     SDL_SetRenderDrawColor(renderer_, 214, 220, 214, alpha);
     SDL_RenderRect(renderer_, &bounds);
     if(showQuantity)renderItemQuantityBadge(renderer_, bounds, asset.quantity);
-    if(texture && texture->valid() && bounds.w>30 && bounds.h>34) {
-        SDL_SetRenderDrawColor(renderer_,224,234,229,alpha);
-        uiTextRenderer_.renderBox(renderer_,{bounds.x+3,bounds.y+3,bounds.w-6,18},
-            compactUiItemName(definition,uiTextRenderer_.language()),{12,UiTextAlign::Left,1});
-    }
     if(showWeaponCondition && asset.currentMaximumDurability>0) {
         const float ratio=std::clamp(static_cast<float>(asset.currentDurability)/asset.currentMaximumDurability,0.0F,1.0F);
         SDL_FRect bar{bounds.x+3,bounds.y+bounds.h-4,(bounds.w-6)*ratio,2};

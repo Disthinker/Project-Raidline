@@ -1,6 +1,6 @@
 #include "ui_base_supply_presentation.h"
 #include "base_service_domain.h"
-#include "weapon_component_domain.h"
+#include "economy_domain.h"
 #include <algorithm>
 
 std::vector<UiBaseSupplyRow> projectUiBaseSupplyRows(
@@ -29,8 +29,11 @@ std::vector<UiBaseSupplyRow> projectUiBaseSupplyRows(
             row.maximumDurability = a->currentMaximumDurability;
         }
         if (tab == UiBaseSupplyTab::Recycle) {
-            row.componentValue = installedWeaponComponentRecycleValue(p, c, a->instanceId);
-            if (d.marketRecyclePrice) row.quote = std::uint64_t{d.marketRecyclePrice} * a->quantity + row.componentValue;
+            const auto quote = queryUnitResale(p,c,a->instanceId);
+            if (quote.succeeded) {
+                row.componentValue = static_cast<std::uint64_t>(quote.currencyDelta) - d.marketRecyclePrice;
+                row.quote = std::uint64_t{d.marketRecyclePrice} * a->quantity + row.componentValue;
+            }
         } else {
             const auto plan = queryGunsmithMaintenance(p, c, {a->instanceId});
             if (plan.canCommit) row.quote = plan.quotedCurrency;

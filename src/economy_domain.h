@@ -40,11 +40,39 @@ struct ClaimReliefCommand
     std::string batchId;
 };
 
+// A zero instance buys the definition. A sale identifies a particular owned stack.
+// The quoted unit price is checked again on the authoritative profile before commit.
+struct MerchantTradeCommand
+{
+    ItemDefinitionId definitionId;
+    AssetInstanceId instanceId{};
+    ProfileContainerId container;
+    std::uint32_t quantity{1};
+    std::uint64_t unitPrice{};
+};
+
+struct MerchantLimit
+{
+    std::uint32_t maximum{};
+    DomainErrorCode error{DomainErrorCode::None};
+    std::string message;
+};
+
+[[nodiscard]] MerchantLimit queryMerchantLimit(
+    const ProfileState &, const ContentRegistry &, const MerchantTradeCommand &);
+
+struct SetSupplyTargetCommand {
+    ItemDefinitionId item;
+    std::uint32_t quantity{}; // zero removes the preference
+};
+
 using EconomyCommand = std::variant<
     PurchaseCommand,
+    SetSupplyTargetCommand,
     RecycleCommand,
     SalvageWeaponCommand,
-    ClaimReliefCommand>;
+    ClaimReliefCommand,
+    MerchantTradeCommand>;
 
 struct EconomyReceipt
 {
@@ -55,6 +83,9 @@ struct EconomyReceipt
     ProfileRevision revision{};
     std::int64_t currencyDelta{};
 };
+
+[[nodiscard]] EconomyReceipt queryUnitResale(
+    const ProfileState &, const ContentRegistry &, AssetInstanceId);
 
 [[nodiscard]] bool hasMinimumRaidCapability(
     const ProfileState &profile,

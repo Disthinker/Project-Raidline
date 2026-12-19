@@ -1,4 +1,5 @@
 #include "app.h"
+#include "ui_field_item_info.h"
 #include "ui_town_survival.h"
 #include "vfx_town_survival.h"
 #include "town_survival_art.h"
@@ -251,6 +252,26 @@ bool App::loadTextures()
     }
     if (!ui_town_survival::loadInventoryIcons(renderer_,std::filesystem::u8path(assetRoot),catalogIcons))
         return false;
+    // Inventory art follows definition identity. The world set is independent.
+    const auto economy = std::filesystem::u8path(assetRoot) / "items/town_economy_v1";
+    const auto inventoryRoot = economy / "inventory_r4";
+    for (const auto &item : publishedContentRegistry().items()) {
+        const auto &id = item.definitionId;
+        if (item.category == ItemCategory::Weapon || item.category == ItemCategory::WeaponComponent) continue;
+        const auto path = inventoryRoot / (std::string{id.value()} + ".png");
+        auto icon = loadInventoryTexture(renderer_, path);
+        if (!icon.valid() ||
+            icon.get()->w != ui_field_item_info::inventoryCellPixels * item.inventoryWidthCells ||
+            icon.get()->h != ui_field_item_info::inventoryCellPixels * item.inventoryHeightCells)
+            return SDL_SetError("Missing or mismatched inventory icon for %s", path.filename().string().c_str());
+        catalogIcons.insert_or_assign(id,std::move(icon));
+    }
+    for (std::string name : {"industrial_fasteners","cleaning_supplies","electronics"}) {
+        const ItemDefinitionId id{"item.loot." + name};
+        auto world = loadInventoryTexture(renderer_,economy/(name+"_world.png"));
+        if (!world.valid()) return false;
+        worldIcons.emplace(id,std::move(world));
+    }
     catalogWeaponIcons_ = std::move(catalogIcons);
     catalogWorldIcons_ = std::move(worldIcons);
 
@@ -418,7 +439,14 @@ bool App::initialize(std::string_view testProfile)
             return false;
         }
     }
-    gameFlow_.configurePersistence(persistenceDirectory);
+    // No town story unlock has shipped yet. Only a validated, isolated
+    // economy playtest can supply this milestone in its absence.
+    GameFlow::MerchantUnlockQuery merchantUnlocked = nullptr;
+#ifndef NDEBUG
+    if (testProfile == "town-economy-v11")
+        merchantUnlocked = [](const ProfileState &) { return true; };
+#endif
+    gameFlow_.configurePersistence(persistenceDirectory, merchantUnlocked);
     settingsPath_ = persistenceDirectory / "settings.json";
     const auto clientSettings=loadUiClientSettings(settingsPath_);
     uiTextRenderer_.setLanguage(clientSettings.language);
@@ -494,6 +522,12 @@ bool App::initialize(std::string_view testProfile)
         return false;
     }
 
+    merchantReady_ = merchant_.init(renderer_, assetRoot_);
+    if (!merchantReady_) {
+        SDL_Log("Merchant initialization failed: %s", SDL_GetError());
+        shutdown();
+        return false;
+    }
     deploymentBoardReady_ = deploymentBoard_.init(renderer_, assetRoot_);
     if (!deploymentBoardReady_)
         SDL_Log("Deployment board unavailable, using the standard raid gate");
@@ -560,6 +594,7 @@ void App::render()
     if(raidSaveProtectionVisible())renderBaseDefenseHud();
     if(!medicalWheelOpen_ && !throwableWheelOpen_ && !magazineWheelOpen_) {
     renderFirstRaidHints();
+    drawNeeds();
     renderPauseMenu();
     renderDeveloperPerformanceOverlay();
     renderDeveloperWeaponPanel();
@@ -643,6 +678,9 @@ void App::releaseRenderResources()
     survivalVfx_.reset();
     survivalArt_.reset();
     townSupplyArt_.clear();
+    merchant_.release();
+    merchantReady_ = false;
+    merchantProjection_.reset();
     deploymentBoard_.release();
     deploymentBoardReady_ = false;
     assetRoot_.clear();

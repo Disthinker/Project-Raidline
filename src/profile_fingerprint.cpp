@@ -132,6 +132,14 @@ void hashIdentityAndRegionalState(std::uint64_t &hash, const ProfileState &profi
     hashBytes(hash, profile.profileId);
     hashInteger(hash, profile.revision);
     hashInteger(hash, profile.currency);
+    if (!profile.supplyTargets.empty()) {
+        hashBytes(hash,"supply_targets");
+        hashInteger(hash,profile.supplyTargets.size());
+        for (const auto &[id, quantity] : profile.supplyTargets) {
+            hashBytes(hash,id.value());
+            hashInteger(hash,quantity);
+        }
+    }
     for (const auto &[mapId, counts] : profile.raidIntelligence.counts)
     {
         hashBytes(hash, mapId.value());

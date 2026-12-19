@@ -214,7 +214,8 @@ bool App::routeFinalFeedbackWheel(const SDL_Event &event) {
   else if (gameFlow_.state() == GameFlowState::MainMenu) box = settingsOpen_
       ? SDL_FRect{320,458,640,82} : SDL_FRect{352,230,576,70};
   else if (gameFlow_.state() == GameFlowState::Base &&
-      gameFlow_.activeBaseFacility() == BaseFacilityKind::Supply && !weaponComponentsOpen_)
+      gameFlow_.activeBaseFacility() == BaseFacilityKind::Supply && !weaponComponentsOpen_ &&
+      (!merchantReady_ || merchantServices_))
     box = {540,608,676,48};
   else if (baseWorldHudVisible() && !uiMessage_.empty() &&
       !transientBaseMessage(uiMessage_) && !gameSession_.baseDailySaveBlocked() &&

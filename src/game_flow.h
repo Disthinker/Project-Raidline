@@ -36,7 +36,10 @@ public:
     [[nodiscard]] bool enterLightingRange(DeveloperLightingPreset preset);
     [[nodiscard]] bool leaveDeveloperRange() noexcept;
 
-    void configurePersistence(std::filesystem::path directory);
+    // Story authority is read on entry, never inferred from equipment or map progress.
+    using MerchantUnlockQuery = bool (*)(const ProfileState &);
+    void configurePersistence(std::filesystem::path directory, MerchantUnlockQuery merchantUnlocked = nullptr);
+    [[nodiscard]] bool merchantAvailable() const;
 
     [[nodiscard]] bool startNewGame(std::string profileId, bool survey = false,
                                     std::uint32_t layoutVersion = kLegacyHomeSurveyLayout);
@@ -233,6 +236,7 @@ private:
     GameSession gameSession_;
     std::unique_ptr<GameSession> suspendedRangeSession_;
     bool lightingRangeProfile_{};
+    MerchantUnlockQuery merchantUnlocked_{};
     BaseWorld baseWorld_;
     GameFlowState state_{GameFlowState::MainMenu};
     bool firstDeploymentPending_{true};

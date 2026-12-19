@@ -301,6 +301,8 @@ add_library(raidline_domain STATIC
     src/health_system.h
     src/home_perimeter_domain.cpp
     src/home_perimeter_domain.h
+    src/town_needs.cpp
+    src/town_needs.h
     src/economy_domain.cpp
     src/economy_domain.h
     src/inventory_domain.cpp
@@ -722,6 +724,17 @@ add_library(raidline_sdl_client STATIC
     src/ui_weapon_components_presentation.cpp
     src/ui_weapon_components_presentation.h
     src/app_ui_base_supply.cpp
+    src/app_town_needs.cpp
+    src/ui_town_needs.cpp
+    src/ui_town_needs.h
+    src/ui_merchant.cpp
+    src/ui_merchant.h
+    src/ui_merchant_layout.cpp
+    src/ui_merchant_layout.h
+    src/ui_merchant_paint.cpp
+    src/ui_merchant_paint.h
+    src/ui_merchant_projection.cpp
+    src/ui_merchant_projection.h
     src/ui_base_supply_presentation.cpp
     src/ui_base_supply_presentation.h
     src/ui_item_context_presentation.cpp
