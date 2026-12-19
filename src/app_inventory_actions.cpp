@@ -1126,7 +1126,7 @@ void App::executeProfileContextAction(AssetInstanceId id, bool inRaid)
             nextProfileTransactionId("town-provision"),
             [this,def=asset->definitionId](const auto &receipt) {
                 uiMessage_=receipt.message;
-                if (!receipt.succeeded) return;
+                if (!receipt.succeeded || receipt.alreadyCommitted) return;
                 if (def.value()=="item.loot.canned_meal") gameAudio_.survival().play("eat_can");
                 else if (def.value()=="item.loot.sealed_water") gameAudio_.survival().play("drink_water");
                 else if (def.value()=="item.loot.cola_basic") gameAudio_.survival().play("drink_cola");

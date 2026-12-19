@@ -2373,6 +2373,10 @@ Json profilePayload(const ProfileState &profile, std::uint32_t schemaVersion,
         {"next_asset_id", profile.assets.nextAssetId()},
         {"committed_transactions", std::move(transactions)},
         {"assets", std::move(assets)}};
+    if (!profile.supplyTargets.empty()) {
+        auto &targets = payload["supply_targets"];
+        for (const auto &[id, count] : profile.supplyTargets) targets[id.value()] = count;
+    }
     if (schemaVersion >= 55)
         payload["stash_layout_version"] = profile.stashLayoutVersion;
     if (schemaVersion >= 56)

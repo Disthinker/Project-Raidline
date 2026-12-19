@@ -1490,6 +1490,8 @@ struct ProfileState
     std::string profileId;
     ProfileRevision revision{1};
     std::uint32_t currency{};
+    // A preference, never a claim on or reservation of a particular asset.
+    std::map<ItemDefinitionId, std::uint32_t> supplyTargets;
     TutorialProgress tutorial{TutorialProgress::FindStorage};
     int currentHealth{100};
     MedicalStatusState medicalStatus;

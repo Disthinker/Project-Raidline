@@ -1217,6 +1217,18 @@ void ProfileReader::readHeader(ProfileState &profile) const
     profile.profileId = payload.at("profile_id").get<std::string>();
     profile.revision = payload.at("revision").get<ProfileRevision>();
     profile.currency = payload.at("currency").get<std::uint32_t>();
+    if (payload.contains("supply_targets")) {
+        const auto &targets = payload.at("supply_targets");
+        if (!targets.is_object() || targets.size() > content.items().size())
+            throw std::invalid_argument{"invalid supply target list"};
+        for (const auto &[key, value] : targets.items()) {
+            if (!value.is_number_integer() || value <= 0 || value > 9999)
+                throw std::invalid_argument{"invalid supply target"};
+            const ItemDefinitionId id{key};
+            (void)content.item(id);
+            profile.supplyTargets.emplace(id,value.get<std::uint32_t>());
+        }
+    }
     const auto tutorial = parseTutorial(
         payload.at("tutorial").get<std::string>());
     if (!tutorial.has_value() ||

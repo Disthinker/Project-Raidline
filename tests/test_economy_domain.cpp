@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <vector>
@@ -8,6 +9,7 @@
 #include "alpha_content_ids.h"
 #include "base_construction_domain.h"
 #include "economy_domain.h"
+#include "home_founding_domain.h"
 #include "weapon_ammo_domain.h"
 
 namespace
@@ -160,6 +162,152 @@ TEST(EconomyDomainTest, FullStashKeepsGunAndOneVerticalOpeningAllowsRotatedMater
     EXPECT_EQ(profile.assets.find(output)->definitionId, kWeaponSalvageMaterialId);
     EXPECT_EQ(std::get<StoredAssetLocation>(profile.assets.find(output)->location).origin, expected);
     EXPECT_EQ(profile.assets.find(output)->orientation, ItemOrientation::Degrees90);
+}
+
+TEST(EconomyDomainTest, MerchantFillsPaidStacksThenSplitsOncePerPurchaseInEitherDestination)
+{
+    const auto &content = publishedContentRegistry();
+    const auto &item = content.item(alpha_content::ammunition);
+    for (bool stash : {true, false})
+    {
+        SCOPED_TRACE(stash ? "stash" : "backpack");
+        auto p = makeNewAlphaProfile("merchant-bulk", content);
+        p.assets = AssetRegistry{};
+        const auto bag = p.assets.create(content.item(alpha_content::backpack), EquippedAssetLocation{EquipmentSlotKind::Backpack});
+        const auto target = stash ? ProfileContainerId::stash() : ProfileContainerId::compartment(bag, 0);
+        const auto aid = p.assets.create(item, StoredAssetLocation{target, {0, 0}}, 1, "relief");
+        const auto paid = p.assets.create(item, StoredAssetLocation{target, {1, 0}}, item.maxStackSize - 2);
+        const auto next = p.assets.nextAssetId();
+        const auto before = profileStateFingerprint(p);
+        const auto cash = p.currency;
+        const MerchantTradeCommand buy{item.definitionId, 0, target, item.maxStackSize + 5, item.marketBuyPrice};
+        EXPECT_EQ(queryMerchantLimit(p, content, buy).maximum, cash / item.marketBuyPrice);
+        EXPECT_EQ(profileStateFingerprint(p), before);
+
+        const CommandContext tx{p.revision, "bulk"};
+        const auto receipt = executeEconomy(p, content, buy, tx);
+        ASSERT_TRUE(receipt.succeeded) << receipt.message;
+        EXPECT_EQ(p.revision, tx.expectedRevision + 1);
+        EXPECT_EQ(p.currency, cash - buy.quantity * item.marketBuyPrice);
+        ASSERT_NE(p.assets.find(aid), nullptr);
+        ASSERT_NE(p.assets.find(paid), nullptr);
+        EXPECT_EQ(p.assets.find(aid)->quantity, 1U);
+        EXPECT_EQ(p.assets.find(paid)->quantity, item.maxStackSize);
+        ASSERT_EQ(p.assets.nextAssetId(), next + 2);
+        for (const auto id : {next, next + 1})
+        {
+            const auto *stack = p.assets.find(id);
+            ASSERT_NE(stack, nullptr);
+            EXPECT_EQ(stack->definitionId, item.definitionId);
+            EXPECT_FALSE(stack->reliefBatchId);
+            EXPECT_EQ(stack->quantity, id == next ? item.maxStackSize : 3U);
+            EXPECT_EQ(std::get<StoredAssetLocation>(stack->location).container, target);
+        }
+        const auto after = profileStateFingerprint(p);
+        EXPECT_TRUE(executeEconomy(p, content, buy, tx).alreadyCommitted);
+        EXPECT_EQ(executeEconomy(p, content, buy, {tx.expectedRevision, "stale"}).error, DomainErrorCode::StaleRevision);
+        EXPECT_EQ(profileStateFingerprint(p), after);
+
+        const MerchantTradeCommand sell{item.definitionId, paid, target, 7, item.marketRecyclePrice};
+        EXPECT_EQ(queryMerchantLimit(p, content, sell).maximum, item.maxStackSize);
+        const auto sale = executeEconomy(p, content, sell, {p.revision, "partial"});
+        ASSERT_TRUE(sale.succeeded) << sale.message;
+        EXPECT_EQ(sale.currencyDelta, 7 * item.marketRecyclePrice);
+        EXPECT_EQ(p.currency, cash - buy.quantity * item.marketBuyPrice + 7 * item.marketRecyclePrice);
+        ASSERT_NE(p.assets.find(paid), nullptr);
+        EXPECT_EQ(p.assets.find(paid)->quantity, item.maxStackSize - 7);
+        EXPECT_EQ(p.assets.nextAssetId(), next + 2);
+    }
+}
+
+TEST(EconomyDomainTest, MerchantRejectsOverCapacityWithoutPartiallyFillingOrFallingBackToStash)
+{
+    const auto &content = publishedContentRegistry();
+    auto p = makeNewAlphaProfile("merchant-full", content);
+    const auto &item = content.item(alpha_content::ammunition);
+    const auto bag = firstAsset(p, alpha_content::backpack);
+    ASSERT_NE(bag, 0U);
+    p.assets.findMutable(bag)->location = EquippedAssetLocation{EquipmentSlotKind::Backpack};
+    const auto target = ProfileContainerId::compartment(bag, 0);
+    const auto size = profileContainerSize(p, content, target);
+    for (int y = 0; y < size.height; ++y)
+        for (int x = 0; x < size.width; ++x)
+            static_cast<void>(p.assets.create(item, StoredAssetLocation{target, {x, y}},
+                item.maxStackSize - (x == 0 && y == 0 ? 1U : 0U)));
+    MerchantTradeCommand buy{item.definitionId, 0, target, 1, item.marketBuyPrice};
+    ASSERT_EQ(queryMerchantLimit(p, content, buy).maximum, 1U);
+    const auto before = profileStateFingerprint(p);
+    const CommandContext tx{p.revision, "last-unit"};
+    buy.quantity = 2;
+    EXPECT_FALSE(executeEconomy(p, content, buy, tx).succeeded);
+    EXPECT_EQ(profileStateFingerprint(p), before);
+    buy.quantity = 1;
+    ASSERT_TRUE(executeEconomy(p, content, buy, tx).succeeded);
+    EXPECT_EQ(queryMerchantLimit(p, content, buy).maximum, 0U);
+}
+
+TEST(EconomyDomainTest, MerchantEnforcesDialogCapAndPartialWalletHeadroom)
+{
+    const auto &content = publishedContentRegistry();
+    const auto &item = content.item(alpha_content::ammunition);
+    auto p = makeNewAlphaProfile("merchant-limit", content);
+    const auto stash = ProfileContainerId::stash();
+    p.currency = 1200 * item.marketBuyPrice;
+    const MerchantTradeCommand buy{item.definitionId, 0, stash, 1000, item.marketBuyPrice};
+    ASSERT_EQ(queryMerchantLimit(p, content, buy).maximum, 999U);
+    const auto before = profileStateFingerprint(p);
+    EXPECT_FALSE(executeEconomy(p, content, buy, {p.revision, "too-many"}).succeeded);
+    EXPECT_EQ(profileStateFingerprint(p), before);
+    const auto id = firstAsset(p, item.definitionId);
+    ASSERT_NE(id, 0U);
+    ASSERT_GT(p.assets.find(id)->quantity, 2U);
+    p.currency = std::numeric_limits<std::uint32_t>::max() - 2 * item.marketRecyclePrice;
+    MerchantTradeCommand sale{item.definitionId, id, stash, 3, item.marketRecyclePrice};
+    ASSERT_EQ(queryMerchantLimit(p, content, sale).maximum, 2U);
+    EXPECT_FALSE(executeEconomy(p, content, sale, {p.revision, "no-room"}).succeeded);
+    sale.quantity = 2;
+    ASSERT_TRUE(executeEconomy(p, content, sale, {p.revision, "exact-room"}).succeeded);
+    EXPECT_EQ(p.currency, std::numeric_limits<std::uint32_t>::max());
+    EXPECT_EQ(queryMerchantLimit(p, content, sale).maximum, 0U);
+}
+
+TEST(EconomyDomainTest, MerchantValidatesPricesLocationOwnershipAndQuantity)
+{
+    const auto &content = publishedContentRegistry();
+    const auto &item = content.item(alpha_content::ammunition);
+    const auto stash = ProfileContainerId::stash();
+    auto p = makeNewAlphaProfile("merchant-reject", content);
+    const auto bag = firstAsset(p, alpha_content::backpack);
+    ASSERT_NE(bag, 0U);
+    const auto pocket = ProfileContainerId::compartment(bag, 0);
+    const auto granted = p.assets.create(item, StoredAssetLocation{pocket, {0, 0}}, 2, "aid");
+    const auto paid = firstAsset(p, item.definitionId);
+    ASSERT_NE(paid, 0U);
+    ASSERT_NE(paid, granted);
+    ASSERT_TRUE(validateProfileState(p, content).valid);
+    const auto reject = [&](MerchantTradeCommand cmd) {
+        const auto before = profileStateFingerprint(p);
+        SCOPED_TRACE(cmd.instanceId);
+        const auto limit = queryMerchantLimit(p, content, cmd);
+        EXPECT_EQ(limit.maximum, 0U);
+        EXPECT_FALSE(limit.message.empty());
+        EXPECT_FALSE(executeEconomy(p, content, cmd, {p.revision, "refused"}).succeeded);
+        EXPECT_EQ(profileStateFingerprint(p), before);
+    };
+    reject({item.definitionId, 0, stash, 1, item.marketBuyPrice + 1});
+    reject({item.definitionId, 0, pocket, 1, item.marketBuyPrice});
+    reject({item.definitionId, paid, stash, 1, item.marketRecyclePrice + 1});
+    reject({alpha_content::backpack, bag, stash, 1, content.item(alpha_content::backpack).marketRecyclePrice});
+    p.assets.findMutable(bag)->location = EquippedAssetLocation{EquipmentSlotKind::Backpack};
+    reject({item.definitionId, granted, pocket, 1, item.marketRecyclePrice});
+    reject({item.definitionId, paid, pocket, 1, item.marketRecyclePrice});
+    const auto before = profileStateFingerprint(p);
+    const MerchantTradeCommand zero{item.definitionId, 0, stash, 0, item.marketBuyPrice};
+    EXPECT_FALSE(executeEconomy(p, content, zero, {p.revision, "empty"}).succeeded);
+    const MerchantTradeCommand excess{item.definitionId, paid, stash, p.assets.find(paid)->quantity + 1, item.marketRecyclePrice};
+    EXPECT_FALSE(executeEconomy(p, content, excess, {p.revision, "oversell"}).succeeded);
+    EXPECT_EQ(profileStateFingerprint(p), before);
+
 }
 
 TEST(EconomyDomainTest, FixedSupplyCreatesRealAssetsAndDebitsCurrency)

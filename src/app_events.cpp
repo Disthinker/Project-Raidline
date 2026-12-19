@@ -235,6 +235,8 @@ void App::processEvents()
             event.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
             event.type == SDL_EVENT_WINDOW_RESIZED ||
             event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+            merchant_.cancelPointer();
+            pendingSupplyEvents_.clear();
             raidChalkRoutes_.endStroke();
             raidChalkPress_.cancel();
             fieldIntelligenceTradeUi_.press.cancel();
@@ -260,6 +262,7 @@ void App::processEvents()
             if (deploymentUi_.confirmationKey) deploymentWarningArmed_ = false;
             deploymentUi_.confirmationKey.reset();
         }
+        if (routeNeeds(event)) continue;
         if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && windowHasInputFocus_ &&
             fieldKit_ && (fieldKitPageOpen() || raidFieldKitOpen()) && !pauseMenu_.isOpen() && !profileDetailsAsset_ &&
             !profileContextMenu_ && !inventoryWeaponComponentsOpen_ && !uiPointerPressed_ &&
@@ -279,6 +282,20 @@ void App::processEvents()
             continue;
         }
         if (queueDeploymentKey(event)) continue;
+        // Dispatch in the same queue as clicks so a digit or Return is applied to
+        // the right dialog. Tab and Escape must not also open a game overlay.
+        if (event.type == SDL_EVENT_KEY_DOWN && merchantReady_ && !merchantServices_ &&
+            gameFlow_.state() == GameFlowState::Base && gameFlow_.activeBaseFacility() == BaseFacilityKind::Supply &&
+            !weaponComponentsOpen_ && !inventoryOverlayState_.isOpen() && !pauseMenu_.isOpen() &&
+            !baseSiegeWarningVisible() && !developerWeaponPanelOpen_ && windowHasInputFocus_) {
+            if (!pendingInventoryBarrierAction_ && !profileUiBusy()) {
+                const auto code = SDL_GetKeyFromScancode(event.key.scancode, SDL_KMOD_NONE, false);
+                const bool shift = (event.key.mod & SDL_KMOD_SHIFT) != 0;
+                pendingSupplyEvents_.push_back({UiBaseSupplyEventKind::Key, {}, 0,
+                    code == SDLK_UNKNOWN ? event.key.key : code, event.key.repeat, shift});
+            }
+            continue;
+        }
         input_.handleEvent(event);
         if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
              event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&

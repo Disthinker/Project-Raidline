@@ -6,6 +6,8 @@
 #include "save_repository.h"
 #include "test_temp_directory.h"
 
+#include <algorithm>
+#include <memory>
 #include <gtest/gtest.h>
 
 namespace {
@@ -67,6 +69,46 @@ protected:
         ASSERT_EQ(flow.townSupplyTarget(),6);
     }
 };
+
+TEST_F(HomeTownSupplyFlowTest, SupplyUsesStoryPermissionForBothPhysicalAndManagementEntry)
+{
+    const auto &content=publishedContentRegistry();
+    auto p=makeNewHomeProfile("supply-access",content,kFixedHomeTownLayout);
+    const auto &plot=homePlotDefinitions(kFixedHomeTownLayout).back();
+    ASSERT_TRUE(executeHomeFounding(p,content,plot.id,kFoundingRegion,plot.corePosition,
+        {p.revision,"establish"}).succeeded);
+    p.homeFounding.town.hasPlayerPosition=true;
+    p.homeFounding.town.playerPosition=plot.corePosition;
+    ASSERT_TRUE(SaveRepository(dir.path()).save(p,content.contentVersion()).succeeded);
+    // Exercise both states with the same early inventory and unchanged town progress.
+    const auto supply=BaseFacilityKind::Supply;
+    for (bool unlocked : {false,true}) {
+        auto session=std::make_unique<GameFlow>();
+        GameFlow::MerchantUnlockQuery query=nullptr;
+        if (unlocked) query=[](const ProfileState &) { return true; };
+        session->configurePersistence(dir.path(),query);
+        ASSERT_TRUE(session->continueGame());
+        EXPECT_EQ(session->merchantAvailable(),unlocked);
+        const auto &w=session->baseWorld();
+        const auto &buildings=w.facilities();
+        const auto it=std::find_if(buildings.begin(),buildings.end(),[&](const auto &b){return b.kind==supply;});
+        ASSERT_NE(it,buildings.end());
+        const Vec2 point{it->bounds.position.x+it->bounds.size.x/2,
+                         it->bounds.position.y+it->bounds.size.y+45};
+        const auto size=w.playerSize();
+        ASSERT_TRUE(session->baseWorld().restorePlayerBody(
+            {point.x-size.x/2,point.y-size.y/2},{1,0},0,0));
+        ASSERT_EQ(w.interactableFacility(),supply);
+        BaseInput input;
+        input.interactPressed=input.interactJustPressed=true;
+        session->updateBase(input,0.016F);
+        EXPECT_EQ(session->activeBaseFacility()==supply,unlocked);
+        session->closeBaseFacility();
+        EXPECT_EQ(session->openBaseFacilityForManagement(supply),unlocked);
+        session->closeBaseFacility();
+        EXPECT_TRUE(session->openBaseFacilityForManagement(BaseFacilityKind::Storage));
+    }
+}
 
 TEST_F(HomeTownSupplyFlowTest, WheelSelectsOnlyLegalTargetsAndCancelsUnfinishedStack)
 {

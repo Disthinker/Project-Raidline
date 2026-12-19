@@ -75,10 +75,7 @@ TEST(HomeFoundingTest, FixedTownFoodTransferAndClearanceSurviveReloadWithoutAWea
     ASSERT_FALSE(homeTownDeliverFood(profile,content).succeeded);
     EXPECT_FALSE(homeTownExpeditionReady(profile));
     const auto beforeAttempt=profileStateFingerprint(profile);
-    EXPECT_FALSE(executeEconomy(profile,content,PurchaseCommand{alpha_content::pistol,1},
-        {profile.revision,"early-purchase"}).succeeded);
-    EXPECT_FALSE(executeEconomy(profile,content,PurchaseCommand{alpha_content::ammunition,1},
-        {profile.revision,"early-rounds"}).succeeded);
+    // This is the independent relief rule. Trading permissions belong to the facility.
     EXPECT_FALSE(isReliefEligible(profile,content));
     EXPECT_EQ(beforeAttempt,profileStateFingerprint(profile));
     auto &town=profile.homeFounding.town;

@@ -1,4 +1,5 @@
 #include "app.h"
+#include "ui_field_item_info.h"
 #include <algorithm>
 #include <fmt/core.h>
 
@@ -12,6 +13,121 @@ const char *tabName(Tab tab) {
     default: return "MAINT.";
     }
 }
+}
+
+namespace {
+MerchantTradeCommand merchantOrder(const UiMerchant::Request &r)
+{
+    return {r.definition, r.instance, r.stash ? ProfileContainerId::stash()
+                                             : ProfileContainerId::compartment(r.owner, 0),
+            r.quantity, r.unitPrice};
+}
+
+std::string merchantReason(const MerchantLimit &limit, UiLanguage language)
+{
+    if (language == UiLanguage::SimplifiedChinese) return limit.message;
+    if (limit.message == "单次数量上限") return "Maximum 999";
+    if (limit.message == "资金不足") return "Insufficient funds";
+    if (limit.message == "库存上限") return "Not enough items";
+    if (limit.message == "仓库空间不足") return "Stash full";
+    if (limit.message == "背包空间不足") return "Backpack full";
+    if (limit.message == "资金已达上限") return "Wallet full";
+    if (limit.error == DomainErrorCode::StaleRevision) return "Select again to refresh the price";
+    return "Trade unavailable";
+}
+}
+
+UiMerchant::View App::merchantView()
+{
+    const auto &p = gameSession_.profile();
+    const auto lang = uiTextRenderer_.language();
+    if (!merchantProjection_ || merchantProjection_->revision != p.revision ||
+        merchantProjection_->profile != p.profileId || merchantProjection_->language != lang)
+        merchantProjection_ = projectUiMerchant(p, publishedContentRegistry(), lang);
+
+    return {*merchantProjection_, [this, lang](const UiMerchant::Request &r) -> UiMerchant::Limit {
+        const auto &live = gameSession_.profile();
+        if (r.revision != live.revision)
+            return {0, lang == UiLanguage::SimplifiedChinese ? "物品已变动，请重新选择" : "Select again"};
+        const auto limit = queryMerchantLimit(live, publishedContentRegistry(), merchantOrder(r));
+        return {limit.maximum, merchantReason(limit, lang)};
+    }, profileUiBusy()};
+}
+
+void App::returnToMerchant()
+{
+    merchantServices_ = false;
+    merchant_.cancelPointer();
+    pendingSupplyEvents_.clear();
+    supplyUi_.reset();
+    supplyRowsRevision_.reset();
+    uiMessage_.clear();
+    input_.suppressPrimaryPointerUntilRelease();
+}
+
+void App::handleMerchantAction(const UiMerchant::Result &result)
+{
+    using Action = UiMerchant::Action;
+    switch (result.action) {
+    case Action::None:
+        return;
+    case Action::Close:
+        gameFlow_.closeBaseFacility();
+        resetBaseSupplyUi();
+        uiMessage_.clear();
+        input_.suppressPrimaryPointerUntilRelease();
+        return;
+    case Action::Services:
+        merchantServices_ = true;
+        merchant_.cancelPointer();
+        supplyUi_.selectTab(Tab::Maintenance);
+        uiMessage_.clear();
+        refreshBaseSupplyRows(true);
+        return;
+    case Action::Trade:
+        break;
+    }
+
+    const auto &r = result.request;
+    const auto &p = gameSession_.profile();
+    const bool zh = uiTextRenderer_.language() == UiLanguage::SimplifiedChinese;
+    if (!merchantProjection_ || merchantProjection_->profile != p.profileId || r.revision != p.revision) {
+        merchant_.finish(false, zh ? "物品已变动，请重新选择" : "Select again");
+        return;
+    }
+    // Submit once for the entire order. Only a successful persistence receipt can
+    // close the dialog and expose new funds or a changed inventory to the player.
+    submitProfileUi<EconomyReceipt>(EconomyCommand{merchantOrder(r)}, nextProfileTransactionId("merchant"),
+        [this, zh](const EconomyReceipt &receipt) {
+            const auto failure = zh ? "交易未完成，请检查存档后重试" : "Trade failed. Check save and retry.";
+            merchant_.finish(receipt.succeeded, receipt.succeeded ? "" : failure);
+            merchantProjection_.reset();
+            supplyRowsRevision_.reset();
+            if (!receipt.alreadyCommitted)
+                gameAudio_.play(receipt.succeeded ? SoundEventId::UiConfirm : SoundEventId::UiDeny);
+        });
+}
+
+bool App::drawMerchantItem(const UiMerchantItem &item, SDL_FRect bounds)
+{
+    const auto &content = publishedContentRegistry();
+    const auto &def = content.item(item.definition);
+    const auto *assembled = item.instance && def.weaponUse
+        ? gunsmithArt_.sprite(renderer_, gameSession_.profile(), content, item.instance) : nullptr;
+    const auto *image = assembled ? &assembled->texture : inventoryIconFor(item.definition);
+    if (!image || !image->valid()) return false;
+    if (ui_field_item_info::drawGridIcon(renderer_,image->get(),def,bounds,static_cast<int>(item.orientation))) return true;
+    const auto source = assembled ? assembled->content : image->contentBounds();
+    const auto fit = fitInventoryTexture(source.w, source.h, {bounds.x, bounds.y, bounds.w, bounds.h},
+                                         item.orientation, 0.F);
+    const SDL_FRect dest{fit.x, fit.y, fit.width, fit.height};
+    SDL_ScaleMode prior{};
+    SDL_GetTextureScaleMode(image->get(), &prior);
+    SDL_SetTextureScaleMode(image->get(), SDL_SCALEMODE_NEAREST);
+    const bool drawn=SDL_RenderTextureRotated(renderer_, image->get(), &source, &dest,
+                                    90.0 * static_cast<int>(item.orientation), nullptr, SDL_FLIP_NONE);
+    SDL_SetTextureScaleMode(image->get(), prior);
+    return drawn;
 }
 
 void App::refreshBaseSupplyRows(bool force) {
@@ -34,6 +150,9 @@ void App::refreshBaseSupplyRows(bool force) {
     }
 }
 void App::resetBaseSupplyUi() {
+    merchant_.reset();
+    merchantServices_ = false;
+    merchantProjection_.reset();
     supplyUi_.reset(); pendingSupplyEvents_.clear(); supplyRows_.clear(); supplyRowsRevision_.reset();
     if (weaponComponentsOpen_) resetWeaponComponentsUi();
     weaponComponentsOpen_ = false;
@@ -44,6 +163,19 @@ void App::handleBaseSupplyEvent(const UiBaseSupplyEvent &event) {
         inventoryOverlayState_.isOpen() || pauseMenu_.isOpen() || !windowHasInputFocus_) {
         supplyUi_.press.reset(); return;
     }
+    if (merchantReady_ && !merchantServices_) {
+        if (event.kind == UiBaseSupplyEventKind::Key) {
+            handleMerchantAction(merchant_.key(merchantView(), event.key, event.repeat, event.shift));
+        } else {
+            using Pointer = UiMerchant::Pointer;
+            const auto kind = event.kind == UiBaseSupplyEventKind::Down ? Pointer::Down :
+                              event.kind == UiBaseSupplyEventKind::Up ? Pointer::Up :
+                              event.kind == UiBaseSupplyEventKind::Move ? Pointer::Move : Pointer::Wheel;
+            handleMerchantAction(merchant_.pointer(merchantView(), {kind, event.position, event.pageDelta}));
+        }
+        return;
+    }
+    if (event.kind == UiBaseSupplyEventKind::Key) return;
     if (weaponComponentsOpen_) {
         const auto kind = event.kind == UiBaseSupplyEventKind::Down ? UiComponentEventKind::Down :
             event.kind == UiBaseSupplyEventKind::Up ? UiComponentEventKind::Up :
@@ -65,6 +197,7 @@ void App::handleBaseSupplyEvent(const UiBaseSupplyEvent &event) {
         return;
     }
     auto hit = hitUiBaseSupply(event.position, supplyUi_, supplyRows_);
+    if (merchantServices_ && hit && hit->control == Control::Tab) hit.reset();
     if (hit && hit->control == Control::Main && supplyUi_.tab == Tab::Maintenance && gameSession_.profile().gunsmithMaintenanceJob) {
         const auto *held=gameSession_.profile().assets.find(gameSession_.profile().gunsmithMaintenanceJob->weaponAssetId);
         if (held) hit->key=UiBaseSupplyKey{held->definitionId,held->instanceId};
@@ -83,6 +216,7 @@ void App::handleBaseSupplyEvent(const UiBaseSupplyEvent &event) {
     case Control::Previous: supplyUi_.page(-1, supplyRows_.size()); uiMessage_.clear(); break;
     case Control::Next: supplyUi_.page(1, supplyRows_.size()); uiMessage_.clear(); break;
     case Control::Close:
+        if (merchantServices_) { returnToMerchant(); break; }
         gameFlow_.closeBaseFacility(); resetBaseSupplyUi(); uiMessage_.clear(); input_.suppressPrimaryPointerUntilRelease(); break;
     case Control::Components:
         supplyUi_.selection.reset(); openWeaponComponentsUi(); weaponComponentsOpen_ = true; break;
@@ -132,11 +266,11 @@ void App::executeBaseSupplyAction() {
 
 void App::renderBaseSupplyImage(const ItemDefinitionId &id, const SDL_FRect &bounds) {
     const auto &d = publishedContentRegistry().item(id);
-    if (d.smokeUse || d.fireZoneUse || d.alarmUse) {
+    const Texture *texture = inventoryIconFor(id);
+    if (!texture && (d.smokeUse || d.fireZoneUse || d.alarmUse)) {
         renderAreaThrowableIcon(d, bounds, 255);
         return;
     }
-    const Texture *texture = inventoryIconFor(id);
     if (texture && texture->valid()) {
         const auto source = texture->contentBounds();
         const auto fit = fitInventoryTexture(source.w, source.h, {bounds.x, bounds.y, bounds.w, bounds.h}, ItemOrientation::Degrees0, 1);
@@ -151,6 +285,14 @@ void App::renderBaseSupplyImage(const ItemDefinitionId &id, const SDL_FRect &bou
 }
 
 void App::renderBaseSupply() {
+    if (merchantReady_ && !merchantServices_) {
+        if (merchant_.draw(merchantView(), [this](const UiMerchantItem &item, SDL_FRect rect) {
+                return drawMerchantItem(item, rect);
+            })) return;
+        SDL_Log("Merchant render failed, using standard supply and recovery");
+        merchantReady_ = false;
+        resetBaseSupplyUi();
+    }
     refreshBaseSupplyRows();
     const auto &p = gameSession_.profile(); const auto &c = publishedContentRegistry();
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
@@ -166,12 +308,15 @@ void App::renderBaseSupply() {
     };
     text({64,88,520,34},"SUPPLY & RECOVERY",22);
     text({760,92,310,26},fmt::format("CURRENCY {}",p.currency),16,UiTextAlign::Right);
-    button(Control::Close,"CLOSE SUPPLY");
+    const bool zh = uiTextRenderer_.language() == UiLanguage::SimplifiedChinese;
+    button(Control::Close, merchantServices_ ? (zh ? "返回商店" : "Back to shop") : "CLOSE SUPPLY");
     const auto operations = projectBaseOperations(p.baseResources,c.baseOperations(),previewBaseRationPolicy(p).dailyDemand);
     const char *tier = operations.tier == BaseOperationalTier::Supported ? "SUPPORTED" : operations.tier == BaseOperationalTier::Stable ? "STABLE" : operations.tier == BaseOperationalTier::Strained ? "STRAINED" : "CRITICAL";
     constexpr const char *resources[]{"FOOD","HYGIENE","MORALE","SECURITY"};
     text({648,148,568,22},fmt::format("BASE OPERATIONS {} | LIMITING {}",tier,resources[static_cast<std::size_t>(operations.limitingResource)]),12,UiTextAlign::Right);
-    for (std::size_t i=0;i<3;++i) renderFoundationButton(3220+static_cast<int>(i),uiBaseSupplyTabRect(i),tabName(static_cast<Tab>(i)),true,false,static_cast<std::size_t>(supplyUi_.tab)==i,{},14);
+    if (merchantServices_)
+        text({64,140,548,36}, zh ? "维修与其他服务" : "Maintenance and services", 17);
+    else for (std::size_t i=0;i<3;++i) renderFoundationButton(3220+static_cast<int>(i),uiBaseSupplyTabRect(i),tabName(static_cast<Tab>(i)),true,false,static_cast<std::size_t>(supplyUi_.tab)==i,{},14);
     const auto first=supplyUi_.currentPage()*kUiBaseSupplyPageSize;
     for (std::size_t i=0;i<kUiBaseSupplyPageSize && first+i<supplyRows_.size();++i) {
         const auto &row=supplyRows_[first+i]; const auto box=uiBaseSupplyRowRect(i);
@@ -222,7 +367,8 @@ void App::renderBaseSupply() {
     button(Control::Main,action,enabled,supplyUi_.tab==Tab::Recycle);
     button(Control::Relief,supplyReliefEligible_?"CLAIM RELIEF BATCH":"RELIEF NOT REQUIRED",supplyReliefEligible_);
     button(Control::Components,"WEAPON COMPONENTS");
-    renderFinalFeedback({540,608,676,48},uiMessage_.empty()?"SELECTING DOES NOT TRADE | ESC CLOSE":uiMessage_,12);
+    renderFinalFeedback({540,608,676,48},uiMessage_.empty() ? (merchantServices_ ? (zh ? "Esc 返回商店" : "Esc to shop") :
+        "SELECTING DOES NOT TRADE | ESC CLOSE") : uiMessage_,12);
     if (weaponComponentsOpen_) renderWeaponComponents();
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
 }

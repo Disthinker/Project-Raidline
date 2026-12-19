@@ -35,6 +35,10 @@ struct UiFinalContainersTestAccess {
         a.playerAtlas_ = loadPlayerAtlas(renderer, assets);
         ASSERT_TRUE(a.playerAtlas_.valid());
     }
+    // These pixel checks need the same definition-keyed inventory art as the client.
+    static void loadInventoryArt(App &a) {
+        ASSERT_TRUE(a.loadTextures()) << SDL_GetError();
+    }
     static void detach(App &a) {
         a.releaseRenderResources();
         a.renderer_ = nullptr;
@@ -472,7 +476,7 @@ TEST_F(UiFinalContainersTest, OrdinaryBayStorageGraysOnFirstOpenAndOnlyLabelsLas
     trace("ordinary-empty.png");
 }
 
-TEST_F(UiFinalContainersTest, KnownBagItemsShowOneTitleBottomRightUsesOrStackAndBottomCondition) {
+TEST_F(UiFinalContainersTest, KnownBagItemsHideTitlesAndKeepBottomRightUsesOrStackAndBottomCondition) {
     const auto bag = equippedAsset(profile(), EquipmentSlotKind::Backpack);
     ASSERT_TRUE(bag);
     const auto pocket = ProfileContainerId::compartment(*bag, 0);
@@ -490,6 +494,7 @@ TEST_F(UiFinalContainersTest, KnownBagItemsShowOneTitleBottomRightUsesOrStackAnd
     ASSERT_TRUE(validateProfileState(profile(), content).valid);
     ASSERT_NO_FATAL_FAILURE(deployAndEnterScene());
     ASSERT_NO_FATAL_FAILURE(attach(kUiWindowSizes.front()));
+    ASSERT_NO_FATAL_FAILURE(A::loadInventoryArt(*app));
     ASSERT_NO_FATAL_FAILURE(A::enableFieldKit(*app));
     tap(SDL_SCANCODE_TAB);
     const auto cell = [&](AssetInstanceId id) -> SDL_FRect {
@@ -508,14 +513,14 @@ TEST_F(UiFinalContainersTest, KnownBagItemsShowOneTitleBottomRightUsesOrStackAnd
     for (const auto language : {UiLanguage::SimplifiedChinese, UiLanguage::English}) {
         A::language(*app, language);
         ASSERT_NO_FATAL_FAILURE(drawRaidKit(false));
-        // Only for text/counter regression. The gun and medical icon are
-        // placeholders and must not stand in for reviewed item art.
         trace(language==UiLanguage::SimplifiedChinese
-            ? "internal-placeholder-bag-zh.png" : "internal-placeholder-bag-en.png");
+            ? "known-bag-zh.png" : "known-bag-en.png");
         for (auto id : {kit, used, single, stack, helmet}) {
             const auto b = cell(id);
             ASSERT_GE(b.w, 32.F);
-            EXPECT_GT(ink({b.x+1,b.y,b.w-2,14}), 0);
+            // No permanent item name in either language. The stack and
+            // durability assertions below also guard against a blank panel.
+            EXPECT_EQ(ink({b.x+1,b.y,b.w-2,14}), 0);
         }
         const auto oneUse = number(cell(used)), twoBottles = number(cell(stack));
         EXPECT_GT(std::count(oneUse.begin(), oneUse.end(), 1U), 0);
@@ -558,6 +563,7 @@ TEST_F(UiFinalContainersTest, TownKitRechecksShelfAndReturnsOnlyTheDraggedStack)
     stand(townSupplyPoint(0));
     ASSERT_EQ(flow.townSupplyTarget(),0);
     ASSERT_NO_FATAL_FAILURE(attach(kUiWindowSizes.front()));
+    ASSERT_NO_FATAL_FAILURE(A::loadInventoryArt(*app));
     ASSERT_NO_FATAL_FAILURE(A::enableFieldKit(*app));
     A::language(*app,UiLanguage::SimplifiedChinese);
     tap(SDL_SCANCODE_TAB);

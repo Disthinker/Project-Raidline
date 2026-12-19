@@ -25,11 +25,11 @@ bool inside(SDL_FRect b,SDL_FRect v) {
 // Same 12-pixel strike as the kit. Only the text is fitted; item coordinates
 // and pointer space never change. No ellipsis or truncation of a distinguishing suffix.
 constexpr float minimumScale=.75f;
-void label(SDL_Renderer* r,UiTextRenderer& text,std::string_view name,SDL_FRect b,bool right) {
+void label(SDL_Renderer* r,UiTextRenderer& text,std::string_view name,SDL_FRect b) {
     const float width=text.measure(name,12);
     if(width<=0 || b.w<width*minimumScale) return;
     const float scale=std::min({1.f,b.w/width,b.h/12.f});
-    const float x=right?b.x+b.w-std::ceil(width*scale):b.x;
+    const float x=b.x+b.w-std::ceil(width*scale);
     float sx{},sy{};
     SDL_GetRenderScale(r,&sx,&sy);
     SDL_Rect old{};
@@ -50,14 +50,39 @@ void label(SDL_Renderer* r,UiTextRenderer& text,std::string_view name,SDL_FRect 
 }
 } // namespace
 
-Known project(const AssetRecord& asset,const ItemDefinition& def,std::string name,
+Known project(const AssetRecord& asset,const ItemDefinition& def,
               std::optional<unsigned> shortfall) {
-    Known item{std::move(name),{},{},shortfall};
+    Known item{{},{},shortfall};
     if(def.maximumCharges) item.count=asset.remainingCharges;
     else if(asset.quantity>1) item.count=asset.quantity;
     if(asset.currentMaximumDurability)
         item.durability=static_cast<float>(asset.currentDurability)/static_cast<float>(asset.currentMaximumDurability);
     return item;
+}
+
+bool retiredInventoryArt(const ItemDefinition& def) {
+    const auto& path=def.inventoryTexturePath;
+    return path.ends_with("item_medkit_basic_v1_128x128.png") ||
+           path.ends_with("item_rifle_basic_v1_256x128.png") ||
+           path.ends_with("item_cola_basic_v1_64x64.png");
+}
+
+bool drawGridIcon(SDL_Renderer* r,SDL_Texture* tex,const ItemDefinition& def,SDL_FRect area,int turns) {
+    if(!tex || def.weaponUse || def.weaponComponent ||
+       tex->w!=inventoryCellPixels*def.inventoryWidthCells || tex->h!=inventoryCellPixels*def.inventoryHeightCells) return false;
+    const bool rotated=(turns&1)!=0;
+    const float available=std::min(area.w/(rotated?tex->h:tex->w),area.h/(rotated?tex->w:tex->h));
+    // A 45-unit storage slot adds breathing room, not an extra magnification step.
+    const float scale=std::min(3.f,std::floor(available));
+    if(scale<1) return false;
+    const float w=scale*tex->w, h=scale*tex->h;
+    const SDL_FRect dst{std::round(area.x+(area.w-w)*.5f),std::round(area.y+(area.h-h)*.5f),w,h};
+    SDL_ScaleMode previous{};
+    SDL_GetTextureScaleMode(tex,&previous);
+    SDL_SetTextureScaleMode(tex,SDL_SCALEMODE_NEAREST);
+    const bool drawn=SDL_RenderTextureRotated(r,tex,nullptr,&dst,90.*turns,nullptr,SDL_FLIP_NONE);
+    SDL_SetTextureScaleMode(tex,previous);
+    return drawn;
 }
 
 Layout layout(UiTextRenderer& text,SDL_FRect b,const Known& item) {
@@ -67,13 +92,9 @@ Layout layout(UiTextRenderer& text,SDL_FRect b,const Known& item) {
     const float left=b.x+2, right=b.x+b.w-2, bottom=b.y+b.h-2;
     const float rail=item.durability?3.f:0.f;
     const float h=12;
-    const auto w=text.measure(item.name,12);
-    const bool narrow=mark && w*minimumScale>right-left-8;
-    const float titleWidth=narrow?b.w-5:right-left-(mark?8.f:0.f);
-    out.title={narrow?b.x+1:left,b.y+2,std::min(titleWidth,w),h};
-    if(mark) out.badge=narrow?SDL_FRect{b.x+b.w-4,b.y+2,3,8}:SDL_FRect{right-6,b.y+2,6,8};
+    if(mark) out.badge={right-6,b.y+2,6,8};
     if(item.durability) out.rail={left,bottom-2,right-left,2};
-    out.fits=w>0 && w*minimumScale<=titleWidth;
+    out.fits=true;
     if(item.count) {
         const auto digits=std::to_string(*item.count);
         const float valueWidth=text.measure(digits,12);
@@ -81,10 +102,7 @@ Layout layout(UiTextRenderer& text,SDL_FRect b,const Known& item) {
         out.counter={right-cw,bottom-rail-h,cw,h};
         out.fits=out.fits && cw>=minimumScale*valueWidth;
     }
-    // Retain the full centre for the icon; only the tight lower-right digit
-    // backing can overlap it. The name and condition rail are always outside.
-    const float top=out.title.y+h+1;
-    out.art={b.x+1,top,b.w-2,bottom-top-rail};
+    out.art=b;
     return out;
 }
 
@@ -95,7 +113,6 @@ void detail::overlay(SDL_Renderer* r,UiTextRenderer& text,const Known& item,cons
     SDL_BlendMode blend{};
     SDL_GetRenderDrawBlendMode(r,&blend);
     SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);
-    if(inside(l.title,v)) label(r,text,item.name,l.title,false);
     if(inside(l.badge,v)) {
         const auto a=l.badge;
         const float side=a.w<4?1.f:2.f;
@@ -107,7 +124,7 @@ void detail::overlay(SDL_Renderer* r,UiTextRenderer& text,const Known& item,cons
     if(item.count && inside(l.counter,v)) {
         const auto c=l.counter;
         rect(r,{c.x-1,c.y-1,c.w+2,c.h+2},{23,22,20,213});
-        label(r,text,std::to_string(*item.count),c,true);
+        label(r,text,std::to_string(*item.count),c);
     }
     if(item.durability && std::isfinite(*item.durability) && l.rail.w>0) {
         auto track=l.rail;
@@ -116,7 +133,7 @@ void detail::overlay(SDL_Renderer* r,UiTextRenderer& text,const Known& item,cons
         track.w=std::round(track.w*f);
         rect(r,track,f<.25f?SDL_Color{240,143,127,255}:SDL_Color{134,160,153,255});
     }
-    // A cut edge gets a short centre stroke, never a second title or corner badge.
+    // A cut edge gets a short centre stroke, never a second corner badge.
     if(v.h>=14) {
         const float y=std::floor(v.y+v.h*.5f)-3;
         if(v.x>b.x) rect(r,{v.x,y,1,6},paper);

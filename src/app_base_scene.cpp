@@ -342,7 +342,9 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
         constexpr float cellSize{22.0F};
         const auto &id=asset->definitionId.value();
         const bool provision=survivalArt_ && (id=="item.loot.canned_meal" || id=="item.loot.sealed_water");
-        const Vec2 drawSize = provision ? Vec2{32,32} : definition.basePlacement.has_value()
+        const auto worldIcon=catalogWorldIcons_.find(asset->definitionId);
+        const bool looseSupply=worldIcon!=catalogWorldIcons_.end() && definition.category==ItemCategory::Loot;
+        const Vec2 drawSize = provision ? Vec2{32,32} : (definition.basePlacement.has_value() || looseSupply)
             ? orientedSize(definition.worldRenderSize, asset->orientation)
             : Vec2{
                   static_cast<float>(footprint.width) * cellSize,
@@ -352,6 +354,23 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
             ground.position.y - drawSize.y * 0.5F,
             drawSize.x,
             drawSize.y};
+        const auto drawLoose=[&](SDL_FRect area) {
+            if (provision && survivalArt_->item(renderer_,id,area)) return;
+            if (looseSupply) {
+                auto *tex=worldIcon->second.get();
+                SDL_SetTextureScaleMode(tex,SDL_SCALEMODE_NEAREST);
+                if (static_cast<int>(asset->orientation)%2) {
+                    const auto delta=(area.w-area.h)/2.f;
+                    area.x+=delta;
+                    area.y-=delta;
+                    std::swap(area.w,area.h);
+                }
+                SDL_RenderTextureRotated(renderer_,tex,nullptr,&area,
+                    90.0*static_cast<int>(asset->orientation),nullptr,SDL_FLIP_NONE);
+                return;
+            }
+            renderProfileAsset(*asset,area,cellSize,255,false,false);
+        };
         if (walkingView && !definition.basePlacement) {
             const Rect footprint{{bounds.x - 5, bounds.y - 5}, {bounds.w + 10, bounds.h + 10}};
             static_cast<void>(raidVisibilityV6_.drawItem(renderer_, footprint, [&](const SDL_FRect &area) {
@@ -359,8 +378,7 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
                 SDL_RenderFillRect(renderer_, &area);
                 const float sx = area.w / footprint.size.x, sy = area.h / footprint.size.y;
                 const SDL_FRect item{area.x + 5*sx, area.y + 5*sy, bounds.w*sx, bounds.h*sy};
-                if (!provision || !survivalArt_->item(renderer_,id,item))
-                    renderProfileAsset(*asset, item, cellSize, 255, false, false);
+                drawLoose(item);
             }));
             continue;
         }
@@ -381,8 +399,7 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
                 halo.w + 6.0F, halo.h + 6.0F};
             SDL_RenderRect(renderer_, &outer);
         }
-        if (!provision || !survivalArt_->item(renderer_,id,bounds))
-            renderProfileAsset(*asset, bounds, cellSize, 255, false, false);
+        drawLoose(bounds);
     }
 
     if (walkingView && world.layout().layoutVersion==kFixedHomeTownLayout &&
@@ -755,7 +772,8 @@ void App::renderBaseWorldInteractionHud()
         !townPrompt.empty() && (prompt.empty() || gameFlow_.townSupplyContext()))
         prompt = supplyTarget>=0 && supplyTarget!=6 &&
             visibleWeaponOptic()==WeaponOpticMode::None ? std::string{} : townPrompt;
-    else if (const auto facility = world.interactableFacility(); prompt.empty() && facility)
+    else if (const auto facility = world.interactableFacility(); prompt.empty() && facility &&
+        (*facility != BaseFacilityKind::Supply || gameFlow_.merchantAvailable()))
         prompt = fmt::format(fmt::runtime(zh ? "E · 打开 {}" : "E · Open {}"),
             uiBaseFacilityShortName(*facility, uiTextRenderer_.language()));
     if (!prompt.empty())

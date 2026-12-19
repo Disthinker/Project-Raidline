@@ -41,6 +41,7 @@ raidline_add_tests(BaseDefensePerformanceTest raidline::services TIMED SOURCES t
 
 raidline_add_tests(BaseDomainTests raidline::domain SOURCES
     tests/test_economy_domain.cpp
+    tests/test_town_needs.cpp
     tests/test_base_resource_domain.cpp
     tests/test_base_population_domain.cpp
     tests/test_base_resident_medical_domain.cpp
@@ -86,12 +87,17 @@ raidline_add_tests(BaseUiTests raidline::sdl_client SOURCES
     tests/test_base_siege_ui.cpp
     tests/test_fortification_build_ui.cpp
     tests/test_ui_base_supply.cpp
+    tests/test_merchant_app.cpp
+    tests/test_ui_town_needs.cpp
+    tests/test_ui_merchant.cpp
+    tests/test_ui_merchant_projection.cpp
     tests/test_ui_base_medical.cpp
     tests/test_ui_base_workshop.cpp
     tests/test_ui_base_dormitory.cpp
     tests/test_ui_base_allocation.cpp
     tests/test_ui_regional_operations.cpp
     tests/test_ui_base_management.cpp)
+add_dependencies(BaseUiTests raidline_player_motion_assets)
 
 raidline_add_tests(ClientUiTests raidline::sdl_client SOURCES
     tests/test_input_system.cpp
