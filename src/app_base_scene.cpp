@@ -152,6 +152,10 @@ void App::renderBaseOutdoorGeometry(Rect visible, bool terrainOnly)
 
     for (const RaidOutdoorPropSnapshot &prop : projection.props)
     {
+        // The fixed town paints its patrol car with the station art. Keep
+        // the original prop for collision, observation and the tactical map.
+        if (layout.layoutVersion==kFixedHomeTownLayout && prop.kind==RaidOutdoorPropKind::Car &&
+            survivalArt_) continue;
         const SDL_FRect bounds{prop.bounds.position.x, prop.bounds.position.y,
                                prop.bounds.size.x, prop.bounds.size.y};
         switch (prop.kind)
@@ -708,15 +712,15 @@ void App::renderBaseWorldInteractionHud()
     if (supplyTarget>=0 && !tacticalMapOpen_ && !inventoryOverlayState_.isOpen() &&
         visibleWeaponOptic()==WeaponOpticMode::None) {
         using namespace ui_raid_search;
-        // Native visual bounds in the 334 x 273 store. The two fixtures on
-        // either side of an aisle have separate approach points.
-        static constexpr std::array<SDL_FRect,12> bounds{{
+        // Native visual bounds per interior. Only r5's fourth safe is actionable.
+        static constexpr std::array<SDL_FRect,kTownPoliceGun+1> bounds{{
             {73,159,18,61},{134,159,18,61},{69,106,46,48},{219,167,27,58},
             {22,19,41,47},{121,19,45,44},{132,94,28,43},
-            {38,13,109,59},{284,37,23,27},{92,99,48,48},{44,104,48,48},{227,7,48,48}
+            {38,13,109,59},{284,37,23,27},{92,99,48,48},{44,104,48,48},{227,7,48,48},
+            {351,65,38,42},{519,53,18,44}
         }};
-        static constexpr std::array<std::string_view,12> labels{
-            "左侧货架","右侧货架","冷柜","收银台","纸箱","仓储架","仓门","厨房柜","床头柜","五金架","衣架","员工柜"};
+        static constexpr std::array<std::string_view,kTownPoliceGun+1> labels{
+            "左侧货架","右侧货架","冷柜","收银台","纸箱","仓储架","仓门","厨房柜","床头柜","五金架","衣架","员工柜","文件柜","枪柜"};
         const auto &s=gameSession_.profile().homeFounding.town.supply;
         const auto i=static_cast<std::size_t>(supplyTarget);
         const bool door=i==6;
@@ -724,17 +728,22 @@ void App::renderBaseWorldInteractionHud()
         const auto p=world.playerPosition(), size=world.playerSize();
         const SDL_FRect avatar{origin.x+p.x,origin.y+p.y-18,size.x,size.y+18};
         const SDL_FRect viewport{0,0,float(kWindowWidth),float(kWindowHeight)};
-        const Choice choice{i+1,door?Action::Pick:Action::Search};
+        const auto action=[&](std::size_t index) {
+            if (index==6) return Action::Pick;
+            return index==kTownPoliceGun && !s.opened[index] ? Action::Unlock : Action::Search;
+        };
+        const Choice choice{i+1,action(i)};
         std::vector<Row> rows;
         for (const int target:gameFlow_.townSupplyTargets()) {
             const auto j=static_cast<std::size_t>(target);
             const auto &b=bounds[j];
-            Row row{{j+1,j==6?Action::Pick:Action::Search},
+            Row row{{j+1,action(j)},
                 {origin.x+2*b.x,origin.y+2*b.y,2*b.w,2*b.h},labels[j]};
             if (j==6) row.missingTool=!gameSession_.raidLockpickCarried();
-            else {
-                row.emptiedByTransfer=s.known[j] && s.empty(j);
-                row.state=!s.opened[j]?SearchState::Unsearched:!s.known[j]?SearchState::Incomplete:
+            else if (row.choice.action==Action::Search) {
+                const bool complete=townSupplyNextUnknown(s,target)<0;
+                row.emptiedByTransfer=complete && s.empty(j);
+                row.state=!s.opened[j]?SearchState::Unsearched:!complete?SearchState::Incomplete:
                     row.emptiedByTransfer?SearchState::Empty:SearchState::Remaining;
             }
             rows.push_back(row);
@@ -746,8 +755,8 @@ void App::renderBaseWorldInteractionHud()
         drawWorld(renderer_,uiTextRenderer_,rows,choice,viewport,avatar,
                   {failure>0.F?Phase::Failed:progress>0.F?Phase::Holding:Phase::Idle,
                    progress,failure>0.F?.55F-failure:gameFlow_.townSupplyElapsed(),false});
-        if (!door && progress>0.F) {
-            const auto &def=publishedContentRegistry().item(ItemDefinitionId{std::string{townSupplyItemId(supplyTarget)}});
+        if (choice.action==Action::Search && progress>0.F) {
+            const auto &def=publishedContentRegistry().item(ItemDefinitionId{std::string{townSupplyItemId(townSupplyNextUnknown(s,supplyTarget))}});
             const auto shape=inventoryFootprint(def,ItemOrientation::Degrees0);
             const SDL_FRect slot{avatar.x+size.x+22,avatar.y,52.F*shape.width,52.F*shape.height};
             drawUnknown(renderer_,slot,viewport,true,gameFlow_.townSupplyElapsed(),false);
@@ -771,6 +780,7 @@ void App::renderBaseWorldInteractionHud()
     if (const auto townPrompt = gameFlow_.townInteractionPrompt();
         !townPrompt.empty() && (prompt.empty() || gameFlow_.townSupplyContext()))
         prompt = supplyTarget>=0 && supplyTarget!=6 &&
+            !(supplyTarget==kTownPoliceGun && !gameSession_.profile().homeFounding.town.supply.opened[supplyTarget]) &&
             visibleWeaponOptic()==WeaponOpticMode::None ? std::string{} : townPrompt;
     else if (const auto facility = world.interactableFacility(); prompt.empty() && facility &&
         (*facility != BaseFacilityKind::Supply || gameFlow_.merchantAvailable()))

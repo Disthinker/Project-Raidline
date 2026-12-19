@@ -47,6 +47,9 @@ struct Layout {
 [[nodiscard]] std::string statusText(const Status&, Meter, UiLanguage);
 [[nodiscard]] std::string_view command(Use, UiLanguage) noexcept;
 
+// The caller checks the live filing cabinet's identification state first.
+void drawDutyMemo(SDL_Renderer*, UiTextRenderer&, SDL_FRect bounds);
+
 // Omit the pointer during drag, menus, animations or lost focus. No input is consumed.
 void draw(SDL_Renderer*, UiTextRenderer&, const Layout&, const Status&,
           std::optional<SDL_FPoint> logicalPointer = std::nullopt);

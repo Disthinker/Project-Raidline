@@ -176,6 +176,22 @@ std::string_view command(Use use,UiLanguage language) noexcept {
     return use==Use::Eat?(zh?"食用":"Eat"):(zh?"饮用":"Drink");
 }
 
+void drawDutyMemo(SDL_Renderer* r,UiTextRenderer& text,SDL_FRect bounds)
+{
+    constexpr std::array<std::string_view,4> zh{
+        "值班交接记录","值班室的枪支已统一转入装备室。","外勤人员领走了大部分弹药。","柜里还剩一把手枪和几发子弹。"};
+    constexpr std::array<std::string_view,4> en{
+        "Duty handover","All guns moved to the equipment room.","Patrols took most of the ammunition.","One pistol and a few rounds remain."};
+    const auto &lines=text.language()==UiLanguage::SimplifiedChinese ? zh : en;
+    const DrawState saved(r,text);
+    text.setPixelStyle(true);
+    for (std::size_t i=0;i<lines.size();++i) {
+        SDL_SetRenderDrawColor(r,i?235:230,i?222:196,i?196:149,255);
+        const SDL_FRect line{bounds.x,bounds.y+24.f*i,bounds.w,24.f};
+        text.renderBox(r,line,lines[i],{i?14:16,UiTextAlign::Left,1});
+    }
+}
+
 void draw(SDL_Renderer* r,UiTextRenderer& text,const Layout& layout,const Status& status,
           std::optional<SDL_FPoint> pointer) {
     if(!r || layout.strip.w<=0 || layout.strip.h<=0) return;

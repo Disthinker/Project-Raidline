@@ -223,6 +223,7 @@ void App::processEvents()
             event.button.x=point.x; event.button.y=point.y;
             if(event.button.button==SDL_BUTTON_LEFT) uiPointerPressed_=event.type==SDL_EVENT_MOUSE_BUTTON_DOWN;
         }
+        if (gameFlow_.townRadioStep()>=0 && routeTownRadio(event)) continue;
         if(event.type==SDL_EVENT_WINDOW_MOUSE_LEAVE || event.type==SDL_EVENT_WINDOW_FOCUS_LOST) {
             uiPointerInside_=false; uiPointerPressed_=false; uiHoveredButton_=-1;
         }

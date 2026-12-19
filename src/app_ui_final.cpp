@@ -36,7 +36,7 @@ bool transientBaseMessage(std::string_view message) {
 }
 
 bool App::baseWorldHudVisible() const {
-  return gameFlow_.state() == GameFlowState::Base &&
+  return gameFlow_.state() == GameFlowState::Base && gameFlow_.townRadioStep()<0 &&
       !baseConstructionPanelOpen_ && !basePlacementState_ &&
       !baseFixedFacilityPlacementState_ && !inventoryOverlayState_.isOpen() &&
       !gameFlow_.activeBaseFacility() && !tacticalMapOpen_ &&
@@ -235,16 +235,21 @@ void App::renderBaseDailyHud() {
   const auto clock = gameSession_.worldClockProjection();
   const auto threat = gameSession_.baseThreatProjection();
   const auto &pool = profile.baseResources.pool;
-  uiFinalPanel(renderer_, {24,22,286,94});
-  uiFinalTextAt(renderer_, uiTextRenderer_, 40,32,
+  // Keep the entry point clear in rooms with a door near the top left.
+  const auto &world=gameFlow_.baseWorld();
+  const auto camera=baseWorldCameraOffset();
+  const auto eye=world.observation().observer;
+  const float dx=world.townRoom() && eye.x-camera.x<364 && eye.y-camera.y<180 ? 946.F : 0.F;
+  uiFinalPanel(renderer_, {24+dx,22,286,94});
+  uiFinalTextAt(renderer_, uiTextRenderer_, dx+40,32,
       zh ? "基地" : "BASE", 112,18);
-  uiFinalTextAt(renderer_, uiTextRenderer_, 154,36,
+  uiFinalTextAt(renderer_, uiTextRenderer_, dx+154,36,
       fmt::format(fmt::runtime(zh ? "第{}天 {:02}:{:02}" : "DAY {} {:02}:{:02}"),
           clock.day, clock.hour, clock.minute),140,13);
-  uiFinalTextAt(renderer_, uiTextRenderer_, 40,64,
+  uiFinalTextAt(renderer_, uiTextRenderer_, dx+40,64,
       fmt::format(fmt::runtime(zh ? "资金 {}   威胁 {}/{}" : "CREDITS {}   THREAT {}/{}"),
           profile.currency, threat.totalThreatUnits, kBaseSiegeThreatThreshold),254,13);
-  uiFinalTextAt(renderer_, uiTextRenderer_, 40,88,
+  uiFinalTextAt(renderer_, uiTextRenderer_, dx+40,88,
       fmt::format(fmt::runtime(zh ? "口粮{}  卫生{}  士气{}  安保{}" : "FOOD {}  HYG {}  MOR {}  SEC {}"),
           pool.food, pool.hygiene, pool.morale, pool.security),254,12);
   if (!profile.homeFounding.established && !profile.homeFounding.hintsDismissed) {

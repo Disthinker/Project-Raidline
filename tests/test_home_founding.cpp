@@ -102,8 +102,20 @@ TEST(HomeFoundingTest, FixedTownSearchFinitePerShopAndPoliceGrantOnceAcrossReloa
       town.hasPlayerPosition=true;
       town.playerPosition=findHomeTownRoom(room)->doors.front().insidePoint;
     }
-    const auto result=homeTownSearch(profile,content,room);
-    ASSERT_TRUE(result.succeeded)<<room<<" "<<result.message;
+    const bool police=std::string_view(room)=="police";
+    if (police) {
+      EXPECT_FALSE(homeTownSearch(profile,content,room).succeeded);
+      const auto at=townSupplyPoint(kTownPoliceGun);
+      profile.homeFounding.town.playerPosition=at;
+      ASSERT_TRUE(operateHomeTownSupply(profile,content,kTownPoliceGun,"open",at).succeeded);
+      for (int i=kTownPoliceGun;i<=kTownPoliceAmmo;++i) {
+        ASSERT_TRUE(operateHomeTownSupply(profile,content,i,"identify",at).succeeded);
+        ASSERT_TRUE(operateHomeTownSupply(profile,content,i,"take",at).succeeded);
+      }
+    } else {
+      const auto result=homeTownSearch(profile,content,room);
+      ASSERT_TRUE(result.succeeded)<<room<<" "<<result.message;
+    }
     const auto saved=deserializeProfileEnvelope(serializeProfileEnvelope(profile,content.contentVersion()),content);
     ASSERT_TRUE(saved.profile)<<room<<" "<<saved.message;
     auto reloaded=*saved.profile;
@@ -115,7 +127,6 @@ TEST(HomeFoundingTest, FixedTownSearchFinitePerShopAndPoliceGrantOnceAcrossReloa
       if (content.item(asset.definitionId).weaponUse) ++guns;
       if (content.item(asset.definitionId).ammunitionUse) rounds+=asset.quantity;
     }
-    const bool police=std::string_view(room)=="police";
     EXPECT_EQ(guns,police ? 1U : 0U);
     EXPECT_EQ(rounds,police ? 6U : 0U);
   }
@@ -859,7 +870,10 @@ TEST(HomeFoundingTest, OldOccupiedSupermarketMigratesWithoutRefillingCaches) {
     auto doc=nlohmann::json::parse(serializeProfileEnvelope(p,content.contentVersion()));
     auto &t=doc["payload"]["home_founding"]["town"];
     t["supply_version"]=1;
-    for (int i=7;i<=11;++i) t["supply"]["containers"].erase(std::string{kTownSupplyKeys[i]});
+    t["supply"].erase("radio_contact");
+    for (std::size_t i=7;i<kTownSupplyKeys.size();++i)
+        t["supply"]["containers"].erase(std::string{kTownSupplyKeys[i]});
+    for (auto &slot:t["supply"]["containers"]) slot.erase("deposits");
     t["depleted"]={"house","supermarket","clothes"};
     t["room"]="supermarket"; t["has_position"]=true;
     t["player_x"]=930; t["player_y"]=670;

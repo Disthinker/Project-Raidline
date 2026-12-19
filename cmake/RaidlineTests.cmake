@@ -63,6 +63,7 @@ raidline_add_tests(BaseDomainTests raidline::domain SOURCES
 raidline_add_tests(BaseServiceTests raidline::services SOURCES
     tests/test_base_wish_expedition.cpp
     tests/test_home_founding.cpp
+    tests/test_home_town_armament.cpp
     tests/test_base_facility_management.cpp
     tests/test_base_defense_domain.cpp
     tests/test_base_fortification.cpp

@@ -25,7 +25,7 @@ inline constexpr TownScene townScenes[]{
     {"school",TownSearch::Cache,TownArt::Geometry},
     {"clinic",TownSearch::Cache,TownArt::Geometry},
     {"apartments",TownSearch::Cache,TownArt::Geometry},
-    {"police",TownSearch::Cache,TownArt::Geometry},
+    {"police",TownSearch::Grid,TownArt::Modular},
     {"factory",TownSearch::Cache,TownArt::Geometry},
     {"home_plot.town_a",TownSearch::Homestead,TownArt::Geometry},
     {"home_plot.town_b",TownSearch::Homestead,TownArt::Geometry},
@@ -56,7 +56,13 @@ struct TownPartition {
 };
 inline constexpr TownPartition housePartitions[]{{368,548,204,310},{548,768,204,310}};
 inline constexpr TownPartition staffPartitions[]{{436,640,158,264}};
+// Authored north-side cutaways: exterior passage, office, archive and
+// equipment room. Both equipment thresholds enter the same partition.
+inline constexpr TownPartition policePartitions[]{
+    {78,236,320,426},{236,566,320,426},{566,866,320,426},{866,1202,320,426}
+};
 [[nodiscard]] constexpr std::span<const TownPartition> townPartitions(std::string_view id) {
+    if(id=="police") return policePartitions;
     if(id=="house") return housePartitions;
     if(id=="clothes") return staffPartitions;
     return {};

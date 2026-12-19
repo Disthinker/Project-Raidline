@@ -1,4 +1,5 @@
 #include "app.h"
+#include "home_town_supply.h"
 #include "app_view_support.h"
 #include "app_inventory_layout.h"
 #include "ui_field_canvas.h"
@@ -277,13 +278,18 @@ void App::updateBase(float deltaTime)
                 closeInventory();
                 return;
             }
-            if(!gameSession_.profile().homeFounding.town.supply.known[browsingTown_] && !profileUiBusy()) {
+            const int unknown=townSupplyNextUnknown(gameSession_.profile().homeFounding.town.supply,browsingTown_);
+            if (browsingTown_==kTownPoliceNote || browsingTown_==kTownPoliceGun) {
+                const bool reading=unknown>=0 && !profileUiBusy() && !profileInventoryInteraction_.pointerGestureActive();
+                gameAudio_.townSupply().setAction(reading ? (browsingTown_==kTownPoliceNote?0:4) : -1);
+            }
+            if(unknown>=0 && !profileUiBusy() && !profileInventoryInteraction_.pointerGestureActive()) {
                 BaseInput reading{};
                 gameFlow_.updateTownSupply(reading,deltaTime);
-                if(gameSession_.profile().homeFounding.town.supply.known[browsingTown_]){
-                    profileItemLastPointer_.reset();
+                const int next=townSupplyNextUnknown(gameSession_.profile().homeFounding.town.supply,browsingTown_);
+                if (next!=unknown) profileItemLastPointer_.reset();
+                if (next<0 || (next==unknown && gameFlow_.townSupplyProgress()==0.F))
                     gameAudio_.townSupply().setAction(-1);
-                }
             }
         }
         if (inventoryDecision.processUiEvents)
@@ -529,12 +535,20 @@ void App::updateBase(float deltaTime)
     if (gameFlow_.baseWorld().townRoom()!=oldRoom) townFade_={};
     townFade_.tick(deltaTime);
     const int container=gameFlow_.townSupplyTarget();
-    if(supplyEdge && fieldKit_ && !fieldKitLegacy_ && container>=0 && container!=6 &&
+    const bool unlocked=container==kTownPoliceGun && !previousSupply.opened[kTownPoliceGun] &&
+        gameSession_.profile().homeFounding.town.supply.opened[kTownPoliceGun];
+    if (gameFlow_.townRadioStep()==0) {
+        radioPress_=radioIntent_=0;
+        gameAudio_.survival().setPaused(false,true);
+        gameAudio_.survival().play("radioIn");
+        input_.suppressPrimaryPointerUntilRelease();
+    }
+    if((supplyEdge || unlocked) && fieldKit_ && !fieldKitLegacy_ && container>=0 && container!=6 &&
         !input.moveLeft && !input.moveRight && !input.moveUp && !input.moveDown &&
         gameFlow_.baseWorld().townRoom()==oldRoom && oldRoom &&
         !gameSession_.playerActionState().active() && !visibleWeaponOpticView() &&
         gameSession_.profile().homeFounding.town.supply.opened[container] &&
-        (gameFlow_.townSupplyProgress()>0 || gameSession_.profile().homeFounding.town.supply.known[container])) {
+        (unlocked || gameFlow_.townSupplyProgress()>0 || gameSession_.profile().homeFounding.town.supply.known[container])) {
         browsingTown_=container;
         openedBaseGroundContainerId_.reset();
         inventoryOverlayState_.openPlayerInventory();

@@ -1,4 +1,5 @@
 #include "home_region_layout.h"
+#include "home_town_rooms.h"
 #include "home_founding_types.h"
 
 #include <algorithm>
@@ -374,6 +375,25 @@ constexpr std::array kTownPlaces{
     TownPlace{"east_culvert","东口涵桥",{{12230,3240},{530,530}},Risk::Medium},
 };
 
+// Registered from the station entrance at (350,214) art pixels, with
+// room for the player's center 58 units south of the actual threshold.
+// The patrol car occupies the first parking lane on the real town road.
+constexpr ContentRect stationRect(int x,int y,int w,int h) {
+    return {{10660.F+2*x,2602.F+2*y},{2.F*w,2.F*h}};
+}
+constexpr auto stationWing=stationRect(98,0,72,108);
+constexpr auto stationMain=stationRect(170,8,360,206);
+constexpr auto stationCar=stationRect(282,354,92,30);
+constexpr std::array stationDetails{
+    stationRect(285,207,19,11),stationRect(400,207,19,11),
+    // A post is drawn through rows 221..235. Its solid section ends at
+    // row 230 so the normal 52-unit player can pass on the doorstep.
+    stationRect(210,224,7,6),stationRect(255,224,7,6),
+    stationRect(303,224,7,6),stationRect(394,224,7,6),
+    stationRect(445,224,7,6),stationRect(490,224,7,6),
+    stationRect(53,230,22,15),stationRect(541,230,22,15)
+};
+
 ContentRect townRoadBounds(const Road &road)
 {
     const float half=64.F*raidRoadHalfWidthTiles(road.kind);
@@ -408,15 +428,25 @@ HomeRegionLayout generateFixedHomeTown(std::string_view site, std::string_view p
             field ? HomeRegionDistrictKind::TownField : HomeRegionDistrictKind::TownLandmark,
             place.bounds,{place.bounds.position.x+12,place.bounds.position.y-38},
             place.name,place.risk,place.id});
+        // The district extends to the north road, but the station itself
+        // sits at its southern edge. Leave a text row above its west wing.
+        if (place.id=="police")
+            layout.districts.back().labelPosition={stationWing.position.x+12,stationWing.position.y-192};
         if (field || place.id=="east_culvert") continue;
         if (place.id=="market") {
             for (const float x : {4400.F,4860.F,5290.F}) prop(Prop::Debris,{{x,2630},{240,100}});
         } else if (place.id=="apartments") {
             for (const float x : {8500.F,9360.F}) prop(Prop::Warehouse,{{x,5280},{525,690}});
+        } else if (place.id=="police") {
+            prop(Prop::Warehouse,stationMain);
         } else prop(place.id=="factory" ? Prop::Factory : Prop::Warehouse,place.bounds);
     }
     for (const auto &plot : homePlotDefinitions(kFixedHomeTownLayout))
         for (const auto &structure : plot.fixedBlockers) prop(Prop::Warehouse,structure);
+    // Append new objects so downstream legacy prop instance IDs stay stable.
+    prop(Prop::Warehouse,stationWing);
+    for(const auto &foot:stationDetails) prop(Prop::Debris,foot);
+    prop(Prop::Car,stationCar);
     updateTownCulvertGeometry(layout,0);
 
     std::array<ContentRect,kTownRoads.size()> roads{};
@@ -453,6 +483,20 @@ HomeRegionLayout generateFixedHomeTown(std::string_view site, std::string_view p
     return layout;
 }
 } // namespace
+
+Vec2 restorePoliceExterior(Vec2 center,float halfWidth) noexcept
+{
+    const auto overlaps=[&](const ContentRect &b) {
+        return isCollision({{center.x-halfWidth,center.y-26},{2*halfWidth,52}},{b.position,b.size});
+    };
+    // Main and west wing are strictly inside the old impassable building.
+    // Resolve only the new kerbside collisions, not arbitrary street data.
+    if (overlaps(stationCar))
+        center.y=stationCar.position.y-26;
+    for (const auto &foot:stationDetails)
+        if (overlaps(foot)) center.y=foot.position.y+foot.size.y+26;
+    return center;
+}
 
 void updateTownCulvertGeometry(HomeRegionLayout &layout,unsigned clearedStages)
 {

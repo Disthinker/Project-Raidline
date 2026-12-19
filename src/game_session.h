@@ -685,6 +685,8 @@ public:
     void noteBaseFacility(BaseFacilityKind facility);
 
 private:
+    friend class GameFlow;
+    [[nodiscard]] HomeTownActionResult finishTownRadio();
     std::optional<MeleeUseDefinition> currentMeleeDefinition() const;
     bool currentMeleeUsable() const;
     bool prepareMeleeInput(GameplayInput &,float seconds,const WorldMeleeRuntime &);

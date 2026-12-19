@@ -24,18 +24,23 @@ constexpr std::array<SupplyItem, kTownSupplyKeys.size()> items{{
     {"item.loot.canned_meal","罐装餐食"}, {"item.loot.book_basic","书籍"},
     {"item.loot.industrial_fasteners","工业紧固件"},
     {"item.container.backpack_small","小型背包"}, {"item.loot.compact_game_set","便携游戏套装"},
+    {"item.loot.raw_intelligence_document","值班交接记录"},
+    {"item.weapon.g17","G17 手枪"},
+    {"item.magazine.9mm_15_pistol","9mm 空弹匣（15 发）"},
+    {"item.ammunition.9mm_basic","9mm 普通弹"},
 }};
 
 bool validIndex(int index) {
     return index>=0 && index!=6 && index<static_cast<int>(items.size());
 }
 
-// These slots contain only ordinary, stateless loot. Never absorb relief
-// supplies into a public slot, or merge a new item into a restricted stack.
-bool transferUnit(ProfileState &profile, const ContentRegistry &content,
+// Take a whole source stack or reject it before changing either side. Deposits
+// are single units of stateless loot only, never equipment or relief supplies.
+bool transfer(ProfileState &profile, const ContentRegistry &content,
                   const ItemDefinition &item, bool take, AssetInstanceId source,
-                  const std::optional<StoredAssetLocation> &destination) {
-    if ((take && source) || (!take && destination)) return false;
+                  const std::optional<StoredAssetLocation> &destination,
+                  unsigned quantity, bool allowEquip) {
+    if ((take && source) || (!take && destination) || quantity>item.maxStackSize) return false;
     if (destination) {
         const auto &slot=destination->container;
         if (slot.kind!=ProfileContainerKind::AssetCompartment || !slot.ownerAssetId ||
@@ -47,14 +52,14 @@ bool transferUnit(ProfileState &profile, const ContentRegistry &content,
         if (at) {
             auto *stack=profile.assets.findMutable(*at);
             if (!stack || stack->definitionId!=item.definitionId || stack->reliefBatchId ||
-                stack->quantity>=item.maxStackSize) return false;
-            ++stack->quantity;
+                stack->quantity>item.maxStackSize-quantity) return false;
+            stack->quantity+=quantity;
             return true;
         }
         if (profile.assets.nextAssetId()==std::numeric_limits<AssetInstanceId>::max() ||
             !profilePlacementFits(profile,content,slot,destination->origin,item,ItemOrientation::Degrees0))
             return false;
-        static_cast<void>(profile.assets.create(item,*destination,1));
+        static_cast<void>(profile.assets.create(item,*destination,quantity));
         return true;
     }
     for (const auto id : carriedAssetIds(profile)) {
@@ -63,8 +68,8 @@ bool transferUnit(ProfileState &profile, const ContentRegistry &content,
         if (asset->definitionId!=item.definitionId || asset->reliefBatchId ||
             !std::holds_alternative<StoredAssetLocation>(asset->location)) continue;
         if (take) {
-            if (asset->quantity==item.maxStackSize) continue;
-            ++asset->quantity;
+            if (asset->quantity>item.maxStackSize-quantity) continue;
+            asset->quantity+=quantity;
         } else if (asset->quantity>1) {
             --asset->quantity;
         } else {
@@ -78,7 +83,7 @@ bool transferUnit(ProfileState &profile, const ContentRegistry &content,
         }
         return true;
     }
-    return take && storeTownLoot(profile,content,item,1);
+    return take && storeTownLoot(profile,content,item,quantity,allowEquip);
 }
 
 HomeTownActionResult operateDoor(ProfileState &profile, std::string_view action, int damage) {
@@ -115,11 +120,38 @@ std::string_view townSupplyItemName(int index) {
 InventoryGridSize townSupplySize(int index) {
     if (!validIndex(index)) return {};
     if (index==3 || index==8) return {4,3}; // CT11, CT03
-    if (index==10) return {8,6}; // CT09
+    if (index==10 || index>=kTownPoliceGun) return {8,6}; // CT09, CT30
     return {6,4}; // CT07, CT08, CT12, CT02, CT15
 }
 
+int townSupplyNextUnknown(const HomeTownSupply &s,int index) {
+    if (!validIndex(index)) return -1;
+    if (index>=kTownPoliceGun) {
+        for (int i=kTownPoliceGun;i<=kTownPoliceAmmo;++i)
+            if (!s.known[i]) return i;
+        return -1;
+    }
+    return s.known[index] ? -1 : index;
+}
+
+GridPosition townSupplyOrigin(int index) {
+    if (index==kTownPoliceMagazine) return {2,0};
+    if (index==kTownPoliceAmmo) return {3,0};
+    return {};
+}
+
 std::vector<TownDeposit> townSupplyStacks(const HomeTownSupply &s,int i) {
+    if (i==kTownPoliceGun) {
+        std::vector<TownDeposit> result;
+        for (int slot=kTownPoliceGun;slot<=kTownPoliceAmmo;++slot) {
+            if (!s.known[slot] || !s.remaining[slot]) continue;
+            const auto at=townSupplyOrigin(slot);
+            result.push_back({std::string{items[slot].id},at.x,at.y,
+                              static_cast<std::uint32_t>(s.remaining[slot])});
+        }
+        return result;
+    }
+    if (i>kTownPoliceGun) return {};
     if (!validIndex(i) || !s.known[i]) return {};
     auto stacks=s.deposits[i];
     if(s.remaining[i]) stacks.insert(stacks.begin(),TownDeposit{std::string{items[i].id}});
@@ -134,7 +166,8 @@ const ItemDefinition *plainItem(const ContentRegistry &content,std::string_view 
     const auto it=std::ranges::find_if(all,[&](const auto &d){return d.definitionId.value()==id;});
     // Town provisions use the dedicated survival icon set, independently
     // of the legacy generic texture flag. Restrict exceptions to real drops.
-    const bool native=std::ranges::any_of(items,[&](const auto &item){return item.id==id;});
+    const bool native=std::any_of(items.begin(),items.begin()+kTownPoliceNote,
+                                  [&](const auto &item){return item.id==id;});
     if(it==all.end() || (!it->visualAssetsPublished && !native) || it->maximumCharges || it->weaponCondition ||
        it->armorProtection || it->magazineCapacity || it->magazineUse) return nullptr;
     return id.starts_with("item.loot.") || id=="item.container.backpack_small" ? &*it : nullptr;
@@ -155,7 +188,7 @@ bool fits(const HomeTownSupply &s,int i,const ContentRegistry &content) {
 bool deposit(HomeTownSupply &s,int i,GridPosition at,const AssetRecord &asset,const ContentRegistry &content) {
     const auto id=asset.definitionId.value();
     const auto *def=plainItem(content,id);
-    if(!validIndex(i) || !s.known[i] || !def || asset.reliefBatchId || asset.remainingCharges ||
+    if(!validIndex(i) || i>=kTownPoliceNote || !s.known[i] || !def || asset.reliefBatchId || asset.remainingCharges ||
        asset.currentMaximumDurability || asset.currentDurability || asset.deviceState || asset.fireMode ||
        !asset.magazineRounds.empty() || asset.chamberedRound ||
        !std::holds_alternative<StoredAssetLocation>(asset.location)) return false;
@@ -184,15 +217,18 @@ bool validTownSupply(const HomeTownSupply &supply) {
     if (supply.doorDamage<0 || supply.doorDamage>kTownSupplyDoorHealth ||
         supply.doorBroken!=(supply.doorDamage==kTownSupplyDoorHealth) ||
         (supply.doorBroken && !supply.doorOpen) ||
-        (supply.doorOpen && !supply.doorBroken && !supply.attempts)) return false;
+        (supply.doorOpen && !supply.doorBroken && !supply.attempts) ||
+        (supply.radioContact && supply.remaining[kTownPoliceGun])) return false;
     for (std::size_t i=0; i<items.size(); ++i) {
-        if(!supply.deposits[i].empty() && (i==6 || !supply.known[i] ||
+        if (i>kTownPoliceGun && (supply.opened[i]!=supply.opened[kTownPoliceGun] ||
+                                  (supply.known[i] && !supply.known[i-1]))) return false;
+        if(!supply.deposits[i].empty() && (i==6 || i>=kTownPoliceNote || !supply.known[i] ||
            supply.deposits[i].size()>48 || !fits(supply,static_cast<int>(i),publishedContentRegistry()))) return false;
         if (i==6) {
             if (supply.opened[i] || supply.known[i] || supply.remaining[i]) return false;
             continue;
         }
-        if (supply.remaining[i]<0 || supply.remaining[i]>1 ||
+        if ((supply.remaining[i]!=0 && supply.remaining[i]!=(i==kTownPoliceAmmo ? kTownPoliceRounds : 1)) ||
             (supply.known[i] && !supply.opened[i]) ||
             (!supply.remaining[i] && !supply.known[i]) ||
             (i>=4 && i<6 && supply.opened[i] && !supply.doorOpen)) return false;
@@ -212,6 +248,7 @@ HomeTownActionResult operateHomeTownSupply(ProfileState &profile, const ContentR
     const bool impact=door && (action=="hit" || melee);
     if (profile.pendingRaid || profile.homeFounding.layoutVersion!=kFixedHomeTownLayout ||
         !town.hasPlayerPosition || !validTownSupply(supply) ||
+        (town.depletedRooms.contains("police")!=(supply.remaining[kTownPoliceGun]==0)) ||
         center.x!=town.playerPosition.x || center.y!=town.playerPosition.y ||
         (!door && !validIndex(index)) ||
         (town.roomId=="food" ? !townSupplyPositionValid(center,supply.doorOpen) ||
@@ -242,8 +279,10 @@ HomeTownActionResult operateHomeTownSupply(ProfileState &profile, const ContentR
         return result;
     }
     if (action=="open") {
+        if (index>kTownPoliceGun) return {false,"请打开枪械保险柜"};
         if (!supply.opened[index]) {
-            supply.opened[index]=true;
+            const int last=index==kTownPoliceGun ? kTownPoliceAmmo : index;
+            for (int i=index;i<=last;++i) supply.opened[i]=true;
             ++profile.revision;
         }
         return {true,{}};
@@ -251,6 +290,7 @@ HomeTownActionResult operateHomeTownSupply(ProfileState &profile, const ContentR
     if (!supply.opened[index]) return {false,"请先打开容器"};
     if (action=="identify") {
         if (!supply.known[index]) {
+            if (townSupplyNextUnknown(supply,index)!=index) return {false,"请依次搜索"};
             supply.known[index]=true;
             ++profile.revision;
         }
@@ -259,6 +299,24 @@ HomeTownActionResult operateHomeTownSupply(ProfileState &profile, const ContentR
     if (!supply.known[index]) return {false,"请先完成搜索"};
     const bool take=action=="take";
     if (!take && action!="put") return {false,"无效的容器操作"};
+    if (index>=kTownPoliceNote) {
+        if (!take) return {false,"此处不能存放物品"};
+        if (index==kTownPoliceGun && cell) {
+            if (*cell==townSupplyOrigin(kTownPoliceMagazine)) index=kTownPoliceMagazine;
+            else if (*cell==townSupplyOrigin(kTownPoliceAmmo)) index=kTownPoliceAmmo;
+        }
+        if ((cell && *cell!=townSupplyOrigin(index)) || !supply.known[index] || !supply.remaining[index])
+            return {false,"没有可取物品"};
+        const auto &item=content.item(ItemDefinitionId{std::string{items[index].id}});
+        if (!transfer(profile,content,item,true,source,destination,
+                      static_cast<unsigned>(supply.remaining[index]),false))
+            return {false,destination ? "该位置不可用，物品仍在柜内" : "随身空间不足，物品仍在柜内"};
+        supply.remaining[index]=0;
+        if (index==kTownPoliceGun) town.depletedRooms.emplace("police");
+        ++profile.revision;
+        return {true,index==kTownPoliceGun ? "已取得 G17，尚未装填" :
+                "已取出"+std::string{items[index].name}+(index==kTownPoliceAmmo ? " ×6" : "")};
+    }
     auto next=supply;
     auto id=std::string{items[index].id};
     auto &list=next.deposits[index];
@@ -282,7 +340,7 @@ HomeTownActionResult operateHomeTownSupply(ProfileState &profile, const ContentR
         next.remaining[index]=1;
     }
     const auto &item=content.item(ItemDefinitionId{id});
-    if (!transferUnit(profile,content,item,take,source,destination))
+    if (!transfer(profile,content,item,take,source,destination,1,true))
         return {false,destination ? "该位置不可用，物品仍在原处" :
             take ? "随身空间不足，物品仍在原处" : "无法放入该物品"};
     supply=std::move(next);

@@ -90,6 +90,7 @@ bool townHomeRoom(std::string_view id)
 
 void GameFlow::resetTownInteraction()
 {
+    cancelTownRadio();
     cancelTownSupply();
     supplyResolvedShots_.clear();
     townTowing_=false; townTowTravel_=0; townHoldSeconds_=0; townClearRemainder_=0;
@@ -183,6 +184,25 @@ std::optional<Rect> GameFlow::townTowBounds() const noexcept
     return deviceBounds(townTowing_ ? townTowCenter_ : town.deviceRepaired ? town.devicePosition : kFactoryDevice);
 }
 
+bool GameFlow::townRadioReady() const
+{
+    const auto &profile=gameSession_.profile();
+    return state_==GameFlowState::Base && !activeBaseFacility_ && !townTowing_ &&
+           activeTown(baseWorld_) && !baseWorld_.baseDefenseActive() && !baseWorld_.playerControlled() &&
+           profile.homeFounding.town.depletedRooms.contains("police") && !merchantAvailable() &&
+           atHomeCore(baseWorld_,profile) && !baseWorld_.nearbyTownDoor();
+}
+
+void GameFlow::advanceTownRadio()
+{
+    if (radioStep_<0) return;
+    if (radioStep_>=kRadioLines || !townRadioReady()) { cancelTownRadio(); return; }
+    if (radioStep_+1<kRadioLines) { ++radioStep_; return; }
+    const auto receipt=gameSession_.finishTownRadio();
+    if (receipt.succeeded) ++radioStep_;
+    else townNotice_=receipt.message;
+}
+
 bool GameFlow::townSupplyContext() const
 {
     if (state_!=GameFlowState::Base || !activeTown(baseWorld_) || activeBaseFacility_ ||
@@ -193,7 +213,7 @@ bool GameFlow::townSupplyContext() const
         return owner && interactiveTownRoom(owner->id);
     }
     const auto &profile=gameSession_.profile();
-    return !profile.homeFounding.town.returnedFood && atHomeCore(baseWorld_,profile);
+    return townRadioReady() || (!profile.homeFounding.town.returnedFood && atHomeCore(baseWorld_,profile));
 }
 
 std::string GameFlow::townInteractionPrompt() const
@@ -223,7 +243,8 @@ std::string GameFlow::townInteractionPrompt() const
     if (!room && canReach(baseWorld_,kHomeTownMarketStall))
         return town.depletedRooms.contains("market") ? "摊位已搜空" : "按住 E 搜寻集市摊位"+progressText(townHoldSeconds_,.7F);
     if (room && townScene(room->id).search==TownSearch::Cache && canReach(baseWorld_,room->searchPoint))
-        return town.depletedRooms.contains(std::string(room->id)) ? "已搜空" : "按住 E 搜寻"+std::string(room->searchName)+progressText(townHoldSeconds_,room->id=="police" ? 2.5F : .7F);
+        return town.depletedRooms.contains(std::string(room->id)) ? "已搜空" : "按住 E 搜寻"+std::string(room->searchName)+progressText(townHoldSeconds_,.7F);
+    if (townRadioReady()) return "F 回应无线电联络";
     if (!room && !town.returnedFood && atHomeCore(baseWorld_,profile))
         return needsTownEmergencyMeal(profile) ? "F 领取应急口粮到随身装备（仅一次）" : "F 带粮入库";
     if (!room && canReach(baseWorld_,town.deviceRepaired ? town.devicePosition : kFactoryDevice,kTowReach))
@@ -248,6 +269,18 @@ void GameFlow::updateTownAction(BaseInput &input,float seconds)
     seconds=std::min(seconds,.1F);
     if (townSupplyContext()) {
         townHoldTarget_.clear(); townHoldSeconds_=townClearRemainder_=0;
+        if (townRadioReady()) {
+            if (input.interactJustPressed && !input.inventoryOpen && !input.throwableModal &&
+                !input.freezeObservationDirection && !input.firePressed && !input.fireJustPressed &&
+                !input.meleePressed && !input.meleeJustPressed && !gameSession_.playerActionState().active() &&
+                !gameSession_.blocksInteractionForOptics(input,seconds)) {
+                radioStep_=0;
+                cancelTownSupply();
+                input={};
+            }
+            input.interactJustPressed=input.interactPressed=false;
+            return;
+        }
         updateTownSupply(input,seconds);
         return;
     }
@@ -312,7 +345,7 @@ void GameFlow::updateTownAction(BaseInput &input,float seconds)
         if (town.depletedRooms.contains(std::string(cache))) return;
         if (townHoldTarget_!=cache || moving) {townHoldTarget_=cache;townHoldSeconds_=0;}
         if (!moving) townHoldSeconds_+=seconds;
-        const float required=cache=="police" ? 2.5F : .7F;
+        const float required=.7F;
         if (townHoldSeconds_>=required) {
             townHoldSeconds_=0;
             townNotice_=gameSession_.searchHomeTownRoom(cache).message;

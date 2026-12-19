@@ -227,6 +227,13 @@ private:
     friend struct UiRaidResultTestAccess;
     friend struct UiFoundationTestAccess;
     friend struct AppTownSupplyTestAccess;
+    friend struct AppTownArmamentSearchTestAccess;
+    friend struct AppArmamentTestAccess;
+    int radioPress_{};
+    int radioIntent_{};
+    bool routeTownRadio(const SDL_Event &event);
+    void updateTownRadio();
+    void renderTownRadio();
     friend struct UiFinalConsolidationTestAccess;
     friend struct UiFinalContainersTestAccess;
     friend struct UiBaseManagementTestAccess;

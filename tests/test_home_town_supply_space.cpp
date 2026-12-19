@@ -302,7 +302,15 @@ TEST_F(HomeTownSupplySpaceTest, SeparateTableAndChairFeetLeaveARealAisle)
             ASSERT_GT(b.size.x,0.F);
             ASSERT_GT(b.size.y,0.F);
             EXPECT_GE(b.position.x,raw.position.x);
-            if (room.id=="food" && (i==11 || i==12)) {
+            // The station already supplies measured floor rectangles for every
+            // piece (including each individual door sweep). A second inset
+            // would erase small feet and change the two intended escape routes.
+            if (room.id=="police") {
+                EXPECT_EQ(b.position.x,raw.position.x);
+                EXPECT_EQ(b.position.y,raw.position.y);
+                EXPECT_EQ(b.size.x,raw.size.x);
+                EXPECT_EQ(b.size.y,raw.size.y);
+            } else if (room.id=="food" && (i==11 || i==12)) {
                 EXPECT_EQ(b.position.y,364.F);
                 EXPECT_EQ(b.position.y+b.size.y,440.F);
                 EXPECT_EQ(b.size.x,32.F);

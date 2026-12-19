@@ -104,7 +104,8 @@ bool GameFlow::merchantAvailable() const
     const auto &profile = gameSession_.profile();
     if (profile.homeFounding.layoutVersion != kFixedHomeTownLayout)
         return true; // Legacy sites have no town storyline.
-    return profile.homeFounding.established && merchantUnlocked_ && merchantUnlocked_(profile);
+    return profile.homeFounding.established && (profile.homeFounding.town.supply.radioContact ||
+        (merchantUnlocked_ && merchantUnlocked_(profile)));
 }
 
 void GameFlow::configurePersistence(std::filesystem::path directory, MerchantUnlockQuery merchantUnlocked)
@@ -241,6 +242,7 @@ void GameFlow::updateBase(
     {
         return;
     }
+    if (radioStep_>=0) return;
     syncBaseWorldSite();
     std::optional<BaseFacilityKind> opened;
     if (baseWorld_.layout().layoutVersion==kFixedHomeTownLayout && !baseWorld_.baseDefenseActive()) {
@@ -271,7 +273,7 @@ void GameFlow::closeBaseFacility() noexcept
 
 bool GameFlow::openBaseFacilityForManagement(BaseFacilityKind facility)
 {
-    if (state_ != GameFlowState::Base || baseWorld_.townRoom() || activeBaseFacility_.has_value())
+    if (state_ != GameFlowState::Base || radioStep_>=0 || baseWorld_.townRoom() || activeBaseFacility_.has_value())
         return false;
     const auto found = std::find_if(
         baseWorld_.facilities().begin(),

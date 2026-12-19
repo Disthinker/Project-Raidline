@@ -3,10 +3,14 @@
 #include "profile_state.h"
 #include <optional>
 
-inline constexpr std::array<std::string_view, 12> kTownSupplyKeys{
+inline constexpr std::array<std::string_view, kTownSupplyCount> kTownSupplyKeys{
     "food.island_left", "food.island_right", "food.cooler_right",
     "food.counter", "food.stock_boxes", "food.stock_shelf", {},
-    "house.kitchen","house.nightstand","tools.drivers","clothes.rack","clothes.staff"};
+    "house.kitchen","house.nightstand","tools.drivers","clothes.rack","clothes.staff",
+    "police.file","police.safe.g17","police.safe.magazine","police.safe.ammo"};
+
+[[nodiscard]] int townSupplyNextUnknown(const HomeTownSupply &, int index);
+[[nodiscard]] GridPosition townSupplyOrigin(int index);
 
 [[nodiscard]] std::string_view townSupplyItemId(int index);
 [[nodiscard]] std::string_view townSupplyItemName(int index);

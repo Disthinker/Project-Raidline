@@ -33,16 +33,27 @@ struct TownDeposit {
     friend bool operator==(const TownDeposit &,const TownDeposit &)=default;
 };
 
+// The last three records describe one physical safe, searched in this order.
+inline constexpr int kTownPoliceNote = 12;
+inline constexpr int kTownPoliceGun = 13;
+inline constexpr int kTownPoliceMagazine = 14;
+inline constexpr int kTownPoliceAmmo = 15;
+inline constexpr int kTownPoliceRounds = 6;
+inline constexpr std::size_t kTownSupplyCount = kTownPoliceAmmo + 1;
+
 struct HomeTownSupply {
-    std::array<std::vector<TownDeposit>,12> deposits{};
+    std::array<std::vector<TownDeposit>,kTownSupplyCount> deposits{};
     [[nodiscard]] bool empty(std::size_t i) const {
+        if (i==kTownPoliceGun)
+            return !remaining[i] && !remaining[kTownPoliceMagazine] && !remaining[kTownPoliceAmmo];
         return !remaining[i] && deposits[i].empty();
     }
 
   // Indices 0..5 are the store. 6 remains reserved for the door gesture. Saves use names.
-  std::array<bool, 12> opened{};
-  std::array<bool, 12> known{};
-  std::array<int, 12> remaining{1,1,1,1,1,1,0,1,1,1,1,1};
+  std::array<bool, kTownSupplyCount> opened{};
+  std::array<bool, kTownSupplyCount> known{};
+  std::array<int, kTownSupplyCount> remaining{1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,kTownPoliceRounds};
+  bool radioContact{};
   bool doorOpen{};
   bool doorBroken{};
   int doorDamage{};

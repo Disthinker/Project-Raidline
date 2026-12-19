@@ -18,8 +18,17 @@ float inspectSeconds(int slot)
     return RaidSearch::itemSeconds(item);
 }
 constexpr float kPickSeconds = 4.F;
-constexpr std::array<std::string_view, 12> kFixtures{
-    "左侧货架", "右侧货架", "冷柜", "收银台", "纸箱", "仓储架","仓门","厨房柜","床头柜","五金架","衣架","员工柜"};
+constexpr float kSafeUnlockSeconds = 2.5F;
+// Only physical fixtures can be targeted. The magazine and ammunition
+// are separate identification records in the same fourth safe.
+constexpr std::array<std::string_view, kTownPoliceGun+1> kFixtures{
+    "左侧货架", "右侧货架", "冷柜", "收银台", "纸箱", "仓储架","仓门","厨房柜","床头柜","五金架","衣架","员工柜",
+    "文件柜","枪柜"};
+
+bool lockedSafe(int index, const HomeTownSupply &supply)
+{
+    return index == kTownPoliceGun && !supply.opened[index];
+}
 
 Vec2 playerCenter(const BaseWorld &world)
 {
@@ -105,7 +114,11 @@ bool GameFlow::cycleTownSupply(int direction)
 float GameFlow::townSupplyProgress() const
 {
     if (supplyTarget_ < 0 || supplyTarget_ != townSupplyTarget()) return 0.F;
-    return std::clamp(supplySeconds_ / (supplyTarget_ == kStockDoor ? kPickSeconds : inspectSeconds(supplyTarget_)), 0.F, 1.F);
+    const auto &supply=gameSession_.profile().homeFounding.town.supply;
+    if (supplyTarget_==kStockDoor) return std::clamp(supplySeconds_/kPickSeconds,0.F,1.F);
+    if (lockedSafe(supplyTarget_,supply)) return std::clamp(supplySeconds_/kSafeUnlockSeconds,0.F,1.F);
+    const int next=townSupplyNextUnknown(supply,supplyTarget_);
+    return next<0 ? 0.F : std::clamp(supplySeconds_/inspectSeconds(next),0.F,1.F);
 }
 
 std::string GameFlow::townSupplyPrompt() const
@@ -115,6 +128,7 @@ std::string GameFlow::townSupplyPrompt() const
     const auto &supply = gameSession_.profile().homeFounding.town.supply;
     if (supplyTarget_ == index) {
         const auto percent = static_cast<int>(townSupplyProgress() * 100.F);
+        if (lockedSafe(index,supply)) return "按住 F 开锁 "+std::to_string(percent)+"%";
         return std::string(index == kStockDoor ? "按住 F 撬锁 " : "正在搜索 ") + std::to_string(percent) + "%";
     }
     if (index == kStockDoor) {
@@ -125,8 +139,9 @@ std::string GameFlow::townSupplyPrompt() const
             prompt += " · 耐久 " + std::to_string(kTownSupplyDoorHealth - supply.doorDamage);
         return prompt;
     }
+    if (lockedSafe(index,supply)) return "按住 F 打开枪柜";
     const std::string name{kFixtures[index]};
-    return "F 搜索" + name + (supply.known[index] && supply.empty(index) ? " · 空" : "");
+    return "F 搜索" + name + (townSupplyNextUnknown(supply,index)<0 && supply.empty(index) ? " · 空" : "");
 }
 
 void GameFlow::cancelTownSupply() noexcept
@@ -193,10 +208,31 @@ void GameFlow::updateTownSupply(BaseInput &input, float seconds)
         if (result.succeeded && !failed) baseWorld_.setTownSupplyDoor(true);
         return;
     }
+    if (lockedSafe(index,gameSession_.profile().homeFounding.town.supply)) {
+        if (!held) {
+            cancelTownSupply();
+            return;
+        }
+        if (pressed) {
+            supplyTarget_ = index;
+            supplySeconds_ = 0.F;
+        }
+        supplySeconds_ += seconds;
+        if (supplySeconds_ + .00001F < kSafeUnlockSeconds) return;
+        const auto result=gameSession_.operateTownSupply(index,"open",center);
+        if (!result.succeeded) {
+            townNotice_=result.message;
+            cancelTownSupply();
+            return;
+        }
+        // Do not count time spent opening the door as identification.
+        seconds=std::max(0.F,supplySeconds_-kSafeUnlockSeconds);
+        supplySeconds_=0.F;
+    }
     if (supplyTarget_ < 0) {
         const auto &supply = gameSession_.profile().homeFounding.town.supply;
         // F never transfers items. The inventory gesture commits a transfer.
-        if (supply.known[index]) return;
+        if (townSupplyNextUnknown(supply,index)<0) return;
         if (!supply.opened[index]) {
             const auto result = gameSession_.operateTownSupply(index, "open", center);
             if (!result.succeeded) {
@@ -209,9 +245,19 @@ void GameFlow::updateTownSupply(BaseInput &input, float seconds)
     // Opening starts automatic identification. A movement, action or modal
     // interruption clears only the current item's unfinished progress.
     supplySeconds_ += seconds;
-    if (supplySeconds_ + .00001F < inspectSeconds(index)) return;
+    // An identification commits a new profile. Resolve the next stack from
+    // that profile, retaining only the unused fraction of this simulation step.
+    for (;;) {
+        const int next=townSupplyNextUnknown(gameSession_.profile().homeFounding.town.supply,index);
+        if (next<0) break;
+        const auto duration=inspectSeconds(next);
+        if (supplySeconds_ + .00001F < duration) return;
+        const auto result=gameSession_.operateTownSupply(next,"identify",center);
+        townNotice_=result.message;
+        if (!result.succeeded) break;
+        supplySeconds_=std::max(0.F,supplySeconds_-duration);
+    }
     cancelTownSupply();
-    townNotice_ = gameSession_.operateTownSupply(index, "identify", center).message;
 }
 
 void GameFlow::syncTownSupplyHits()

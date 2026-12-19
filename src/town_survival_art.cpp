@@ -1,5 +1,6 @@
 #include "town_survival_art.h"
 #include "home_town_spatial.h"
+#include "home_founding_types.h"
 #include "ui_raid_visibility_v6.h"
 #include "town_reveal.h"
 #include "town_supply_art.h"
@@ -12,8 +13,8 @@ bool TownSurvivalArt::load(SDL_Renderer *renderer,const std::filesystem::path &r
 {
     using Json=nlohmann::json;
     using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
-    const auto texture=[&](const Json &entry, Layer &layer,bool apron=false){
-        const auto file=((apron ? root.parent_path()/"apron" : root)/entry.at("file").get<std::string>()).u8string();
+    const auto texture=[&](const Json &entry, Layer &layer,const std::filesystem::path &base){
+        const auto file=(base/entry.at("file").get<std::string>()).u8string();
         Surface raw{IMG_Load(reinterpret_cast<const char *>(file.c_str())),SDL_DestroySurface};
         if (!raw || raw->w*2!=layer.bounds.w || raw->h*2!=layer.bounds.h) return false;
         layer.image=Image(SDL_CreateTextureFromSurface(renderer,raw.get()),SDL_DestroyTexture);
@@ -40,13 +41,20 @@ bool TownSurvivalArt::load(SDL_Renderer *renderer,const std::filesystem::path &r
     TownSurvivalArt staged;
     try {
         std::ifstream in(root/"index.json");
-        const auto index=Json::parse(in);
+        auto index=Json::parse(in);
         if (index.at("version")!=1 || index.at("artUnitWorld")!=2) return false;
+        const auto station=root.parent_path().parent_path().parent_path()/"town_armament/v1/art";
+        std::ifstream stationIn(station/"index.json");
+        const auto police=Json::parse(stationIn);
+        if (police.at("version")!=1 || police.at("artUnitWorld")!=2 ||
+            police.at("rooms").size()!=1 || police.at("rooms").at(0).at("id")!="police") return false;
+        index.at("rooms").push_back(police.at("rooms").at(0));
         std::ifstream streetIn(root.parent_path()/"apron/index.json");
         const auto street=Json::parse(streetIn);
         for (const auto &entry:index.at("rooms")) {
             const auto id=entry.at("id").get<std::string>();
             const auto *room=findHomeTownRoom(id);
+            const auto &base=id=="police" ? station : root;
             const auto size=entry.at("size").get<std::array<int,2>>();
             if (!room || !survivalInterior(id) || size[0]*2!=room->size.x || size[1]*2!=room->size.y) return false;
             auto &record=staged.rooms_[id];
@@ -64,11 +72,15 @@ bool TownSurvivalArt::load(SDL_Renderer *renderer,const std::filesystem::path &r
                 const auto b=spec.at("draw").get<std::array<int,4>>();
                 layer.bounds={2.F*b[0],2.F*b[1],2.F*b[2],2.F*b[3]};
                 layer.depth=2*spec.at("sortY").get<int>();
-                if (!texture(spec,layer)) return false;
+                if (!texture(spec,layer,base)) return false;
+                if (id=="police" && spec.at("file")=="room/floor.png")
+                    record.floor=record.layers.size()-1;
                 // Match in authored space by the contact row and horizontal overlap.
                 // Stacked details inherit the contact row of their host furniture.
                 if (layer.depth) {
-                    const auto key=std::filesystem::path(spec.at("file").get<std::string>()).stem().string();
+                    const auto key=spec.value("receiver",
+                        std::filesystem::path(spec.at("file").get<std::string>()).stem().string());
+                    if(id=="police" && key=="safe4") record.cabinet=record.layers.size()-1;
                     const auto owner=townFurnitureIndex(*room,key);
                     if(owner<room->walls.size()) { layer.receiver=int(owner); continue; }
                     float best=0;
@@ -82,22 +94,43 @@ bool TownSurvivalArt::load(SDL_Renderer *renderer,const std::filesystem::path &r
                     }
                 }
             }
+            if (id=="police") {
+                if (!record.floor || !record.cabinet || entry.at("furniture").size()!=room->furniture.size() ||
+                    entry.at("street").empty() || entry.at("street").front().at("file")!="street/street.png" ||
+                    entry.at("layers").at(record.cabinet-1).at("file")!="safes/shadow4.png") return false;
+                auto &cabinet=record.layers[record.cabinet];
+                const auto &locked=entry.at("locked");
+                const auto b=locked.at("draw").get<std::array<int,4>>();
+                auto &closed=record.alternate;
+                closed.bounds={2.F*b[0],2.F*b[1],2.F*b[2],2.F*b[3]};
+                closed.depth=cabinet.depth;
+                closed.receiver=cabinet.receiver;
+                if (closed.receiver<0 || !texture(locked,closed,base)) return false;
+                std::swap(cabinet,closed); // Default to one closed and five open.
+                for(const auto &detail:entry.at("street")) {
+                    auto &layer=record.apron.emplace_back();
+                    const auto d=detail.at("draw").get<std::array<int,4>>();
+                    layer.bounds={2.F*(d[0]-350),2.F*(d[1]-214),2.F*d[2],2.F*d[3]};
+                    if(!texture(detail,layer,base)) return false;
+                }
+                continue;
+            }
             const auto &front=entry.at("facade");
             const auto anchor=front.at("anchor").get<std::array<int,2>>();
             const auto dims=front.at("size").get<std::array<int,2>>();
             record.outside.bounds={-2.F*anchor[0],-2.F*anchor[1],2.F*dims[0],2.F*dims[1]};
-            if (!texture(front,record.outside)) return false;
+            if (!texture(front,record.outside,root)) return false;
             for (const auto &detail:street.at(id)) {
                 auto &layer=record.apron.emplace_back();
                 const auto b=detail.at("draw").get<std::array<int,4>>();
                 layer.bounds={2.F*(b[0]-320),2.F*(b[1]-214),2.F*b[2],2.F*b[3]};
-                if (!texture(detail,layer,true)) return false;
+                if (!texture(detail,layer,root.parent_path()/"apron")) return false;
             }
         }
         for (const auto &entry:index.at("items")) {
             Layer l;
             l.bounds={0,0,32,32};
-            if (!texture(Json{{"file",entry.at("native")}},l)) return false;
+            if (!texture(Json{{"file",entry.at("native")}},l,root)) return false;
             staged.drops_.emplace(entry.at("id").get<std::string>(),std::move(l.image));
         }
     } catch (const Json::exception &) { return false; }
@@ -113,6 +146,27 @@ bool TownSurvivalArt::street(SDL_Renderer *renderer,std::string_view id,Vec2 doo
     const bool shop=id=="food";
     auto it=rooms_.find(shop?"tools":id);
     if (it==rooms_.end()) return false;
+    if (id=="police") {
+        // Keep the real roads, kerbs and surroundings. Only the sidewalk
+        // strip comes from the staged street background, at native scale.
+        for(const auto &layer:it->second.apron) {
+            auto dest=layer.bounds;
+            dest.x+=door.x;
+            dest.y+=door.y-58;
+            if (&layer==&it->second.apron.front()) {
+                const SDL_FRect src{0,216,640,83};
+                dest.y+=2*src.y;
+                dest.h=2*src.h;
+                if(!SDL_RenderTexture(renderer,layer.image.get(),&src,&dest)) return false;
+                // The real street is 60 units farther south than in the review
+                // crop. Repeat one course at 1:1 instead of stretching the art.
+                const SDL_FRect paving{0,240,640,30};
+                const SDL_FRect apron{dest.x,dest.y+dest.h,dest.w,60};
+                if (!SDL_RenderTexture(renderer,layer.image.get(),&paving,&apron)) return false;
+            } else if(!SDL_RenderTexture(renderer,layer.image.get(),nullptr,&dest)) return false;
+        }
+        return true;
+    }
     const auto &front=it->second.outside;
     auto rect=front.bounds;
     rect.x+=door.x;
@@ -141,6 +195,20 @@ bool TownSurvivalArt::item(SDL_Renderer *renderer,std::string_view id,SDL_FRect 
     return it!=drops_.end() && SDL_RenderTexture(renderer,it->second.get(),nullptr,&target);
 }
 
+void TownSurvivalArt::syncPoliceCabinet(const HomeTownSupply &supply)
+{
+    const auto it=rooms_.find("police");
+    if(it==rooms_.end()) return;
+    auto &room=it->second;
+    const bool empty=supply.empty(kTownPoliceGun) && supply.empty(kTownPoliceMagazine) &&
+        supply.empty(kTownPoliceAmmo);
+    if(room.empty==empty) return;
+    // Use the same selected texture, receiver mask and actor clipping in
+    // all views. No frame-dependent open event or hidden inventory read.
+    std::swap(room.layers[room.cabinet],room.alternate);
+    room.empty=empty;
+}
+
 bool TownSurvivalArt::interior(SDL_Renderer *renderer,std::string_view id,Vec2 center) const
 {
     const auto it=rooms_.find(id);
@@ -149,7 +217,11 @@ bool TownSurvivalArt::interior(SDL_Renderer *renderer,std::string_view id,Vec2 c
         const auto &b=layer.bounds;
         if(layer.depth && !survivalVisible(id,center,{b.x+b.w*.5F,float(layer.depth)}) &&
             layer.receiver>=0) continue;
-        if(!SDL_RenderTexture(renderer,layer.image.get(),nullptr,&b)) return false;
+        if (it->second.cabinet && !it->second.empty && &layer==&it->second.layers[it->second.cabinet-1]) {
+            // Closed leaf casts no projecting door shadow (R5 shadow crop).
+            const SDL_FRect src{0,0,20,12},dst{b.x,b.y,40,24};
+            if(!SDL_RenderTexture(renderer,layer.image.get(),&src,&dst)) return false;
+        } else if(!SDL_RenderTexture(renderer,layer.image.get(),nullptr,&b)) return false;
     }
     // Cover the interior behind the facade of each partition until the
     // observer actually crosses its sill. The front wall stays readable.
@@ -187,7 +259,7 @@ void TownSurvivalArt::sealHidden(SDL_Renderer *r,const HomeTownRoom *room,Vec2 e
 void TownSurvivalArt::revealFloor(SDL_Renderer *r,std::string_view id,const std::vector<SDL_Rect> &holes) const {
     const auto it=rooms_.find(id);
     if(it==rooms_.end() || it->second.layers.empty()) return;
-    const auto &floor=it->second.layers.front();
+    const auto &floor=it->second.layers[it->second.floor];
     for(const auto &run:holes) {
         const SDL_FRect strip{float(run.x),float(run.y),float(run.w),float(run.h)};
         SDL_FRect dst{};

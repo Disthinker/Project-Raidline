@@ -21,6 +21,39 @@ constexpr std::array<Vec2,7> supplyPoints{{
 }};
 
 using Fixture=TownFixture;
+// R5 contact rows are already measured, including the swept footprint
+// of each safe leaf. Keep the walking plane stable as #4 empties.
+constexpr Fixture policeProps[]{
+    {"desk0",{{272,182},{96,38}},TownOcclusion::Low,0,0,0,182},
+    {"chair0",{{300,220},{40,20}},TownOcclusion::Low,0,0,0,220},
+    {"desk1",{{444,182},{96,38}},TownOcclusion::Low,0,0,0,182},
+    {"chair1",{{472,220},{40,20}},TownOcclusion::Low,0,0,0,220},
+    {"files298",{{596,180},{48,34}},TownOcclusion::Tall,0,0,0,180},
+    {"files322",{{644,180},{48,34}},TownOcclusion::Tall,0,0,0,180},
+    {"files396",{{792,180},{48,34}},TownOcclusion::Tall,0,0,0,180},
+    {"CT14",{{702,180},{76,34}},TownOcclusion::Tall,0,0,0,180},
+    {"waiting",{{296,562},{192,32}},TownOcclusion::Low,0,0,0,562},
+    {"visitor",{{296,662},{192,32}},TownOcclusion::Low,0,0,0,662},
+    {"fern",{{508,578},{46,22}},TownOcclusion::Low,0,0,0,578},
+    {"hallplant",{{96,718},{46,22}},TownOcclusion::Low,0,0,0,718},
+    {"staffplant",{{1122,706},{46,22}},TownOcclusion::Low,0,0,0,706},
+    {"office-seat422",{{844,536},{40,20}},TownOcclusion::Low,0,0,0,536},
+    {"office-seat501",{{1002,536},{40,20}},TownOcclusion::Low,0,0,0,536},
+    {"reception",{{764,590},{298,36}},TownOcclusion::Low,0,0,0,590},
+    {"dispenser",{{1156,590},{36,22}},TownOcclusion::Tall,0,0,0,590},
+    {"safe1",{{924,174},{36,20}},TownOcclusion::Tall,0,0,0,174},
+    {"leaf1",{{924,194},{10,10}},TownOcclusion::Low,0,0,0,194},
+    {"safe2",{{962,174},{36,20}},TownOcclusion::Tall,0,0,0,174},
+    {"leaf2",{{962,194},{14,8}},TownOcclusion::Low,0,0,0,194},
+    {"safe3",{{1000,174},{36,20}},TownOcclusion::Tall,0,0,0,174},
+    {"leaf3",{{1000,194},{8,10}},TownOcclusion::Low,0,0,0,194},
+    {"safe4",{{1038,174},{36,20}},TownOcclusion::Tall,0,0,0,174},
+    {"leaf4",{{1038,194},{12,8}},TownOcclusion::Low,0,0,0,194},
+    {"safe5",{{1076,174},{36,20}},TownOcclusion::Tall,0,0,0,174},
+    {"leaf5",{{1076,194},{10,10}},TownOcclusion::Low,0,0,0,194},
+    {"safe6",{{1114,174},{36,20}},TownOcclusion::Tall,0,0,0,174},
+    {"leaf6",{{1114,194},{14,8}},TownOcclusion::Low,0,0,0,194},
+};
 constexpr Fixture foodProps[]{
     {"boxes",{{42,108},{84,24}},TownOcclusion::Narrow,2,2},
     {"stockRack",{{142,108},{190,18}},TownOcclusion::Tall,1,1},
@@ -93,6 +126,7 @@ constexpr Fixture clothesProps[]{
 };
 
 std::span<const Fixture> fixtures(std::string_view id) {
+    if(id=="police") return policeProps;
     if(id=="food") return foodProps;
     if(id=="house") return houseProps;
     if(id=="tools") return toolsProps;
@@ -191,10 +225,17 @@ std::span<const HomeTownRoom> homeTownRooms()
             {{"front","正门",{1150,5096},{384,470}}}}),
         room("apartments","居民区",Risk::Medium,{880,660},{8762,5222},{623,235},"住户储物柜",
              {{{530,122},{238,54}},{{385,84},{28,236}},{{120,465},{190,56}}}),
-        room("police","派出所",Risk::High,{1280,860},{11360,3088},{625,380},"保管柜",
-             {{{455,165},{28,180}},{{773,475},{28,310}},{{480,145},{295,32}},
-              {{270,480},{125,46}},{{860,280},{188,52}}},
-             {{"side","侧门",{10502,2560},{76,378}}}),
+        // Exterior transition anchors stop on the visible entrance mat
+        // and at the far end of the side passage. Adjacent jambs are merged.
+        furnished(HomeTownRoom{"police","派出所",Risk::High,{1280,860},townSupplyPoint(kTownPoliceGun),"枪械保险柜",
+            {{{0,0},{1280,68}},{{0,68},{78,710}},{{1202,68},{78,710}},
+             {{236,68},{966,106}},
+             {{236,174},{14,238}},{{566,174},{14,238}},{{866,174},{14,238}},
+             {{78,412},{44,14}},{{178,412},{224,14}},{{458,412},{148,14}},
+             {{662,412},{296,14}},{{1014,412},{94,14}},{{1164,412},{38,14}},
+             {{236,554},{14,210}},
+             {{78,764},{510,14}},{{692,764},{510,14}},{{0,778},{1280,82}}},
+            {{"front","正门",{11360,3088},{640,746}},{"side","侧门",{10928,2876},{150,110}}}}),
         room("factory","工厂",Risk::High,{1360,900},{11456,5022},{865,370},"设备操作台",
              {{{230,220},{190,117}},{{762,236},{234,60}},{{520,475},{125,119}}},
              {{"rear","后门",{11712,6178},{680,75}}}),
@@ -325,22 +366,46 @@ bool survivalGroundReachable(std::string_view id,Vec2 eye,Vec2 point)
 
 bool survivalReachable(std::string_view id, Vec2 center, int index)
 {
-    if (index<7 || index>11 || id!=(index<=8?"house":index==9?"tools":"clothes")) return false;
+    if (index<7 || index>kTownPoliceAmmo ||
+        id!=(index<=8?"house":index==9?"tools":index<=11?"clothes":"police")) return false;
+    // Neighbouring open cabinets lie within the normal reach radius.
+    // Only a position in front of door four can operate the shared inventory.
+    if (index>=kTownPoliceGun && (center.x<1038 || center.x>=1074)) return false;
     const Vec2 p=townSupplyPoint(index);
     return std::hypot(center.x-p.x,center.y-p.y)<=56.F && survivalVisible(id,center,p) &&
         validHomeTownArrival(id,center,kHomePlayerSize,{}) && clearSegment(*findHomeTownRoom(id),center,p);
 }
 
+bool legacyPoliceArrival(Vec2 center) noexcept
+{
+    static const HomeTownRoom old=room("police","派出所",Risk::High,{1280,860},
+        {11360,3088},{625,380},"保管柜",
+        {{{455,165},{28,180}},{{773,475},{28,310}},{{480,145},{295,32}},
+         {{270,480},{125,46}},{{860,280},{188,52}}});
+    return center.x>=20 && center.y>=26 && center.x<=1260 && center.y<=834 &&
+        townBodyClear(old,{{center.x-20,center.y-26},kHomePlayerSize});
+}
+
 Vec2 survivalSafeCenter(std::string_view id, Vec2 center)
 {
-    if (validHomeTownArrival(id,center,kHomePlayerSize,{})) return center;
     const auto &room=*findHomeTownRoom(id);
+    const auto fits = [&](Vec2 p) {
+        if (id!="police") return validHomeTownArrival(id,p,kHomePlayerSize,{});
+        // Also used to restore full-size enemies and dropped items. Do not
+        // place their centers inside a prop that only the player's feet miss.
+        return validHomeTownArrival(id,p,kHomePlayerSize,{}) &&
+            std::ranges::none_of(room.walls,[&](Rect wall) {
+                return p.x+20>wall.position.x && p.x-20<wall.position.x+wall.size.x &&
+                       p.y+26>wall.position.y && p.y-26<wall.position.y+wall.size.y;
+            });
+    };
+    if (fits(center)) return center;
     Vec2 best=room.doors.front().insidePoint;
     float distance=std::numeric_limits<float>::max();
-    for (float y=132; y<=room.size.y-44; y+=4)
+    for (float y=id=="police"?94.F:132.F; y<=room.size.y-44; y+=4)
         for (float x=38; x<=room.size.x-38; x+=4) {
             const float d=(center.x-x)*(center.x-x)+(center.y-y)*(center.y-y);
-            if (d<distance && validHomeTownArrival(id,{x,y},kHomePlayerSize,{})) {
+            if (d<distance && fits({x,y})) {
                 best={x,y};
                 distance=d;
             }
@@ -438,6 +503,8 @@ Vec2 townSupplySafePosition(Vec2 center, bool open)
 Vec2 townSupplyPoint(int index)
 {
     static constexpr std::array<Vec2,5> fronts{{{192,176},{588,168},{230,326},{140,338},{502,146}}};
+    if (index==kTownPoliceNote) return {740,258};
+    if (index>=kTownPoliceGun && index<=kTownPoliceAmmo) return {1056,246};
     if (index>=7 && index<=11) return fronts[index-7];
     if (index < 0 || index >= static_cast<int>(supplyPoints.size())) return {};
     return supplyPoints[static_cast<std::size_t>(index)];

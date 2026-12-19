@@ -1,0 +1,2129 @@
+{
+  "version": 1,
+  "artUnitWorld": 2,
+  "rooms": [
+    {
+      "id": "police",
+      "size": [
+        640,
+        430
+      ],
+      "furniture": [
+        {
+          "key": "desk0",
+          "foot": [
+            136,
+            91,
+            48,
+            19
+          ]
+        },
+        {
+          "key": "chair0",
+          "foot": [
+            150,
+            110,
+            20,
+            10
+          ]
+        },
+        {
+          "key": "desk1",
+          "foot": [
+            222,
+            91,
+            48,
+            19
+          ]
+        },
+        {
+          "key": "chair1",
+          "foot": [
+            236,
+            110,
+            20,
+            10
+          ]
+        },
+        {
+          "key": "files298",
+          "foot": [
+            298,
+            90,
+            24,
+            17
+          ]
+        },
+        {
+          "key": "files322",
+          "foot": [
+            322,
+            90,
+            24,
+            17
+          ]
+        },
+        {
+          "key": "files396",
+          "foot": [
+            396,
+            90,
+            24,
+            17
+          ]
+        },
+        {
+          "key": "CT14",
+          "foot": [
+            351,
+            90,
+            38,
+            17
+          ]
+        },
+        {
+          "key": "waiting",
+          "foot": [
+            148,
+            281,
+            96,
+            16
+          ]
+        },
+        {
+          "key": "visitor",
+          "foot": [
+            148,
+            331,
+            96,
+            16
+          ]
+        },
+        {
+          "key": "fern",
+          "foot": [
+            254,
+            289,
+            23,
+            11
+          ]
+        },
+        {
+          "key": "hallplant",
+          "foot": [
+            48,
+            359,
+            23,
+            11
+          ]
+        },
+        {
+          "key": "staffplant",
+          "foot": [
+            561,
+            353,
+            23,
+            11
+          ]
+        },
+        {
+          "key": "office-seat422",
+          "foot": [
+            422,
+            268,
+            20,
+            10
+          ]
+        },
+        {
+          "key": "office-seat501",
+          "foot": [
+            501,
+            268,
+            20,
+            10
+          ]
+        },
+        {
+          "key": "reception",
+          "foot": [
+            382,
+            295,
+            149,
+            18
+          ]
+        },
+        {
+          "key": "dispenser",
+          "foot": [
+            578,
+            295,
+            18,
+            11
+          ]
+        },
+        {
+          "key": "safe1",
+          "foot": [
+            462,
+            87,
+            18,
+            10
+          ]
+        },
+        {
+          "key": "leaf1",
+          "foot": [
+            462,
+            97,
+            5,
+            5
+          ]
+        },
+        {
+          "key": "safe2",
+          "foot": [
+            481,
+            87,
+            18,
+            10
+          ]
+        },
+        {
+          "key": "leaf2",
+          "foot": [
+            481,
+            97,
+            7,
+            4
+          ]
+        },
+        {
+          "key": "safe3",
+          "foot": [
+            500,
+            87,
+            18,
+            10
+          ]
+        },
+        {
+          "key": "leaf3",
+          "foot": [
+            500,
+            97,
+            4,
+            5
+          ]
+        },
+        {
+          "key": "safe4",
+          "foot": [
+            519,
+            87,
+            18,
+            10
+          ]
+        },
+        {
+          "key": "leaf4",
+          "foot": [
+            519,
+            97,
+            6,
+            4
+          ]
+        },
+        {
+          "key": "safe5",
+          "foot": [
+            538,
+            87,
+            18,
+            10
+          ]
+        },
+        {
+          "key": "leaf5",
+          "foot": [
+            538,
+            97,
+            5,
+            5
+          ]
+        },
+        {
+          "key": "safe6",
+          "foot": [
+            557,
+            87,
+            18,
+            10
+          ]
+        },
+        {
+          "key": "leaf6",
+          "foot": [
+            557,
+            97,
+            7,
+            4
+          ]
+        }
+      ],
+      "layers": [
+        {
+          "file": "room/ground.png",
+          "draw": [
+            0,
+            0,
+            640,
+            430
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/floor.png",
+          "draw": [
+            32,
+            34,
+            576,
+            355
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/archive-marks.png",
+          "draw": [
+            295,
+            97,
+            46,
+            32
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/silt.png",
+          "draw": [
+            40,
+            248,
+            74,
+            24
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/threshold.png",
+          "draw": [
+            267,
+            343,
+            100,
+            35
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/archive-drag.png",
+          "draw": [
+            310,
+            106,
+            29,
+            37
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/under-desk.png",
+          "draw": [
+            126,
+            100,
+            51,
+            21
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/chair-wear.png",
+          "draw": [
+            152,
+            333,
+            72,
+            26
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/wall-corner.png",
+          "draw": [
+            563,
+            216,
+            37,
+            15
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/gear-wear.png",
+          "draw": [
+            465,
+            92,
+            67,
+            18
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/docket.png",
+          "draw": [
+            295,
+            110,
+            32,
+            19
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/loose.png",
+          "draw": [
+            316,
+            120,
+            27,
+            17
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/index.png",
+          "draw": [
+            342,
+            137,
+            16,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/archive-copy.png",
+          "draw": [
+            299,
+            139,
+            12,
+            10
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/files-desk.png",
+          "draw": [
+            175,
+            112,
+            15,
+            12
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/memo.png",
+          "draw": [
+            191,
+            128,
+            16,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/forms.png",
+          "draw": [
+            251,
+            213,
+            16,
+            15
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/loose-form.png",
+          "draw": [
+            231,
+            230,
+            16,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/counter-spill.png",
+          "draw": [
+            409,
+            313,
+            32,
+            19
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/counter-spill2.png",
+          "draw": [
+            390,
+            324,
+            20,
+            13
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/copy.png",
+          "draw": [
+            377,
+            341,
+            16,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/lost.png",
+          "draw": [
+            352,
+            357,
+            12,
+            10
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/litter.png",
+          "draw": [
+            130,
+            363,
+            32,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/in-draft.png",
+          "draw": [
+            40,
+            216,
+            24,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/boots.png",
+          "draw": [
+            286,
+            311,
+            33,
+            60
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/return.png",
+          "draw": [
+            67,
+            215,
+            30,
+            40
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/dropped.png",
+          "draw": [
+            170,
+            350,
+            12,
+            10
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/side-litter.png",
+          "draw": [
+            82,
+            274,
+            16,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/recess.png",
+          "draw": [
+            39,
+            34,
+            79,
+            126
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/leaf-bank.png",
+          "draw": [
+            39,
+            126,
+            38,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/tracks.png",
+          "draw": [
+            68,
+            76,
+            24,
+            70
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/flyer.png",
+          "draw": [
+            96,
+            107,
+            12,
+            10
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/back.png",
+          "draw": [
+            118,
+            34,
+            483,
+            53
+          ],
+          "sortY": 87
+        },
+        {
+          "file": "room/side32.png",
+          "draw": [
+            32,
+            34,
+            7,
+            355
+          ],
+          "sortY": 389
+        },
+        {
+          "file": "room/side601.png",
+          "draw": [
+            601,
+            34,
+            7,
+            355
+          ],
+          "sortY": 389
+        },
+        {
+          "file": "room/divider118.png",
+          "draw": [
+            118,
+            34,
+            7,
+            179
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/divider283.png",
+          "draw": [
+            283,
+            34,
+            7,
+            179
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/divider433.png",
+          "draw": [
+            433,
+            34,
+            7,
+            179
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/win131.png",
+          "draw": [
+            131,
+            41,
+            52,
+            27
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/win218.png",
+          "draw": [
+            218,
+            41,
+            52,
+            27
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/win338.png",
+          "draw": [
+            338,
+            41,
+            52,
+            27
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/brief.png",
+          "draw": [
+            187,
+            44,
+            27,
+            24
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/desk0-cast.png",
+          "draw": [
+            136,
+            91,
+            51,
+            22
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/desk0.png",
+          "draw": [
+            136,
+            66,
+            48,
+            48
+          ],
+          "sortY": 110
+        },
+        {
+          "file": "room/urgent.png",
+          "draw": [
+            136,
+            82,
+            20,
+            15
+          ],
+          "sortY": 110
+        },
+        {
+          "file": "room/chair0-cast.png",
+          "draw": [
+            150,
+            110,
+            23,
+            13
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/chair0.png",
+          "draw": [
+            150,
+            97,
+            20,
+            23
+          ],
+          "sortY": 120
+        },
+        {
+          "file": "room/desk1-cast.png",
+          "draw": [
+            222,
+            91,
+            51,
+            22
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/desk1.png",
+          "draw": [
+            222,
+            66,
+            48,
+            48
+          ],
+          "sortY": 110
+        },
+        {
+          "file": "room/binder.png",
+          "draw": [
+            223,
+            83,
+            12,
+            10
+          ],
+          "sortY": 110
+        },
+        {
+          "file": "room/chair1-cast.png",
+          "draw": [
+            236,
+            110,
+            23,
+            13
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/chair1.png",
+          "draw": [
+            236,
+            97,
+            20,
+            23
+          ],
+          "sortY": 120
+        },
+        {
+          "file": "room/files298-cast.png",
+          "draw": [
+            298,
+            90,
+            27,
+            20
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/files298.png",
+          "draw": [
+            298,
+            59,
+            24,
+            48
+          ],
+          "sortY": 107
+        },
+        {
+          "file": "room/files322-cast.png",
+          "draw": [
+            322,
+            90,
+            27,
+            20
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/files322.png",
+          "draw": [
+            322,
+            59,
+            24,
+            48
+          ],
+          "sortY": 107
+        },
+        {
+          "file": "room/files396-cast.png",
+          "draw": [
+            396,
+            90,
+            27,
+            20
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/files396.png",
+          "draw": [
+            396,
+            59,
+            24,
+            48
+          ],
+          "sortY": 107
+        },
+        {
+          "file": "room/CT14-cast.png",
+          "draw": [
+            351,
+            90,
+            41,
+            20
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/CT14.png",
+          "draw": [
+            351,
+            65,
+            38,
+            42
+          ],
+          "sortY": 107
+        },
+        {
+          "file": "room/side-exitW.png",
+          "draw": [
+            39,
+            160,
+            18,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/side-exitE.png",
+          "draw": [
+            93,
+            160,
+            25,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/side-exit-frame.png",
+          "draw": [
+            57,
+            160,
+            36,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/side-exit-sill.png",
+          "draw": [
+            61,
+            210,
+            28,
+            3
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/officeW.png",
+          "draw": [
+            125,
+            160,
+            72,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/officeE.png",
+          "draw": [
+            233,
+            160,
+            50,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/office-frame.png",
+          "draw": [
+            197,
+            160,
+            36,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/office-sill.png",
+          "draw": [
+            201,
+            210,
+            28,
+            3
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/archiveW.png",
+          "draw": [
+            290,
+            160,
+            9,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/archiveE.png",
+          "draw": [
+            335,
+            160,
+            98,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/archive-frame.png",
+          "draw": [
+            299,
+            160,
+            36,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/archive-sill.png",
+          "draw": [
+            303,
+            210,
+            28,
+            3
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/equipmentWW.png",
+          "draw": [
+            440,
+            160,
+            35,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/equipmentWE.png",
+          "draw": [
+            511,
+            160,
+            10,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/equipmentW-frame.png",
+          "draw": [
+            475,
+            160,
+            36,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/equipmentW-sill.png",
+          "draw": [
+            479,
+            210,
+            28,
+            3
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/equipmentEW.png",
+          "draw": [
+            521,
+            160,
+            29,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/equipmentEE.png",
+          "draw": [
+            586,
+            160,
+            15,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/equipmentE-frame.png",
+          "draw": [
+            550,
+            160,
+            36,
+            53
+          ],
+          "sortY": 213
+        },
+        {
+          "file": "room/equipmentE-sill.png",
+          "draw": [
+            554,
+            210,
+            28,
+            3
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/hall-divider.png",
+          "draw": [
+            118,
+            277,
+            7,
+            105
+          ],
+          "sortY": 382
+        },
+        {
+          "file": "room/noticeboard.png",
+          "draw": [
+            132,
+            171,
+            60,
+            32
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/service-panel.png",
+          "draw": [
+            443,
+            173,
+            30,
+            31
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/control.png",
+          "draw": [
+            540,
+            186,
+            8,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/public.png",
+          "draw": [
+            365,
+            173,
+            52,
+            28
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/waiting-cast.png",
+          "draw": [
+            148,
+            281,
+            99,
+            19
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/waiting.png",
+          "draw": [
+            148,
+            265,
+            96,
+            32
+          ],
+          "sortY": 297
+        },
+        {
+          "file": "room/abandoned-uniform.png",
+          "draw": [
+            170,
+            266,
+            27,
+            29
+          ],
+          "sortY": 297
+        },
+        {
+          "file": "room/visitor-cast.png",
+          "draw": [
+            148,
+            331,
+            99,
+            19
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/visitor.png",
+          "draw": [
+            148,
+            315,
+            96,
+            32
+          ],
+          "sortY": 347
+        },
+        {
+          "file": "room/clipboard.png",
+          "draw": [
+            222,
+            327,
+            16,
+            12
+          ],
+          "sortY": 347
+        },
+        {
+          "file": "room/fern-cast.png",
+          "draw": [
+            254,
+            289,
+            26,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/fern.png",
+          "draw": [
+            254,
+            270,
+            23,
+            30
+          ],
+          "sortY": 300
+        },
+        {
+          "file": "room/hallplant-cast.png",
+          "draw": [
+            48,
+            359,
+            26,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/hallplant.png",
+          "draw": [
+            48,
+            340,
+            23,
+            30
+          ],
+          "sortY": 370
+        },
+        {
+          "file": "room/staffplant-cast.png",
+          "draw": [
+            561,
+            353,
+            26,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/staffplant.png",
+          "draw": [
+            561,
+            334,
+            23,
+            30
+          ],
+          "sortY": 364
+        },
+        {
+          "file": "room/office-seat422-cast.png",
+          "draw": [
+            422,
+            268,
+            23,
+            13
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/office-seat422.png",
+          "draw": [
+            422,
+            255,
+            20,
+            23
+          ],
+          "sortY": 278
+        },
+        {
+          "file": "room/office-seat501-cast.png",
+          "draw": [
+            501,
+            268,
+            23,
+            13
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/office-seat501.png",
+          "draw": [
+            501,
+            255,
+            20,
+            23
+          ],
+          "sortY": 278
+        },
+        {
+          "file": "room/reception-cast.png",
+          "draw": [
+            382,
+            295,
+            152,
+            21
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/reception.png",
+          "draw": [
+            382,
+            268,
+            149,
+            45
+          ],
+          "sortY": 313
+        },
+        {
+          "file": "room/register-files.png",
+          "draw": [
+            416,
+            278,
+            35,
+            16
+          ],
+          "sortY": 313
+        },
+        {
+          "file": "room/folded.png",
+          "draw": [
+            465,
+            284,
+            12,
+            10
+          ],
+          "sortY": 313
+        },
+        {
+          "file": "room/dispenser-cast.png",
+          "draw": [
+            578,
+            295,
+            21,
+            14
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/dispenser.png",
+          "draw": [
+            578,
+            267,
+            18,
+            39
+          ],
+          "sortY": 306
+        },
+        {
+          "file": "room/runner.png",
+          "draw": [
+            286,
+            354,
+            68,
+            22
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "room/frontL.png",
+          "draw": [
+            39,
+            382,
+            255,
+            7
+          ],
+          "sortY": 389
+        },
+        {
+          "file": "room/frontR.png",
+          "draw": [
+            346,
+            382,
+            255,
+            7
+          ],
+          "sortY": 389
+        },
+        {
+          "file": "room/mat.png",
+          "draw": [
+            294,
+            369,
+            52,
+            20
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "safes/shadow1.png",
+          "draw": [
+            462,
+            87,
+            20,
+            17
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "safes/open1.png",
+          "draw": [
+            462,
+            53,
+            18,
+            49
+          ],
+          "sortY": 97,
+          "receiver": "safe1"
+        },
+        {
+          "file": "safes/shadow2.png",
+          "draw": [
+            481,
+            87,
+            20,
+            16
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "safes/open2.png",
+          "draw": [
+            481,
+            53,
+            18,
+            48
+          ],
+          "sortY": 97,
+          "receiver": "safe2"
+        },
+        {
+          "file": "safes/shadow3.png",
+          "draw": [
+            500,
+            87,
+            20,
+            17
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "safes/open3.png",
+          "draw": [
+            500,
+            53,
+            18,
+            49
+          ],
+          "sortY": 97,
+          "receiver": "safe3"
+        },
+        {
+          "file": "safes/shadow4.png",
+          "draw": [
+            519,
+            87,
+            20,
+            16
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "safes/open4.png",
+          "draw": [
+            519,
+            53,
+            18,
+            48
+          ],
+          "sortY": 97,
+          "receiver": "safe4"
+        },
+        {
+          "file": "safes/shadow5.png",
+          "draw": [
+            538,
+            87,
+            20,
+            17
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "safes/open5.png",
+          "draw": [
+            538,
+            53,
+            18,
+            49
+          ],
+          "sortY": 97,
+          "receiver": "safe5"
+        },
+        {
+          "file": "safes/shadow6.png",
+          "draw": [
+            557,
+            87,
+            20,
+            16
+          ],
+          "sortY": 0
+        },
+        {
+          "file": "safes/open6.png",
+          "draw": [
+            557,
+            53,
+            18,
+            48
+          ],
+          "sortY": 97,
+          "receiver": "safe6"
+        }
+      ],
+      "street": [
+        {
+          "file": "street/street.png",
+          "draw": [
+            0,
+            0,
+            640,
+            360
+          ]
+        },
+        {
+          "file": "street/west-glass.png",
+          "draw": [
+            201,
+            216,
+            25,
+            14
+          ]
+        },
+        {
+          "file": "street/east-glass.png",
+          "draw": [
+            475,
+            214,
+            43,
+            14
+          ]
+        },
+        {
+          "file": "street/papers.png",
+          "draw": [
+            399,
+            227,
+            19,
+            13
+          ]
+        },
+        {
+          "file": "street/paper.png",
+          "draw": [
+            424,
+            237,
+            16,
+            14
+          ]
+        },
+        {
+          "file": "street/leaflet.png",
+          "draw": [
+            446,
+            267,
+            16,
+            14
+          ]
+        },
+        {
+          "file": "street/tree-litter.png",
+          "draw": [
+            83,
+            254,
+            58,
+            14
+          ]
+        },
+        {
+          "file": "street/tree-litter2.png",
+          "draw": [
+            504,
+            251,
+            36,
+            14
+          ]
+        },
+        {
+          "file": "street/sill-leaves.png",
+          "draw": [
+            180,
+            218,
+            29,
+            14
+          ]
+        },
+        {
+          "file": "street/pot-leaves.png",
+          "draw": [
+            280,
+            224,
+            22,
+            14
+          ]
+        },
+        {
+          "file": "street/kerb.png",
+          "draw": [
+            496,
+            287,
+            77,
+            14
+          ]
+        },
+        {
+          "file": "street/kerb2.png",
+          "draw": [
+            129,
+            288,
+            46,
+            14
+          ]
+        },
+        {
+          "file": "street/road-sheet.png",
+          "draw": [
+            261,
+            364,
+            16,
+            14
+          ]
+        },
+        {
+          "file": "street/tracks.png",
+          "draw": [
+            335,
+            219,
+            27,
+            40
+          ]
+        },
+        {
+          "file": "street/flyer.png",
+          "draw": [
+            375,
+            261,
+            12,
+            10
+          ]
+        },
+        {
+          "file": "street/dirt.png",
+          "draw": [
+            327,
+            211,
+            65,
+            26
+          ]
+        },
+        {
+          "file": "street/dust.png",
+          "draw": [
+            363,
+            286,
+            58,
+            10
+          ]
+        },
+        {
+          "file": "street/paving.png",
+          "draw": [
+            92,
+            0,
+            142,
+            222
+          ]
+        },
+        {
+          "file": "street/drift.png",
+          "draw": [
+            102,
+            112,
+            32,
+            14
+          ]
+        },
+        {
+          "file": "street/notice.png",
+          "draw": [
+            142,
+            140,
+            12,
+            10
+          ]
+        },
+        {
+          "file": "street/side-boots.png",
+          "draw": [
+            122,
+            110,
+            24,
+            70
+          ]
+        },
+        {
+          "file": "street/west-wing.png",
+          "draw": [
+            98,
+            0,
+            72,
+            108
+          ]
+        },
+        {
+          "file": "street/side-shadow.png",
+          "draw": [
+            98,
+            108,
+            8,
+            107
+          ]
+        },
+        {
+          "file": "street/shadow.png",
+          "draw": [
+            177,
+            18,
+            363,
+            204
+          ]
+        },
+        {
+          "file": "street/roof.png",
+          "draw": [
+            170,
+            8,
+            360,
+            110
+          ]
+        },
+        {
+          "file": "street/gutter.png",
+          "draw": [
+            178,
+            98,
+            57,
+            14
+          ]
+        },
+        {
+          "file": "street/vent-leaves.png",
+          "draw": [
+            435,
+            69,
+            41,
+            14
+          ]
+        },
+        {
+          "file": "street/skylight.png",
+          "draw": [
+            214,
+            38,
+            97,
+            33
+          ]
+        },
+        {
+          "file": "street/air0.png",
+          "draw": [
+            433,
+            40,
+            30,
+            29
+          ]
+        },
+        {
+          "file": "street/air1.png",
+          "draw": [
+            464,
+            40,
+            30,
+            29
+          ]
+        },
+        {
+          "file": "street/duct.png",
+          "draw": [
+            448,
+            67,
+            67,
+            37
+          ]
+        },
+        {
+          "file": "street/stone.png",
+          "draw": [
+            170,
+            118,
+            360,
+            96
+          ]
+        },
+        {
+          "file": "street/glazing188.png",
+          "draw": [
+            188,
+            143,
+            88,
+            51
+          ]
+        },
+        {
+          "file": "street/temporary-cover.png",
+          "draw": [
+            188,
+            149,
+            62,
+            37
+          ]
+        },
+        {
+          "file": "street/glazing425.png",
+          "draw": [
+            425,
+            143,
+            88,
+            51
+          ]
+        },
+        {
+          "file": "street/evacuation-notice.png",
+          "draw": [
+            432,
+            156,
+            19,
+            24
+          ]
+        },
+        {
+          "file": "street/vestibule.png",
+          "draw": [
+            299,
+            123,
+            102,
+            91
+          ]
+        },
+        {
+          "file": "street/entry.png",
+          "draw": [
+            319,
+            148,
+            62,
+            51
+          ]
+        },
+        {
+          "file": "street/steps.png",
+          "draw": [
+            316,
+            212,
+            68,
+            8
+          ]
+        },
+        {
+          "file": "street/fascia.png",
+          "draw": [
+            169,
+            111,
+            364,
+            30
+          ]
+        },
+        {
+          "file": "street/canopy.png",
+          "draw": [
+            292,
+            132,
+            116,
+            17
+          ]
+        },
+        {
+          "file": "street/checks181.png",
+          "draw": [
+            181,
+            196,
+            90,
+            8
+          ]
+        },
+        {
+          "file": "street/checks429.png",
+          "draw": [
+            429,
+            196,
+            90,
+            8
+          ]
+        },
+        {
+          "file": "street/camera.png",
+          "draw": [
+            382,
+            146,
+            21,
+            13
+          ]
+        },
+        {
+          "file": "street/side-light.png",
+          "draw": [
+            124,
+            38,
+            20,
+            6
+          ]
+        },
+        {
+          "file": "street/shield.png",
+          "draw": [
+            331,
+            92,
+            38,
+            39
+          ]
+        },
+        {
+          "file": "street/planter283.png",
+          "draw": [
+            283,
+            188,
+            23,
+            30
+          ]
+        },
+        {
+          "file": "street/planter398.png",
+          "draw": [
+            398,
+            188,
+            23,
+            30
+          ]
+        },
+        {
+          "file": "street/post210.png",
+          "draw": [
+            210,
+            217,
+            7,
+            18
+          ]
+        },
+        {
+          "file": "street/post255.png",
+          "draw": [
+            255,
+            217,
+            7,
+            18
+          ]
+        },
+        {
+          "file": "street/post303.png",
+          "draw": [
+            303,
+            217,
+            7,
+            18
+          ]
+        },
+        {
+          "file": "street/post394.png",
+          "draw": [
+            394,
+            217,
+            7,
+            18
+          ]
+        },
+        {
+          "file": "street/post445.png",
+          "draw": [
+            445,
+            217,
+            7,
+            18
+          ]
+        },
+        {
+          "file": "street/post490.png",
+          "draw": [
+            490,
+            217,
+            7,
+            18
+          ]
+        },
+        {
+          "file": "street/soil0.png",
+          "draw": [
+            45,
+            232,
+            38,
+            18
+          ]
+        },
+        {
+          "file": "street/pit0.png",
+          "draw": [
+            40,
+            229,
+            48,
+            24
+          ]
+        },
+        {
+          "file": "street/cast0.png",
+          "draw": [
+            52,
+            241,
+            100,
+            54
+          ]
+        },
+        {
+          "file": "street/tree0.png",
+          "draw": [
+            17,
+            121,
+            95,
+            120
+          ]
+        },
+        {
+          "file": "street/soil1.png",
+          "draw": [
+            533,
+            232,
+            38,
+            18
+          ]
+        },
+        {
+          "file": "street/pit1.png",
+          "draw": [
+            528,
+            229,
+            48,
+            24
+          ]
+        },
+        {
+          "file": "street/cast1.png",
+          "draw": [
+            540,
+            241,
+            100,
+            54
+          ]
+        },
+        {
+          "file": "street/tree1.png",
+          "draw": [
+            505,
+            121,
+            95,
+            120
+          ]
+        },
+        {
+          "file": "street/shade-car.png",
+          "draw": [
+            280,
+            346,
+            104,
+            44
+          ]
+        },
+        {
+          "file": "street/patrol.png",
+          "draw": [
+            280,
+            344,
+            96,
+            41
+          ]
+        },
+        {
+          "file": "street/livery.png",
+          "draw": [
+            280,
+            344,
+            96,
+            41
+          ]
+        },
+        {
+          "file": "street/roof-bar.png",
+          "draw": [
+            328,
+            344,
+            8,
+            14
+          ]
+        },
+        {
+          "file": "street/lettering.png",
+          "draw": [
+            169,
+            111,
+            364,
+            25
+          ]
+        }
+      ],
+      "locked": {
+        "file": "safes/locked.png",
+        "draw": [
+          519,
+          53,
+          18,
+          44
+        ],
+        "sortY": 97
+      }
+    }
+  ]
+}

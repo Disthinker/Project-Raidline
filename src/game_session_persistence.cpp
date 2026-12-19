@@ -167,6 +167,35 @@ HomeTownActionResult GameSession::operateTownSupply(int index, std::string_view 
     return result;
 }
 
+HomeTownActionResult GameSession::finishTownRadio()
+{
+    const auto &f=profile_.homeFounding;
+    if (state_!=GameSessionState::BetweenRaids || !basePlayerWorld_ || baseDefenseActive() ||
+        profile_.pendingRaid || profileUiCommitPending() || baseDailySaveBlocked() ||
+        profile_.revision==std::numeric_limits<ProfileRevision>::max() ||
+        f.layoutVersion!=kFixedHomeTownLayout || !f.established || f.town.supply.radioContact ||
+        !f.town.depletedRooms.contains("police") || basePlayerWorld_->townRoom() ||
+        basePlayerWorld_->siteDefinitionId()!=kFoundingRegion.value() || !f.town.roomId.empty())
+        return {false,"当前无法联络"};
+    const auto *plot=homePlotDefinition(basePlayerWorld_->plotId(),kFixedHomeTownLayout);
+    const auto p=basePlayerWorld_->playerPosition(),size=basePlayerWorld_->playerSize();
+    const Vec2 center{p.x+size.x*.5F,p.y+size.y*.5F};
+    if (!plot || std::hypot(center.x-plot->corePosition.x,center.y-plot->corePosition.y)>140.F)
+        return {false,"请返回家址联络"};
+    auto candidate=profile_;
+    auto &town=candidate.homeFounding.town;
+    town.hasPlayerPosition=true;
+    town.playerPosition=center;
+    town.roomEnemies["street"]=basePlayerWorld_->townRoomEnemySnapshots();
+    town.supply.radioContact=true;
+    if (!captureBasePlayerEffects(candidate) || !validHomeTownProgress(candidate.homeFounding))
+        return {false,"无法保存联络"};
+    ++candidate.revision;
+    if (!commitProfileCandidate(std::move(candidate))) return {false,persistenceMessage_};
+    townProgressDirty_=false;
+    return {true,"已建立供应联络"};
+}
+
 HomeTownActionResult GameSession::deliverHomeTownFood()
 {
     if (profileUiCommitPending() || baseDefenseActive() || state_!=GameSessionState::BetweenRaids)

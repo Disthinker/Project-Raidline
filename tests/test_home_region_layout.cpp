@@ -203,11 +203,11 @@ TEST(HomeRegionLayoutTest, PoliceStorageHasTwoIndependentBodyWidthExits)
     // either route just outside the cabinet must leave the other one walkable.
     const Vec2 start=room->searchPoint;
     const std::array<std::vector<Vec2>,2> routes{{
-        {{640,405},{640,550},{640,700},room->doors[0].insidePoint},
-        {{575,380},{390,380},{225,380},room->doors[1].insidePoint}
+        {{1056,292},{1136,292},{1136,480},{1106,480},{1106,666},{640,666},room->doors[0].insidePoint},
+        {{1056,292},{986,292},{986,480},{150,480},room->doors[1].insidePoint}
     }};
     for (unsigned chosen=0;chosen<2;++chosen) {
-        const Rect closed=chosen==0 ? Rect{{505,354},{62,54}} : Rect{{595,476},{100,45}};
+        const Rect closed=chosen==0 ? Rect{{958,412},{56,14}} : Rect{{1108,412},{56,14}};
         Vec2 from=start;
         for (Vec2 to:routes[chosen]) {
             const int steps=1+static_cast<int>(std::hypot(to.x-from.x,to.y-from.y)/4);

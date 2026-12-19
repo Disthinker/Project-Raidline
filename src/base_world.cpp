@@ -101,7 +101,7 @@ void reserveTownDoorLandings(const HomeRegionLayout &layout,std::vector<ContentR
 // Skip the fields, west food store and all three return lanes. Occupied
 // approaches are offset from door anchors so a player on foot can bypass them.
 constexpr std::array<Vec2,5> kTownGuardPosts{{
-    {10395,2160}, {11520,6245}, {7500,3180}, {10010,4575}, {9340,6040}
+    {10560,2320}, {11520,6245}, {7500,3180}, {10010,4575}, {9340,6040}
 }};
 constexpr unsigned kFirstTownGuard=20001;
 
@@ -815,10 +815,10 @@ bool BaseWorld::setTownRoom(std::string_view id, Vec2 center,
             if (health < maximum) static_cast<void>(enemy.takeDamage(maximum-health,EnemyImpactReaction::None));
             incoming.spawn(std::move(enemy),anchor);
         };
-        spawn(10001,id=="tools" ? Vec2{300,186} : id=="clothes" ? Vec2{240,188} : high ? Vec2{room->size.x-230,room->size.y-240} : Vec2{room->size.x-120,80},
+        spawn(10001,id=="police" ? Vec2{850,650} : id=="tools" ? Vec2{300,186} : id=="clothes" ? Vec2{240,188} : high ? Vec2{room->size.x-230,room->size.y-240} : Vec2{room->size.x-120,80},
               high ? runnerEnemyVariantSnapshot() : ordinaryEnemyVariantSnapshot());
         if (high)
-            spawn(10002,{160,125},lowLungeEnemyVariantSnapshot());
+            spawn(10002,id=="police" ? Vec2{374,450} : Vec2{160,125},lowLungeEnemyVariantSnapshot());
     }
 
     if (!townRoom_ && room) parkedOutdoorEnemies_ = std::move(perimeterEnemies_);

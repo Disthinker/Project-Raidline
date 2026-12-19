@@ -10,12 +10,13 @@
 #include <vector>
 
 namespace {
-enum Id : unsigned { Eat, Water, Cola, Open, Close, Light, Heavy, Recover, None };
+enum Id : unsigned { Eat, Water, Cola, Open, Close, Light, Heavy, Recover, RadioIn, RadioOut, None };
 struct Asset { const char *name; unsigned frames; float gain; };
 constexpr std::array<Asset,None> bank{{
     {"eat_can",82560,.46F}, {"drink_water",64800,.47F}, {"drink_cola",72960,.42F},
     {"cabinet_open",27840,.42F}, {"cabinet_close",20640,.41F},
-    {"breath_light",360000,.31F}, {"breath_heavy",326400,.34F}, {"breath_recover",219840,.29F}
+    {"breath_light",360000,.31F}, {"breath_heavy",326400,.34F}, {"breath_recover",219840,.29F},
+    {"radioIn",18720,1.F}, {"radioOut",14880,1.F}
 }};
 constexpr unsigned ms(unsigned t) { return 48U*t; }
 using Samples = std::vector<float>;
@@ -138,13 +139,25 @@ TownSurvivalSound::~TownSurvivalSound()=default;
 bool TownSurvivalSound::load(const std::filesystem::path &root) noexcept {
     try {
         auto next=std::make_unique<State>();
-        for (unsigned i=0;i<None;++i)
+        for (unsigned i=0;i<RadioIn;++i)
             if (!readClip(root,bank[i],next->clips[i])) return false;
         std::scoped_lock lock{mutex_};
         state_.swap(next);
         return true;
     } catch (...) { return false; }
 }
+bool TownSurvivalSound::loadRadio(const std::filesystem::path &root) noexcept {
+    try {
+        Samples in, out;
+        if (!readClip(root,bank[RadioIn],in) || !readClip(root,bank[RadioOut],out)) return false;
+        std::scoped_lock lock{mutex_};
+        if (!state_) return false;
+        state_->clips[RadioIn]=std::move(in);
+        state_->clips[RadioOut]=std::move(out);
+        return true;
+    } catch (...) { return false; }
+}
+
 void TownSurvivalSound::clear() noexcept {
     std::scoped_lock lock{mutex_};
     if (state_) state_->player={};
@@ -167,7 +180,8 @@ void TownSurvivalSound::setEnemyActive(bool active) noexcept {
 void TownSurvivalSound::play(std::string_view event) noexcept {
     std::scoped_lock lock{mutex_};
     if (paused_ || !state_) return;
-    for (unsigned i=0;i<Light;++i) {
+    for (unsigned i=0;i<None;++i) {
+        if ((i>=Light && i<RadioIn) || state_->clips[i].empty()) continue;
         if (event!=bank[i].name) continue;
         auto &p=state_->player;
         (i<Open ? p.use : p.cabinet).start(static_cast<Id>(i),ms(4));

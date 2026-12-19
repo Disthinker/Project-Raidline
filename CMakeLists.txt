@@ -614,6 +614,7 @@ add_library(raidline_sdl_client STATIC
     src/app_base_scene.cpp
     src/app_base_construction.cpp
     src/app_home_town.cpp
+    src/app_armament.cpp
     src/town_survival_art.cpp
     src/ui_town_survival.cpp
     src/vfx_town_survival.cpp
@@ -816,6 +817,9 @@ if(MSVC)
 endif()
 include(cmake/RaidlineTests.cmake)
 target_sources(ClientUiTests PRIVATE tests/test_app_home_supply.cpp)
+target_sources(ClientUiTests PRIVATE tests/test_town_armament_search.cpp)
+target_sources(ClientUiTests PRIVATE tests/test_app_armament.cpp)
+target_sources(BaseUiTests PRIVATE tests/test_town_armament_art.cpp)
 target_sources(BaseUiTests PRIVATE tests/test_town_supply_art.cpp tests/test_town_supply_weather.cpp)
 target_sources(GameAudioTest PRIVATE tests/test_town_supply_sound.cpp)
 target_sources(BaseServiceTests PRIVATE tests/test_home_town_first_supply.cpp tests/test_player_survival.cpp)
