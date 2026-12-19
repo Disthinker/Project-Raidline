@@ -361,6 +361,8 @@ bool App::initialize(std::string_view testProfile)
         } else {
             if (!gameAudio_.survival().load(std::filesystem::path{basePath}/"assets/maps/town_survival/v1/audio"))
                 fmt::print("Town survival sound bank unavailable\n");
+            if (!gameAudio_.survival().loadRadio(std::filesystem::path{basePath}/"assets/maps/town_armament/v1/audio"))
+                fmt::print("Town radio sound bank unavailable\n");
             gameAudio_.townSupply().load(std::filesystem::path{basePath}/"assets/maps/town_supply/v1/audio");
         }
     }
@@ -439,8 +441,7 @@ bool App::initialize(std::string_view testProfile)
             return false;
         }
     }
-    // No town story unlock has shipped yet. Only a validated, isolated
-    // economy playtest can supply this milestone in its absence.
+    // Only the earlier isolated merchant preview overrides the persisted radio milestone.
     GameFlow::MerchantUnlockQuery merchantUnlocked = nullptr;
 #ifndef NDEBUG
     if (testProfile == "town-economy-v11")
@@ -570,6 +571,7 @@ void App::render()
         break;
     case GameFlowState::Base:
         renderBase();
+        if (gameFlow_.townRadioStep()>=0) renderTownRadio();
         break;
     case GameFlowState::Raid:
         renderRaidScreen();

@@ -57,7 +57,16 @@ void App::updateTownSupplyPresentation(float dt, const HomeTownSupply &before, b
         } else volume=0.F;
     } else volume=0.F;
     sound.setZone(zone,volume,hall ? std::hypot(center.x-566.F,center.y-212.F) : 0.F);
-    sound.setAction(shop && gameFlow_.townSupplyProgress()>0.F ? gameFlow_.townSupplyTarget() : -1);
+    int action=shop && gameFlow_.townSupplyProgress()>0.F ? target : -1;
+    if (room && room->id=="police" && target>=0) {
+        if(target==kTownPoliceGun && !supply.opened[target] && gameFlow_.townSupplyProgress()>0.F)
+            action=6; // mechanical lock, before searching
+        if (browsingTown_==target && townSupplyNextUnknown(supply,target)>=0)
+            action=target==kTownPoliceNote?0:4; // existing shelf / boxes loops
+        if(target==kTownPoliceGun && !before.opened[target] && supply.opened[target])
+            sound.play("lock_release",++supplySoundSerial_);
+    }
+    sound.setAction(action);
     if (!hall) sound.stopWindow();
     if (cue.growl) sound.play("growl",cue.id);
     if (cue.knock) sound.play("knock",cue.id);

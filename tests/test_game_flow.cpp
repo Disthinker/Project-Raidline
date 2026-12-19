@@ -1,3 +1,4 @@
+#include "home_town_supply.h"
 #include <gtest/gtest.h>
 
 #include "game_flow.h"
@@ -539,6 +540,16 @@ TEST(GameFlowTest, TownPoliceTwoDoorsReachOneTimedCacheAndRestoreWorldPosition)
         useTownAction(flow,20);
         EXPECT_FALSE(flow.gameSession().profile().homeFounding.town.depletedRooms.contains("police"));
         useTownAction(flow,55);
+        const auto &station=flow.gameSession().profile().homeFounding.town;
+        ASSERT_TRUE(station.supply.opened[kTownPoliceGun]);
+        ASSERT_FALSE(station.depletedRooms.contains("police"));
+        BaseInput read{};
+        for (int frame=0;frame<100 && !station.supply.known[kTownPoliceGun];++frame)
+            flow.updateTownSupply(read,.05F);
+        ASSERT_TRUE(station.supply.known[kTownPoliceGun]);
+        ASSERT_TRUE(flow.gameSession().operateTownSupply(kTownPoliceGun,"take",police.searchPoint,
+                    0,{},std::nullopt,GridPosition{0,0}).succeeded);
+        EXPECT_FALSE(flow.merchantAvailable());
         ASSERT_TRUE(flow.gameSession().profile().homeFounding.town.depletedRooms.contains("police")) << flow.takeTownNotice();
         ASSERT_TRUE(flow.returnToMainMenu()) << flow.gameSession().persistenceMessage();
     }

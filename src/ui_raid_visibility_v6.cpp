@@ -275,7 +275,10 @@ bool UiRaidVisibilityV6::drawTownVeil(SDL_Renderer *renderer)
         wallPanel(650,0,668,546,-1);
         wallPanel(0,534,668,546,-1);
     } else {
-        wallPanel(18,0,int(townRoom_->size.x)-18,106,107);
+        if(townRoom_->id=="police") {
+            wallPanel(0,0,1280,68,-1);
+            wallPanel(236,68,1202,174,175);
+        } else wallPanel(18,0,int(townRoom_->size.x)-18,106,107);
         // These partitions are blanked by TownSurvivalArt until the
         // threshold is crossed. No animated shadows on hidden areas.
         for(const auto &p:townPartitions(townRoom_->id)) if(!p.contains(field_.observer)) {
@@ -285,11 +288,13 @@ bool UiRaidVisibilityV6::drawTownVeil(SDL_Renderer *renderer)
     }
     // One sample per column on the middle of each prop's footprint.
     // Stacked masks overwrite, never multiply. Lettering follows its surface.
-    std::array<int,512> columns;
+    // The station is 640 columns across at native scale. Use the actual
+    // visible span, including any padding around an optical projection.
+    std::vector<int> columns(w);
     for(const auto &face:faces_) {
         const auto it=std::find(shadowIds_.begin(),shadowIds_.end(),face.wall);
         const auto *self=it==shadowIds_.end()?nullptr:&surfaces_[it-shadowIds_.begin()];
-        columns.fill(-1);
+        std::fill(columns.begin(),columns.end(),-1);
         for (const auto &run:face.runs) {
             const int l=std::max(x0,run.x/2), r=std::min(x1,(run.x+run.w)/2);
             const int t=std::max(y0,run.y/2), b=std::min(y1,(run.y+run.h)/2);

@@ -1,3 +1,7 @@
+# 首次武装 · RL-HOME-TOWN-FIRST-ARMAMENT-v1
+
+基于 #250。派出所六柜 r5 专项已验收，真实取枪、家址无线电与商店开放已接入，本地候选 f4bc014a4687 已通过联合试玩。按用户授权经 PR 交付，合并前核对同一提交的 Windows 和 Ubuntu CI。独立档 town-armament-v1 从侧门外开始。Windows 4000/4000，原性能门槛不变。见[任务记录](../exec-plans/active/home-town-first-armament-v1.md)。下列内容为历史版本。
+
 # 小镇经济 · RL-HOME-TOWN-ECONOMY-v1.1 商店联合复验通过
 
 基于 #249。正式小镇等待后续剧情事件，专档 town-economy-v11 模拟开店。全部 46 种在售商品已逐件验证，见[任务记录](../exec-plans/active/home-town-economy-v1.md)。候选 6989ec56a9f8，旧版主备档保留。已通过用户联合复验，远端状态以 PR 和合并记录为准。以下为历史状态。

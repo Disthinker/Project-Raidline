@@ -45,6 +45,7 @@ void App::openRaidSceneContainer(AssetInstanceId id)
 void App::closeInventory()
 {
     if(browsingTown_>=0) {
+        gameAudio_.townSupply().setAction(-1);
         gameFlow_.cancelTownSupply();
         browsingTown_=-1;
     }
@@ -133,7 +134,8 @@ std::optional<App::TownSupplyCell> App::townSupplyCell(std::optional<MousePositi
     // read. The door and unsearched fixtures never expose an item definition.
     const int index=gameFlow_.townSupplyTarget();
     const auto &supply=gameSession_.profile().homeFounding.town.supply;
-    if (index<0 || index==6 || index>=static_cast<int>(kTownSupplyKeys.size()) ||
+    if (index<0 || index==6 || index>kTownPoliceGun ||
+        (index>=kTownPoliceNote && browsingTown_!=index) ||
         !supply.opened[index] || !supply.known[index]) return std::nullopt;
     const auto grid=townSupplyGrid(index);
     const float unit=grid.w/townSupplySize(index).width;
@@ -174,7 +176,7 @@ bool App::handleTownSupplyInventory(const InventoryUiEvent &event)
         // Zero denotes a UI-only gesture. No carried instance exists before
         // successful transfer. Its release must never enter executeProfileDrop.
         static_cast<void>(gesture.beginPointerPress(
-            {0,profile.revision,StoredAssetLocation{},1,ItemOrientation::Degrees0},
+            {0,profile.revision,StoredAssetLocation{},cell.quantity,ItemOrientation::Degrees0},
             {},{static_cast<int>(grab.x),static_cast<int>(grab.y)},pos,
             {ItemOrientation::Degrees0,shape,false,grab}));
         return true;

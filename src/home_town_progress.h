@@ -13,7 +13,7 @@ inline constexpr float kHomeTownClearTotalSeconds = 3.F * kHomeTownClearStageSec
 [[nodiscard]] bool homeTownExpeditionReady(const ProfileState &profile);
 [[nodiscard]] bool validHomeTownProgress(const HomeFoundingState &founding);
 [[nodiscard]] bool storeTownLoot(ProfileState &profile, const ContentRegistry &content,
-                                 const ItemDefinition &item, unsigned count);
+                                 const ItemDefinition &item, unsigned count, bool allowEquip=true);
 [[nodiscard]] HomeTownActionResult homeTownSearch(
     ProfileState &profile, const ContentRegistry &content, std::string_view roomId);
 [[nodiscard]] bool needsTownEmergencyMeal(const ProfileState &);

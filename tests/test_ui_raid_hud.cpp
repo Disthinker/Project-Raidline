@@ -912,8 +912,14 @@ TEST_F(UiRaidHudTest, FixedTownMapShowsWestArrivalAndBothPoliceExits)
     A::home(*app);
     ASSERT_TRUE(SDL_RenderPresent(renderer));
     // Player and both independent exits are projected from their actual room coordinates.
-    EXPECT_GT(bright({200,290,200,150}),4U);
-    EXPECT_GT(bright({600,520,145,95}),4U);
+    // The side exit moved to the north end of the alley. Check each label,
+    // excluding the cursor, rather than sampling the old blank west wall.
+    const float scale=std::min(896.F/station->size.x,504.F/station->size.y);
+    for (const auto &door:station->doors) {
+        const int x=int(640.F+(door.insidePoint.x-station->size.x*.5F)*scale);
+        const int y=int(366.F+(door.insidePoint.y-station->size.y*.5F)*scale);
+        EXPECT_GT(bright({x+9,y-10,36,22}),4U) << door.name;
+    }
     if (output && *output)
         ASSERT_TRUE(IMG_SavePNG(surface,(std::filesystem::path(output)/"town-police-map.png").string().c_str()));
 }

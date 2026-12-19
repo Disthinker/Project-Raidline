@@ -2,6 +2,7 @@
 #include "ui_field_item_info.h"
 #include "home_town_supply.h"
 #include "ui_raid_search.h"
+#include "ui_town_survival.h"
 #include "app_view_support.h"
 #include "app_inventory_layout.h"
 #include "ui_field_canvas.h"
@@ -317,26 +318,30 @@ void App::renderProfileGrid(
 void App::renderTownSupplyCell(const TownSupplyCell &cell)
 {
     // Indices mirror kTownSupplyKeys. Entry 6 is the stockroom door, never loot.
-    constexpr std::array<std::string_view,12> zh{
+    constexpr std::array<std::string_view,kTownPoliceGun+1> zh{
         "左侧货架","右侧货架","冷柜","收银台","纸箱","仓储架",{},
-        "厨房柜","床头柜","五金架","衣架","员工柜"};
-    constexpr std::array<std::string_view,12> en{
+        "厨房柜","床头柜","五金架","衣架","员工柜","文件柜","枪柜"};
+    constexpr std::array<std::string_view,kTownPoliceGun+1> en{
         "Left shelf","Right shelf","Cooler","Counter","Carton","Stock shelf",{},
-        "Kitchen cabinet","Nightstand","Hardware rack","Clothes rack","Staff locker"};
+        "Kitchen cabinet","Nightstand","Hardware rack","Clothes rack","Staff locker","Filing cabinet","Gun safe"};
     if (cell.index<0 || static_cast<std::size_t>(cell.index)>=zh.size() || zh[cell.index].empty())
         return;
     // Only townSupplyCell() resolves an in-range, opened and identified target.
     // A stale projection must not disclose an item or preserve an old drop zone.
     const auto live=townSupplyCell();
-    const bool searching=!cell.item && browsingTown_==cell.index && cell.index==gameFlow_.townSupplyTarget() &&
-        !gameSession_.profile().homeFounding.town.supply.known[cell.index];
-    if (!searching && (!live ||
-        live->index!=cell.index || live->item!=cell.item || live->stocked!=cell.stocked)) return;
+    const auto &supply=gameSession_.profile().homeFounding.town.supply;
+    const int next=townSupplyNextUnknown(supply,cell.index);
+    const bool searching=browsingTown_==cell.index && cell.index==gameFlow_.townSupplyTarget() &&
+        supply.opened[cell.index] && next>=0;
+    if (cell.item || !searching) {
+        if (!live || live->index!=cell.index || live->item!=cell.item || live->stocked!=cell.stocked) return;
+    }
     const bool chinese=uiTextRenderer_.language()==UiLanguage::SimplifiedChinese;
     const auto b=townSupplyGrid(cell.index);
     const auto title=(chinese?zh:en)[cell.index];
     const float width=std::max(b.w,std::ceil(uiTextRenderer_.measure(title,18))+2.f);
-    const SDL_FRect paper{b.x-16,b.y-53,width+32,b.h+69};
+    const bool record=cell.index==kTownPoliceNote && supply.known[cell.index];
+    const SDL_FRect paper{b.x-16,b.y-53,width+32,b.h+69+(record?112.f:0.f)};
     SDL_SetRenderDrawColor(renderer_,43,39,35,250);
     SDL_RenderFillRect(renderer_,&paper);
     SDL_SetRenderDrawColor(renderer_,119,102,80,255);
@@ -344,6 +349,28 @@ void App::renderTownSupplyCell(const TownSupplyCell &cell)
     SDL_RenderLine(renderer_,b.x,b.y-11,paper.x+paper.w-16,b.y-11);
     SDL_SetRenderDrawColor(renderer_,235,222,196,255);
     uiTextRenderer_.renderBox(renderer_,{b.x,b.y-45,width,30},title,{18,UiTextAlign::Left,1});
+    if (cell.index>=kTownPoliceNote) {
+        const bool empty=next<0 && supply.empty(cell.index);
+        std::string state=searching ? (chinese?"搜索中":"Searching") :
+            empty ? (chinese?"空":"Empty") : (chinese?"点击取出":"Click to take");
+        if (windowHasInputFocus_ && uiPointerInside_ && !profileInventoryInteraction_.pointerGestureActive() &&
+            !profileContextMenu_ && !profileDetailsAsset_ && contains(b,profilePresentationPointer_)) {
+            const auto hover=townSupplyCell(profilePresentationPointer_);
+            if (hover && hover->item) {
+                if (hover->item->magazineCapacity) {
+                    state=chinese?"9mm 手枪弹匣":"9mm magazine";
+                    state+="   0 / "+std::to_string(hover->item->magazineCapacity);
+                } else if (cell.index==kTownPoliceNote) {
+                    state=chinese?"值班交接记录":"Duty handover";
+                } else {
+                    state=localizeUiText(uiTextRenderer_.language(),hover->item->displayName);
+                    if (hover->quantity>1) state+="   × "+std::to_string(hover->quantity);
+                }
+            }
+        }
+        uiTextRenderer_.renderBox(renderer_,{b.x,b.y-45,width,30},state,{14,UiTextAlign::Right,1});
+    }
+    if (record) ui_town_survival::drawDutyMemo(renderer_,uiTextRenderer_,{b.x,b.y+b.h+8,b.w,104});
     SDL_SetRenderDrawColor(renderer_,54,52,48,255);
     SDL_RenderFillRect(renderer_,&b);
     SDL_SetRenderDrawColor(renderer_,93,87,77,255);
@@ -354,12 +381,19 @@ void App::renderTownSupplyCell(const TownSupplyCell &cell)
         SDL_RenderLine(renderer_,b.x+x*unit,b.y,b.x+x*unit,b.y+b.h);
     for(int y=1;y<shape.height;++y)
         SDL_RenderLine(renderer_,b.x,b.y+y*unit,b.x+b.w,b.y+y*unit);
-    if(searching){
-        ui_raid_search::drawUnknown(renderer_,{b.x,b.y,unit,unit},b,true,
-                                    gameFlow_.townSupplyElapsed(),fieldKitReducedMotion_);
-        return;
+    if (searching) {
+        // Queue entries show only their covered cells, never captions, art or amounts.
+        const int last=cell.index==kTownPoliceGun ? kTownPoliceAmmo : cell.index;
+        for (int i=next;i<=last;++i) {
+            if (supply.known[i]) continue;
+            const auto at=townSupplyOrigin(i);
+            const auto &def=publishedContentRegistry().item(ItemDefinitionId{std::string{townSupplyItemId(i)}});
+            const auto size=inventoryFootprint(def,ItemOrientation::Degrees0);
+            const SDL_FRect slot{b.x+at.x*unit,b.y+at.y*unit,size.width*unit,size.height*unit};
+            ui_raid_search::drawUnknown(renderer_,slot,b,i==next,gameFlow_.townSupplyElapsed(),fieldKitReducedMotion_);
+        }
     }
-    for(const auto &p:townSupplyStacks(gameSession_.profile().homeFounding.town.supply,cell.index)){
+    for(const auto &p:townSupplyStacks(supply,cell.index)){
         AssetRecord display{};
         display.definitionId=ItemDefinitionId{p.item};
         display.quantity=p.quantity;
@@ -385,6 +419,7 @@ bool App::renderTownSupplyDrag(const ProfileState &profile,const ProfileDragSour
     AssetRecord display{};
     display.definitionId=def.definitionId;
     if (taking) {
+        display.quantity=start.quantity;
         const auto target=profileInventoryInteraction_.hoveredTarget();
         const auto *stored=target ? std::get_if<StoredCellTarget>(&*target) : nullptr;
         if (!stored) {
@@ -402,7 +437,7 @@ bool App::renderTownSupplyDrag(const ProfileState &profile,const ProfileDragSour
         const auto id=profileAssetAtCell(profile,content,at.container,at.origin);
         const auto *stack=id ? profile.assets.find(*id) : nullptr;
         allowed=stack ? stack->definitionId==def.definitionId && !stack->reliefBatchId &&
-                            stack->quantity<def.maxStackSize :
+                            start.quantity<=def.maxStackSize && stack->quantity<=def.maxStackSize-start.quantity :
             profilePlacementFits(profile,content,at.container,at.origin,def,ItemOrientation::Degrees0);
         for (const auto &grid : fieldKitProjection_.grids) {
             if (!grid.carried || grid.container!=at.container) continue;

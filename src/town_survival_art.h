@@ -23,12 +23,17 @@ class TownSurvivalArt {
         Layer outside;
         std::vector<Layer> apron;
         std::vector<Layer> layers;
+        std::size_t floor{};
+        std::size_t cabinet{};
+        Layer alternate;
+        bool empty{};
     };
     std::map<std::string,Room,std::less<>> rooms_;
     std::map<std::string,Image,std::less<>> drops_;
 public:
     bool load(SDL_Renderer *,const std::filesystem::path &);
     static void sealHidden(SDL_Renderer *,const HomeTownRoom *,Vec2 observer);
+    void syncPoliceCabinet(const struct HomeTownSupply &);
     bool interior(SDL_Renderer *,std::string_view,Vec2) const;
     bool street(SDL_Renderer *,std::string_view,Vec2) const;
     bool item(SDL_Renderer *,std::string_view,SDL_FRect) const;

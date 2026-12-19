@@ -40,6 +40,11 @@ public:
     using MerchantUnlockQuery = bool (*)(const ProfileState &);
     void configurePersistence(std::filesystem::path directory, MerchantUnlockQuery merchantUnlocked = nullptr);
     [[nodiscard]] bool merchantAvailable() const;
+    [[nodiscard]] bool townRadioReady() const;
+    [[nodiscard]] int townRadioStep() const noexcept { return radioStep_; }
+    static constexpr int kRadioLines=4;
+    void advanceTownRadio();
+    void cancelTownRadio() noexcept { radioStep_=-1; }
 
     [[nodiscard]] bool startNewGame(std::string profileId, bool survey = false,
                                     std::uint32_t layoutVersion = kLegacyHomeSurveyLayout);
@@ -82,7 +87,7 @@ public:
 
     [[nodiscard]] std::string townInteractionPrompt() const;
     [[nodiscard]] bool townSupplyContext() const;
-    // Only currently reachable targets. 0..5 are containers, 6 is the lock.
+    // Only currently reachable targets. Multi-item containers expose one target per fixture.
     [[nodiscard]] int townSupplyTarget() const;
     [[nodiscard]] std::vector<int> townSupplyTargets() const;
     bool cycleTownSupply(int direction);
@@ -214,6 +219,7 @@ private:
     void syncTownEnemies();
     bool storeTownScene(GameSession::TownSave mode = GameSession::TownSave::Confirm);
     void switchTownDoor();
+    int radioStep_{-1};
     std::string townNotice_;
     std::string townHoldTarget_;
     float townHoldSeconds_{};

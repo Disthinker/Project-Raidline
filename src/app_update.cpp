@@ -29,7 +29,8 @@ void App::update(float deltaTime)
         survivalCabinet_=-1;
     }
     // Inventory freezes simulation, not the sound of a committed transaction.
-    const bool inventoryOnly=gameFlow_.state()==GameFlowState::Base && inventoryOverlayState_.isOpen();
+    const bool inventoryOnly=gameFlow_.state()==GameFlowState::Base &&
+        (inventoryOverlayState_.isOpen() || gameFlow_.townRadioStep()>=0);
     const bool paused=(!supplySimulated_ && !inventoryOnly) || !windowHasInputFocus_ || pauseMenu_.isOpen();
     gameAudio_.survival().setPaused(paused,inventoryOnly);
     gameAudio_.townSupply().setPaused(paused,inventoryOnly);
@@ -102,6 +103,10 @@ void App::updateGame(float deltaTime)
          !windowHasInputFocus_ || developerWeaponPanelOpen_ || developerRangePanelOpen_ ||
          inventoryOverlayState_.isOpen() || tacticalMapOpen_ || raidSaveProtectionVisible()))
         closeFireSupportOrders();
+    if (gameFlow_.townRadioStep()>=0) {
+        updateTownRadio();
+        return;
+    }
     updateWeaponOpticPointerGate();
     uiClockSeconds_+=std::max(0.0F,deltaTime);
     deploymentConfirmConsumedThisFrame_ = false;

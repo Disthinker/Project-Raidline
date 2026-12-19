@@ -11,6 +11,7 @@
 #include "chest_rig_layout_migration.h"
 #include "combat_runtime_checkpoint_json.h"
 #include "home_town_rooms.h"
+#include "home_town_progress.h"
 #include "home_town_spatial.h"
 #include "home_town_supply.h"
 #include "player_effects_serialization.h"
@@ -974,25 +975,29 @@ void readTownSupply(const Json &town, HomeTownSupply &supply)
             throw std::invalid_argument{"town supply integer outside contract"};
         return v.get<std::uint32_t>();
     };
-    const auto version=number(town.at("supply_version"),3);
+    const auto version=number(town.at("supply_version"),4);
     if (version==0)
         throw std::invalid_argument{"unsupported town supply version"};
     const auto &value=town.at("supply");
+    if (value.contains("radio_contact")!=(version==4))
+        throw std::invalid_argument{"missing or unexpected town radio contact"};
+    if (version==4) supply.radioContact=value.at("radio_contact").get<bool>();
     supply.doorOpen=value.at("door_open").get<bool>();
     supply.doorBroken=value.at("door_broken").get<bool>();
     supply.doorDamage=static_cast<int>(number(value.at("door_damage"),kTownSupplyDoorHealth));
     supply.attempts=number(value.at("attempts"),std::numeric_limits<std::uint32_t>::max());
     const auto &slots=value.at("containers");
-    if (!slots.is_object() || slots.size()!=(version==1 ? 6U : kTownSupplyKeys.size()-1))
+    const std::size_t end=version==1 ? 6U : version<4 ? kTownPoliceNote : kTownSupplyKeys.size();
+    if (!slots.is_object() || slots.size()!=(version==1 ? end : end-1))
         throw std::invalid_argument{"invalid town supply containers"};
-    for (std::size_t i=0; i<kTownSupplyKeys.size(); ++i) {
-        if (kTownSupplyKeys[i].empty() || (version==1 && i>=6)) continue;
+    for (std::size_t i=0; i<end; ++i) {
+        if (kTownSupplyKeys[i].empty()) continue;
         const auto &slot=slots.at(std::string{kTownSupplyKeys[i]});
         supply.opened[i]=slot.at("opened").get<bool>();
         supply.known[i]=slot.at("known").get<bool>();
-        supply.remaining[i]=static_cast<int>(number(slot.at("remaining"),1));
-        if(slot.contains("deposits")!=(version==3)) throw std::invalid_argument{"missing or unexpected town grid"};
-        if(version==3) {
+        supply.remaining[i]=static_cast<int>(number(slot.at("remaining"),i==kTownPoliceAmmo ? kTownPoliceRounds : 1));
+        if(slot.contains("deposits")!=(version>=3)) throw std::invalid_argument{"missing or unexpected town grid"};
+        if(version>=3) {
             const auto &grid=slot.at("deposits");
             if(!grid.is_array() || grid.size()>48) throw std::invalid_argument{"invalid town grid"};
             for(const auto &p:grid)
@@ -1097,6 +1102,67 @@ void migrateTownInteriors(ProfileState &p)
         }
     }
     if (t.openedDoors.erase("supermarket/front")) t.openedDoors.emplace("tools/front");
+}
+
+// Pre-v4 saves had one atomic police-room cache. Its depletion survives
+// subsequent sale or loss and never implies that the new radio call happened.
+void migratePoliceStation(ProfileState &profile)
+{
+    auto &town=profile.homeFounding.town;
+    if (town.depletedRooms.contains("police")) {
+        for (int i=kTownPoliceGun;i<=kTownPoliceAmmo;++i) {
+            town.supply.opened[i]=town.supply.known[i]=true;
+            town.supply.remaining[i]=0;
+        }
+    }
+    const bool police=town.roomId=="police";
+    if (police || town.roomId.empty()) {
+        const auto restorePlayer=[police](Vec2 center) {
+            if (!police) return restorePoliceExterior(center);
+            if (!legacyPoliceArrival(center))
+                throw std::invalid_argument{"invalid legacy police station position"};
+            return validHomeTownArrival("police",center,kHomePlayerSize,{}) ? center :
+                survivalSafeCenter("police",center);
+        };
+        if (town.hasPlayerPosition) town.playerPosition=restorePlayer(town.playerPosition);
+        if (auto &body=profile.basePlayerEffects; body &&
+            body->scope.activity==WeaponActionActivity::BaseDaily &&
+            body->scope.baseSiteDefinitionId==kFoundingRegion) {
+            constexpr Vec2 half{kHomePlayerSize.x*.5F,kHomePlayerSize.y*.5F};
+            const Vec2 center{body->playerPosition.x+half.x,body->playerPosition.y+half.y};
+            const auto safe=restorePlayer(center);
+            if (safe.x!=center.x || safe.y!=center.y)
+                body->playerPosition={safe.x-half.x,safe.y-half.y};
+        }
+    }
+    for (auto &[id,roster]:town.roomEnemies) {
+        if (id!="police" && id!="street") continue;
+        const Vec2 half=id=="police" ? Vec2{20,25} : Vec2{23,26};
+        for (auto &enemy:roster) {
+            if (enemy.health<=0) continue;
+            const auto p=enemy.position;
+            if (id=="police" && !(p.x>=0 && p.y>=0 && p.x<=1280 && p.y<=860))
+                throw std::invalid_argument{"invalid legacy police station enemy"};
+            const Vec2 center{p.x+half.x,p.y+half.y};
+            const auto safe=id=="police" ? survivalSafeCenter(id,center) : restorePoliceExterior(center,half.x);
+            if (safe.x!=center.x || safe.y!=center.y)
+                enemy.position={safe.x-half.x,safe.y-half.y};
+        }
+    }
+    for (const auto &[id,asset]:profile.assets.records()) {
+        const auto *ground=std::get_if<BaseGroundAssetLocation>(&asset.location);
+        if (!ground || ground->baseSiteDefinitionId!=kFoundingRegion) continue;
+        const auto p=ground->position;
+        if (ground->townRoomId=="police") {
+            if (!(p.x>=0 && p.y>=0 && p.x<=1280 && p.y<=860))
+                throw std::invalid_argument{"invalid legacy police station drop"};
+            std::get<BaseGroundAssetLocation>(profile.assets.findMutable(id)->location).position=
+                survivalSafeCenter("police",p);
+        } else if (ground->townRoomId.empty()) {
+            std::get<BaseGroundAssetLocation>(profile.assets.findMutable(id)->location).position=
+                restorePoliceExterior(p);
+        }
+    }
 }
 
 struct ProfileReader
@@ -3411,6 +3477,7 @@ SaveLoadResult deserializeParsedProfileEnvelope(
             else
                 migrateTownSupply(profile);
             if (town.value("supply_version",0)<2) migrateTownInteriors(profile);
+            if (town.value("supply_version",0)<4) migratePoliceStation(profile);
             auto &state=profile.homeFounding.town;
             if (const auto *room=findHomeTownRoom(state.roomId); room && furnishedTownRoom(state.roomId)) {
                 const auto restore=[&](Vec2 c){

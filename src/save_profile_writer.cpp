@@ -1175,22 +1175,19 @@ void writeHomeRegion(Json &payload, const ProfileState &profile, std::uint32_t s
                               {"winded",needs.winded},{"stamina_limit",needs.staminaLimit},
                               {"health_limit",needs.effectiveHealthLimit},
                               {"deprivation_seconds",needs.deprivationSeconds}};
-            const bool expanded=std::any_of(s.deposits.begin(),s.deposits.end(),[](const auto &g){return !g.empty();});
-            town["supply_version"]=expanded?3:2;
+            town["supply_version"]=4;
             auto &supply=town["supply"];
-            supply={{"door_open",s.doorOpen},{"door_broken",s.doorBroken},
+            supply={{"radio_contact",s.radioContact},{"door_open",s.doorOpen},{"door_broken",s.doorBroken},
                     {"door_damage",s.doorDamage},{"attempts",s.attempts}};
             auto &slots=supply["containers"];
             for (std::size_t i=0; i<kTownSupplyKeys.size(); ++i) {
                 if (kTownSupplyKeys[i].empty()) continue;
                 slots[std::string{kTownSupplyKeys[i]}]={{"opened",s.opened[i]},
                     {"known",s.known[i]},{"remaining",s.remaining[i]}};
-                if(expanded) {
-                    auto &grid=slots[std::string{kTownSupplyKeys[i]}]["deposits"];
-                    grid=Json::array();
-                    for(const auto &p:s.deposits[i])
-                        grid.push_back({{"id",p.item},{"x",p.x},{"y",p.y},{"count",p.quantity}});
-                }
+                auto &grid=slots[std::string{kTownSupplyKeys[i]}]["deposits"];
+                grid=Json::array();
+                for(const auto &p:s.deposits[i])
+                    grid.push_back({{"id",p.item},{"x",p.x},{"y",p.y},{"count",p.quantity}});
             }
         }
     }

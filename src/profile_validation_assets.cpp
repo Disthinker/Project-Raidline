@@ -638,11 +638,13 @@ ProfileValidationResult validateAssets(
 {
     // Body recovery is applied after the town anchor and may be a newer frame.
     const auto &town=profile.homeFounding.town;
-    if (const auto &body=profile.basePlayerEffects; body && town.roomId=="food" &&
+    if (const auto &body=profile.basePlayerEffects; body && (town.roomId=="food" || town.roomId=="police") &&
         body->scope.activity==WeaponActionActivity::BaseDaily && body->scope.baseSiteDefinitionId==kFoundingRegion) {
         const Vec2 center{body->playerPosition.x+kHomePlayerSize.x*.5F,
                           body->playerPosition.y+kHomePlayerSize.y*.5F};
-        if (!townSupplyPositionValid(center,town.supply.doorOpen))
+        if (town.roomId=="police" && !validHomeTownArrival("police",center,kHomePlayerSize,{}))
+            return {false,"invalid police station body"};
+        if (town.roomId=="food" && !townSupplyPositionValid(center,town.supply.doorOpen))
             return {false,"invalid food store body or stockroom access"};
     }
     std::set<AssetInstanceId> serviceAssetIds;

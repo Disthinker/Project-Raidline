@@ -568,6 +568,15 @@ assets:
       cluster_layout: assets/vfx/hybrid_fire_v1/clusters.json
       near_accents: assets/vfx/hybrid_fire_v1/accents.png
 
+  - id: town_armament_v1
+    family: maps
+    type: runtime_reference_art
+    status: approved_offline
+    approved_in_batch: RL-HOME-TOWN-FIRST-ARMAMENT-v1
+    final:
+      police_r5: assets/maps/town_armament/v1/art/index.json
+      radio_in: assets/maps/town_armament/v1/audio/radioIn.wav
+      radio_out: assets/maps/town_armament/v1/audio/radioOut.wav
   - id: town_economy_v1
     family: items
     type: runtime_reference_art

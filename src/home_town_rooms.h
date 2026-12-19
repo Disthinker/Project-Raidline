@@ -15,6 +15,9 @@
 [[nodiscard]] bool survivalGroundReachable(std::string_view id,Vec2 eye,Vec2 point);
 [[nodiscard]] bool survivalVisible(std::string_view id,Vec2 eye,Vec2 target);
 [[nodiscard]] Vec2 survivalSafeCenter(std::string_view id,Vec2 center);
+// Pre-armament saves only. Preserve already valid positions.
+[[nodiscard]] bool legacyPoliceArrival(Vec2 center) noexcept;
+[[nodiscard]] Vec2 restorePoliceExterior(Vec2 center,float halfWidth=20.F) noexcept;
 struct HomeTownDoor
 {
     std::string_view id;
@@ -64,6 +67,7 @@ inline constexpr Rect kTownSupplyOpenLeaf{{320,182},{4,92}};
 // Legacy position repair only. New checkpoints must validate without snapping.
 [[nodiscard]] Vec2 townSupplySafePosition(Vec2 center, bool open);
 // 0/1 islands, 2 cooler, 3 till, 4 cartons, 5 stock shelves, 6 door.
+// 7..11 house and shops, 12 police archive, 13..15 share the fourth safe.
 [[nodiscard]] Vec2 townSupplyPoint(int index);
 [[nodiscard]] bool townSupplyReachable(Vec2 center, int index, bool open);
 

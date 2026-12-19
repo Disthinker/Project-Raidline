@@ -75,6 +75,8 @@ void App::renderHomeTownInterior(const HomeTownRoom &room)
         } else if(survivalArt_ && survivalArt_->clipAvatar(renderer_,room.id,center,[]{},&pose))
             survivalArt_->revealFloor(renderer_,room.id,townFade_.holes);
     };
+    if (room.id=="police" && survivalArt_)
+        survivalArt_->syncPoliceCabinet(profile.homeFounding.town.supply);
     if (survivalArt_ && survivalArt_->interior(renderer_,room.id,center)) { expose(); return; }
     if (shop && townSupplyArt_.drawInterior(renderer_, profile.homeFounding.town.supply, center,
                                             projectWorldClock(profile.worldClock).completedDays)) {
@@ -127,7 +129,10 @@ void App::renderHomeTownStreetDetails(Rect view)
     }
     for (const auto &room : homeTownRooms())
         for (const auto &door : room.doors) {
-            if (survivalArt_ && visible(view,door.outdoorPoint,640) &&
+            // One scene contains both station doors. Do not restamp the
+            // facade at the side entrance or overlay the generic marker.
+            if (room.id=="police" && door.id=="side") continue;
+            if (survivalArt_ && visible(view,door.outdoorPoint,room.id=="police"?700.F:640.F) &&
                 survivalArt_->street(renderer_,room.id,door.outdoorPoint)) continue;
             if (room.id=="food" && visible(view, door.outdoorPoint, 640) &&
                 townSupplyArt_.drawStreet(renderer_, door.outdoorPoint)) {
@@ -179,6 +184,8 @@ std::string_view App::homeTownMapObjective() const
 {
     const auto &founding = gameSession_.profile().homeFounding;
     if (!founding.established) return "西口出发 · 前往 A、B 或 C 院内标记，按 E 选定家址";
+    if (founding.town.depletedRooms.contains("police") && !gameFlow_.merchantAvailable())
+        return "返回已选家址院内，按 F 回应无线电联络";
     if (!founding.town.returnedFood) return "搜寻一份口粮，带回已选家址按 F 交粮";
     if (!founding.town.deviceRepaired) return "从南路进工厂后门，搜设备操作台，到厂前修复牵引设备";
     if (!homeTownExpeditionReady(gameSession_.profile())) return "厂前宽路 → 东口涵桥 · 在镇内侧完成清障";

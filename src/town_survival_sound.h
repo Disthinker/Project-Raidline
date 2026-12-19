@@ -14,6 +14,7 @@ public:
     ~TownSurvivalSound();
     // Directory containing the eight approved PCM files. Failed reload preserves the live bank.
     [[nodiscard]] bool load(const std::filesystem::path &root) noexcept;
+    [[nodiscard]] bool loadRadio(const std::filesystem::path &root) noexcept;
     void update(float dt, const PlayerSurvival &state) noexcept;
     // Call once per committed consumption or actual cabinet motion edge.
     void play(std::string_view event) noexcept;

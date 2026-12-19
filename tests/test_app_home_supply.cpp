@@ -36,6 +36,8 @@ static bool loadEnemySheet(App &app,SDL_Renderer *r) {
         ASSERT_TRUE(app.uiTextRenderer_.initialize(r));
         app.uiTextRenderer_.setRasterScale(1);
         ASSERT_TRUE(app.frontierSurfaceArt_.load(r,root.string()+"/"));
+        app.survivalArt_=std::make_shared<TownSurvivalArt>();
+        ASSERT_TRUE(app.survivalArt_->load(r,root/"maps/town_survival/v1/art"));
         ASSERT_TRUE(loadEnemySheet(app,r));
         app.playerAtlas_=loadPlayerAtlas(r,root);
         ASSERT_TRUE(app.playerAtlas_.valid());
@@ -45,7 +47,7 @@ static bool loadEnemySheet(App &app,SDL_Renderer *r) {
         app.gameFlow_.configurePersistence(dir/"actor");
         ASSERT_TRUE(app.gameFlow_.continueGame());
         auto &world=app.gameFlow_.baseWorld();
-        const Vec2 eye{310,150},target{180,150};
+        const Vec2 eye{524,475},target{394,475};
         ASSERT_TRUE(world.setTownRoom("police",eye));
         ASSERT_EQ(world.perimeterEnemies().size(),2U);
         const auto &live=world.perimeterEnemies().back();
@@ -873,7 +875,7 @@ TEST(AppTownSupplyTest, LiveLowLungeAndRunnerOcclusionUsesRealVariantsAndNativeC
     using namespace raidline::view;
     BaseWorld world;
     world.configureSite(kFoundingRegion.value(),{}, "survey",kFixedHomeTownLayout);
-    ASSERT_TRUE(world.setTownRoom("police",{310,150}));
+    ASSERT_TRUE(world.setTownRoom("police",{524,475}));
     ASSERT_EQ(world.perimeterEnemies().size(),2U);
     auto runner=world.perimeterEnemies().front();
     auto low=world.perimeterEnemies().back();

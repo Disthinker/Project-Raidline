@@ -77,7 +77,8 @@ void hashHomeAndWishes(std::uint64_t &hash, const ProfileState &profile) noexcep
         hashInteger(hash,needs.effectiveHealthLimit);
         hashInteger(hash,needs.winded ? 1U : 0U);
         hashInteger(hash,town.emergencyMealIssued ? 1U : 0U);
-        hashBytes(hash,"food-supply-v1");
+        hashBytes(hash,"town-supply-v4");
+        hashInteger(hash,supply.radioContact ? 1U : 0U);
         hashInteger(hash,supply.doorOpen ? 1U : 0U);
         hashInteger(hash,supply.doorBroken ? 1U : 0U);
         hashInteger(hash,supply.doorDamage);

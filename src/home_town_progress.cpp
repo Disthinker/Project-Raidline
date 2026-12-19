@@ -20,7 +20,6 @@ constexpr Cache caches[] = {
     {"market", {{{"item.loot.cola_basic",1},{"item.loot.sealed_water",1},{}}}},
     {"apartments", {{{"item.loot.sealed_water",1},{},{}}}},
     {"factory", {{{"item.loot.industrial_fasteners",1},{"item.loot.scrap_parts",1},{}}}},
-    {"police", {{{"item.weapon.g17",1},{"item.magazine.9mm_15_pistol",1},{"item.ammunition.9mm_basic",6}}}},
 };
 
 }
@@ -63,10 +62,11 @@ InventoryReceipt consumeTownProvision(ProfileState &p,AssetInstanceId id,const C
     return {true,false,DomainErrorCode::None,drinkAction ? "已饮用" : "已食用",p.revision};
 }
 
-bool storeTownLoot(ProfileState &profile, const ContentRegistry &content, const ItemDefinition &item, unsigned count) {
+bool storeTownLoot(ProfileState &profile, const ContentRegistry &content, const ItemDefinition &item,
+                   unsigned count, bool allowEquip) {
     if (profile.assets.nextAssetId()==std::numeric_limits<AssetInstanceId>::max()) return false;
     // A new gun or pack may be too big for a free pocket. Use its empty equipment slot first.
-    if (count==1 && item.equipmentSlot && !equippedAsset(profile,*item.equipmentSlot)) {
+    if (allowEquip && count==1 && item.equipmentSlot && !equippedAsset(profile,*item.equipmentSlot)) {
         static_cast<void>(profile.assets.create(item,EquippedAssetLocation{*item.equipmentSlot}));
         return true;
     }
@@ -123,6 +123,9 @@ bool validHomeTownProgress(const HomeFoundingState &f) {
     const auto &t=f.town;
     if (f.layoutVersion!=kFixedHomeTownLayout) return t==HomeTownProgress{};
     if (!validPlayerSurvival(t.survival) || !validTownSupply(t.supply) || t.depletedRooms.contains("food")) return false;
+    // The legacy marker records acquisition, even after loss, sale or a later raid.
+    if (t.depletedRooms.contains("police") != (t.supply.remaining[kTownPoliceGun]==0) ||
+        (t.supply.radioContact && !f.established)) return false;
     if (t.hasPlayerPosition) {
         if (!validHomeTownArrival(t.roomId, t.playerPosition, kHomePlayerSize, townExtent)) return false;
         if (t.roomId=="food" && !townSupplyPositionValid(t.playerPosition,t.supply.doorOpen)) return false;
@@ -168,7 +171,7 @@ HomeTownActionResult homeTownSearch(ProfileState &profile,const ContentRegistry 
     candidate.homeFounding.town.depletedRooms.emplace(room);
     ++candidate.revision;
     profile=std::move(candidate);
-    return {true,room=="police" ? "已取得手枪、弹匣和 6 发弹药" : "物资已装入随身装备"};
+    return {true,"物资已装入随身装备"};
 }
 
 bool needsTownEmergencyMeal(const ProfileState &p) {
