@@ -262,6 +262,60 @@ class MergeProofTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "incomplete"):
                     self.verify()
 
+    def test_only_append_literal_test_to_existing_private_registration(self) -> None:
+        first = b"include(cmake/RaidlineTests.cmake)\n"
+        old = first + b"target_sources(BaseServiceTests PRIVATE tests/a.cpp)\n"
+        new = old.replace(b"a.cpp", b"a.cpp tests/test_player_survival.cpp")
+        for changed in (
+            new.replace(b"PRIVATE", b"PUBLIC"),
+            new.replace(b"BaseService", b"Other"),
+            new.replace(b"tests/a.cpp ", b""),
+            new.replace(b"test_player_survival", b"a"),
+            new.replace(b"tests/a.cpp", b"tests/../a.cpp"),
+        ):
+            self.assertFalse(gate.source_registration("CMakeLists.txt", old, changed))
+        self.assertTrue(gate.source_registration("CMakeLists.txt", old, new))
+
+    def test_retained_windows_full_job_after_linux_download_failure(self) -> None:
+        root = f"actions/runs/{RUN}/attempts/"
+        self.run_data.update(run_attempt=2, run_started_at="2026-12-15T04:20:00Z")
+        for i, job in enumerate(self.jobs):
+            job.update(
+                run_attempt=2,
+                runner_id=i + 11,
+                started_at=f"2026-12-15T04:{i + 1}0:01Z",
+                completed_at=f"2026-12-15T04:{i + 1}9:01Z",
+            )
+        earlier = dict(self.jobs[0], run_attempt=1)
+        self.responses[root + "2/jobs?per_page=100"] = dict(
+            jobs=self.jobs, total_count=2
+        )
+        self.responses[root + "1/jobs?per_page=100"] = dict(
+            jobs=[earlier], total_count=1
+        )
+        self.artifacts[0]["created_at"] = "2026-12-15T04:14:00Z"
+        self.artifacts[1]["name"] = self.artifacts[1]["name"].replace(
+            "-244-1-", "-244-2-"
+        )
+        self.verify()
+        for field, value in (
+            ("conclusion", "failure"),
+            ("runner_id", 999),
+            ("steps", []),
+            ("completed_at", "2026-12-15T04:18:59Z"),
+            ("head_sha", TREE),
+        ):
+            with (
+                mock.patch.dict(earlier, {field: value}),
+                self.assertRaises(ValueError),
+            ):
+                self.verify()
+        with (
+            mock.patch.dict(self.artifacts[0], created_at="2026-12-15T04:24:00Z"),
+            self.assertRaises(ValueError),
+        ):
+            self.verify()
+
     def test_invalid_evidence(self) -> None:
         mutations: list[tuple[Record, str, list[Any]]] = [
             (self.env, "GITHUB_EVENT_NAME", ["pull_request", "workflow_dispatch"]),

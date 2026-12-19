@@ -16,7 +16,10 @@ struct NoiseDecoyUiTestAccess {
     static GameSession &session(App &a){return a.gameSession_;}
     static void frame(App &a,float seconds=0){a.windowHasInputFocus_=true;a.processEvents();a.update(seconds);a.input_.endFrame();}
     static void attach(App &a,SDL_Renderer *r){a.renderer_=r;EXPECT_TRUE(a.uiTextRenderer_.initialize(r));}
-    static void detach(App &a){a.uiTextRenderer_.shutdown();a.renderer_=nullptr;}
+    static void detach(App &a) {
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
+    }
     static bool wheel(const App &a){return a.throwableWheelOpen_;}
     static bool aiming(const App &a){return a.selectedThrowable_.has_value();}
     static bool paused(const App &a){return a.pauseMenu_.isOpen();}

@@ -84,8 +84,8 @@ struct UiRaidResultTestAccess {
         }
     }
     static void detach(App &a) {
-        for (auto &texture : a.inventoryItemTextures_) texture.reset();
-        a.uiTextRenderer_.shutdown(); a.renderer_ = nullptr;
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
     }
 };
 

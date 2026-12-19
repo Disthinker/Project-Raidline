@@ -69,12 +69,8 @@ struct InventoryPresentationUiTestAccess
         a.renderer_ = r;
         ASSERT_TRUE(a.uiTextRenderer_.initialize(r));
     }
-    static void detach(App &a)
-    {
-        a.fieldKit_.reset();
-        for (auto &t : a.inventoryItemTextures_)
-            t.reset();
-        a.playerAtlas_.reset();a.uiTextRenderer_.shutdown();
+    static void detach(App &a) {
+        a.releaseRenderResources();
         a.renderer_ = nullptr;
     }
     static void draw(App &a, UiLanguage language)

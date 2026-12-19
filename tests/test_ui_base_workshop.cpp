@@ -31,7 +31,10 @@ struct UiBaseWorkshopTestAccess {
     static void attach(App &a, SDL_Renderer *r, float scale) {
         a.renderer_ = r; ASSERT_TRUE(a.uiTextRenderer_.initialize(r)); a.uiTextRenderer_.setRasterScale(scale);
     }
-    static void detach(App &a) { a.uiTextRenderer_.shutdown(); a.renderer_ = nullptr; }
+    static void detach(App &a) {
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
+    }
     static void close(App &a) { a.gameFlow_.closeBaseFacility(); a.resetBaseWorkshopUi(); }
     static void directEvent(App &a, UiWorkshopEvent e) { a.handleBaseWorkshopEvent(e);  settle(a); }
     static void pause(App &a) { a.pauseMenu_.open(); }

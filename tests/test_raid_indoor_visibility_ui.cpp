@@ -68,13 +68,8 @@ struct RaidIndoorVisibilityUiTestAccess
             SDL_SetTextureAlphaMod(a.enemyMoveHorizontalTexture_.get(), alpha));
     }
     static Vec2 camera(App &a) { return a.raidWorldCameraOffset(); }
-    static void detach(App &a)
-    {
-        a.indoorInformationLayer_.reset();
-        a.indoorShadowMask_.reset();
-        a.enemyMoveHorizontalTexture_.reset();
-        a.playerAtlas_.reset();
-        a.uiTextRenderer_.shutdown();
+    static void detach(App &a) {
+        a.releaseRenderResources();
         a.renderer_ = nullptr;
     }
     static void sprites(App &a)

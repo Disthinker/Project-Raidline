@@ -53,10 +53,7 @@ struct NightVisionUiTestAccess {
     static void drawDetails(App &app) { app.renderProfileWeaponDetails(); }
     static void drawRaid(App &app) { app.renderRaidScreen(); }
     static void detach(App &app) {
-        app.quickWheelBackdrop_.reset();
-        app.indoorInformationLayer_.reset();
-        app.indoorShadowMask_.reset();
-        app.uiTextRenderer_.shutdown();
+        app.releaseRenderResources();
         app.renderer_ = nullptr;
     }
 };

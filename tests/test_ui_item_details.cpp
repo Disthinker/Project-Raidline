@@ -55,9 +55,8 @@ struct UiItemDetailsTestAccess {
     }
     static UiItemDetailsControls controls(App &a) { return a.weaponDiagramControls(); }
     static void detach(App &a) {
-        a.fieldKit_.reset();
-        for (auto &texture : a.inventoryItemTextures_) texture.reset();
-        a.uiTextRenderer_.shutdown(); a.renderer_ = nullptr;
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
     }
 };
 

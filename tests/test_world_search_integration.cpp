@@ -16,7 +16,10 @@ struct WorldSearchIntegrationTestAccess
         app.renderer_ = renderer;
         return app.searchBoxArt_.load(renderer, assets);
     }
-    static void detach(App &app) { app.renderer_ = nullptr; }
+    static void detach(App &app) {
+        app.releaseRenderResources();
+        app.renderer_ = nullptr;
+    }
     static void paint(App &app, Vec2 center, const RaidSpaceBlockerIndex &walls,
                       float radius, RaidSmokeSight smoke)
     {

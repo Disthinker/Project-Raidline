@@ -16,7 +16,10 @@ struct MeleeUiTestAccess {
        [&] { return a.profileUiBusy() || static_cast<bool>(a.pendingInventoryBarrierAction_); },
        [&] { a.windowHasInputFocus_=true;a.processEvents();a.update(0);a.input_.endFrame(); })) << a.gameSession_.persistenceMessage(); }
  static void attach(App &a,SDL_Renderer *r){a.renderer_=r;EXPECT_TRUE(a.uiTextRenderer_.initialize(r));}
- static void detach(App &a){a.uiTextRenderer_.shutdown();a.renderer_=nullptr;}
+ static void detach(App &a) {
+     a.releaseRenderResources();
+     a.renderer_ = nullptr;
+ }
  static void inventory(App &a){a.inventoryOverlayState_.openPlayerInventory();a.renderProfileInventory(true,false);}
  static void detail(App &a,AssetInstanceId id){a.profileDetailsAsset_=id;a.renderProfileWeaponDetails();}
  static void supply(App &a){a.renderBaseSupply();}

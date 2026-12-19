@@ -80,8 +80,8 @@ struct UiWeaponComponentsTestAccess {
         }
     }
     static void detach(App &a) {
-        a.gunsmithArt_ = {}; a.catalogWeaponIcons_.clear();
-        for (auto &t : a.inventoryItemTextures_) t.reset(); a.uiTextRenderer_.shutdown(); a.renderer_ = nullptr;
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
     }
 };
 namespace {

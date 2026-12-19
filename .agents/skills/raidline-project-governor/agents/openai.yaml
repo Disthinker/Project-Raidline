@@ -1,4 +1,4 @@
 interface:
   display_name: "Raidline Project Governor"
   short_description: "Control Raidline scope dependencies and releases"
-  default_prompt: "Use $raidline-project-governor to restore task state, coordinate the next plan or close the accepted candidate under human gates."
+  default_prompt: "Use $raidline-project-governor to verify the active role and approvals, check concurrent work and coordinate the next plan or authorized integration."

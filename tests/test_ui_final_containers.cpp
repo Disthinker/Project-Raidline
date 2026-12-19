@@ -36,9 +36,8 @@ struct UiFinalContainersTestAccess {
         ASSERT_TRUE(a.playerAtlas_.valid());
     }
     static void detach(App &a) {
-        a.fieldKit_.reset();
-        for (auto &texture : a.inventoryItemTextures_) texture.reset();
-        a.playerAtlas_.reset(); a.uiTextRenderer_.shutdown(); a.renderer_ = nullptr;
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
     }
     static void language(App &a, UiLanguage language) { a.uiTextRenderer_.setLanguage(language); }
     static void draw(App &a, bool raid, std::optional<AssetInstanceId> external) {

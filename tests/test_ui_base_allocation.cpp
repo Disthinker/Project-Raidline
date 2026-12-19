@@ -33,7 +33,10 @@ struct UiBaseAllocationTestAccess {
     static void reset(App &a){a.resetBaseAllocationUi();}
     static void direct(App &a,UiAllocationEvent e){a.handleBaseAllocationEvent(e); settle(a); }
     static void attach(App &a,SDL_Renderer *r,float scale){a.renderer_=r;ASSERT_TRUE(a.uiTextRenderer_.initialize(r));a.uiTextRenderer_.setRasterScale(scale);}
-    static void detach(App &a){a.uiTextRenderer_.shutdown();a.renderer_=nullptr;}
+    static void detach(App &a) {
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
+    }
 };
 namespace {
 using A=UiBaseAllocationTestAccess;using C=UiAllocationControl;using T=UiAllocationTab;

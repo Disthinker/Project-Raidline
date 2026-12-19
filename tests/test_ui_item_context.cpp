@@ -73,9 +73,8 @@ struct UiItemContextTestAccess {
         ASSERT_TRUE(a.uiTextRenderer_.initialize(r));
     }
     static void detach(App &a) {
-        for (auto &texture : a.inventoryItemTextures_) texture.reset();
-        a.raidVisibilityV6_.reset();
-        a.uiTextRenderer_.shutdown(); a.renderer_ = nullptr;
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
     }
     static void loadArt(App &a) {
         const auto root=std::filesystem::path{__FILE__}.parent_path().parent_path()/"assets";

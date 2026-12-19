@@ -82,13 +82,8 @@ struct UiQuickWheelTestAccess {
     static bool composeBackdrop(App &a) {return a.quickWheelBackdrop_.compose();}
     static void attach(App &a,SDL_Renderer *r) { a.renderer_=r; ASSERT_TRUE(a.uiTextRenderer_.initialize(r)); }
     static void detach(App &a) {
-        a.hybridGroundFire_ = {};
-        for(auto &t:a.inventoryItemTextures_)t.reset();
-        for(auto &t:a.worldItemTextures_)t.reset();
-        a.backgroundTexture_.reset(); a.playerAtlas_.reset(); a.scavengerIdleTexture_.reset();
-        a.scavengerMoveTexture_.reset(); a.enemyMoveHorizontalTexture_.reset();
-        a.raidSmokeTerrain_.reset(); a.indoorInformationLayer_.reset(); a.indoorShadowMask_.reset();
-        a.quickWheelBackdrop_.reset();a.uiTextRenderer_.shutdown(); a.renderer_=nullptr;
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
     }
     static void loadArt(App &a) {
         const auto root=std::filesystem::path{__FILE__}.parent_path().parent_path()/"assets";

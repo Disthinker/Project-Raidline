@@ -96,7 +96,10 @@ struct TacticalDeviceUiTestAccess {
         for (std::size_t i=0; i<before.size(); ++i) changed += before[i]!=after[i];
         return changed;
     }
-    static void detach(App &a) {a.raidVisibilityV6_.reset();a.indoorInformationLayer_.reset();a.indoorShadowMask_.reset();a.enemyMoveHorizontalTexture_.reset();a.uiTextRenderer_.shutdown();a.renderer_=nullptr;}
+    static void detach(App &a) {
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
+    }
 };
 namespace {
 using A=TacticalDeviceUiTestAccess;

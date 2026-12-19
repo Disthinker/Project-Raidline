@@ -165,14 +165,8 @@ struct UiBaseDeploymentTestAccess {
         a.renderer_ = r; ASSERT_TRUE(a.uiTextRenderer_.initialize(r)); a.uiTextRenderer_.setRasterScale(scale);
     }
     static void detach(App &a) {
-        a.deploymentBoard_.release();
-        a.deploymentBoardReady_ = false;
-        a.fieldKit_.reset();
-        for (auto &texture : a.inventoryItemTextures_) texture.reset();
-        a.catalogWeaponIcons_.clear();
-        a.playerAtlas_.reset(); a.scavengerIdleTexture_.reset(); a.scavengerMoveTexture_.reset(); a.raidSmokeTerrain_.reset();
-        a.indoorInformationLayer_.reset(); a.indoorShadowMask_.reset();
-        a.uiTextRenderer_.shutdown(); a.renderer_ = nullptr;
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
     }
 };
 

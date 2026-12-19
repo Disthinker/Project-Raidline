@@ -19,9 +19,8 @@ struct WorldEnvironmentTestAccess
         app.renderer_ = renderer;
         ASSERT_TRUE(app.uiTextRenderer_.initialize(renderer));
     }
-    static void detach(App &app)
-    {
-        app.uiTextRenderer_.shutdown();
+    static void detach(App &app) {
+        app.releaseRenderResources();
         app.renderer_ = nullptr;
     }
     static void airOnly(App &app)
