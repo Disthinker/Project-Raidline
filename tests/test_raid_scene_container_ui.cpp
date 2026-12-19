@@ -62,7 +62,10 @@ struct RaidSceneContainerUiTestAccess {
         SDL_SetRenderDrawColor(a.renderer_,216,228,224,255);
         a.uiTextRenderer_.renderBox(a.renderer_,{808,64,190,24},"尸体",{16,UiTextAlign::Left,1});
     }
-    static void detach(App &a) { a.uiTextRenderer_.shutdown(); a.renderer_=nullptr; }
+    static void detach(App &a) {
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
+    }
 };
 namespace {
 using A=RaidSceneContainerUiTestAccess;

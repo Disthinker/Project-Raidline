@@ -89,12 +89,29 @@ def source_registration(path: str, before: bytes, after: bytes) -> bool:
     existing = stem + "(?:cpp|h)" if root else item
     target = r"target_sources\(\w+Tests? PRIVATE(?: tests/(?:\w+/)*\w+\.cpp)+\)"
     lines = [line.rstrip("\r\n") for line in old]
-    for tag, i, _, start, end in difflib.SequenceMatcher(
+    for tag, i, old_end, start, end in difflib.SequenceMatcher(
         None, old, new, autojunk=False
     ).get_opcodes():
         if tag == "equal":
             continue
-        if tag != "insert":
+        if root and tag == "replace" and old_end == i + 1 and end == start + 1:
+            # An existing target_sources line can grow without changing its
+            # target, visibility, old sources, order or surrounding commands.
+            prior, extended = lines[i], new[start].rstrip("\r\n")
+            if not (re.fullmatch(target, prior) and re.fullmatch(target, extended)):
+                return False
+            if not extended.startswith(prior[:-1] + " "):
+                return False
+            files = extended[:-1].split()[2:]
+            if len(files) != len(set(files)):
+                return False
+            j = i
+            while j and re.fullmatch(target, lines[j - 1]):
+                j -= 1
+            if not j or lines[j - 1] != "include(cmake/RaidlineTests.cmake)":
+                return False
+            continue
+        elif tag != "insert":
             return False
         j = i
         while j and re.fullmatch(existing, lines[j - 1]):
@@ -227,22 +244,60 @@ def verify_pr(api: Api, pr: Record, tree: str) -> dict[str, str]:
     root = f"actions/runs/{run['id']}"
     attempt = run["run_attempt"]
     jobs = records(api(f"{root}/attempts/{attempt}/jobs?per_page=100"), "jobs")
-    for name in JOBS.values():
+    proof_intervals = {}
+    historical: dict[int, list[Record]] = {}
+    for platform, name in JOBS.items():
         (job,) = (j for j in jobs if j["name"] == name)
         verify_job(job, run)
+        number = attempt
+        earliest, latest = (
+            timestamp(run["run_started_at"]),
+            timestamp(run["updated_at"]),
+        )
+        if attempt > 1:
+            # GitHub copies successful jobs into reruns with new job IDs but
+            # unchanged runner and timestamps. Identify the ORIGINAL execution.
+            start, finish = timestamp(job["started_at"]), timestamp(job["completed_at"])
+            check(start <= finish <= latest, "invalid job times")
+            if start < earliest:
+                check(finish <= earliest and attempt <= 6, "ambiguous retry history")
+                for n in range(attempt - 1, 0, -1):
+                    if n not in historical:
+                        historical[n] = records(
+                            api(f"{root}/attempts/{n}/jobs?per_page=100"), "jobs"
+                        )
+                    (original,) = (j for j in historical[n] if j["name"] == name)
+                    if original["started_at"] != job["started_at"]:
+                        break
+                    verify_job(original, {**run, "run_attempt": n})
+                    check(
+                        original["completed_at"] == job["completed_at"]
+                        and original["steps"] == job["steps"]
+                        and original["runner_id"] == job["runner_id"],
+                        "changed retained job",
+                    )
+                    number = n
+                check(number < attempt, "unproven retained job")
+            earliest, latest = start, finish
+        proof_intervals[platform] = (number, earliest, latest)
 
     artifacts = records(api(f"{root}/artifacts?per_page=100"), "artifacts")
-    prefix = f"raidline-full-v1-{pr['number']}-{attempt}-"
+    prefix = f"raidline-full-v1-{pr['number']}-"
     digests, commits = {}, set()
     for artifact in artifacts:
         if not artifact["name"].startswith(prefix):
             continue
         proof = re.fullmatch(
-            prefix + rf"(windows|ubuntu)-({SHA})-({DIGEST})", artifact["name"]
+            prefix + rf"([1-9][0-9]*)-(windows|ubuntu)-({SHA})-({DIGEST})",
+            artifact["name"],
         )
         if proof is None:
             raise ValueError("malformed proof")
-        platform, sha, digest = proof.groups()
+        ordinal, platform, sha, digest = proof.groups()
+        expected, earliest, latest = proof_intervals[platform]
+        if int(ordinal) != expected:
+            check(int(ordinal) < expected, "unexpected proof from another attempt")
+            continue
         owner = artifact["workflow_run"]
         check(
             owner["id"] == run["id"]
@@ -251,9 +306,7 @@ def verify_pr(api: Api, pr: Record, tree: str) -> dict[str, str]:
             "artifact from another run",
         )
         check(
-            timestamp(run["run_started_at"])
-            <= timestamp(artifact["created_at"])
-            <= timestamp(run["updated_at"])
+            earliest <= timestamp(artifact["created_at"]) <= latest
             and artifact["expired"] is False
             and timestamp(artifact["expires_at"]) > dt.datetime.now(dt.timezone.utc)
             and artifact["size_in_bytes"] > 0

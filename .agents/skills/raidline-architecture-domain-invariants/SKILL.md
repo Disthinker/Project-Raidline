@@ -7,6 +7,8 @@ description: Review Raidline ownership, Enemy lifecycle, transactions or save-co
 
 Trace the changed execution path and authoritative owners. Read the affected sections of doc/architecture/INVARIANTS.md; consult ARCHITECTURE.md for composition. Root AGENTS.md supplies shared guardrails.
 
+For shared interfaces, follow [RL-MULTI-THREAD-INTEGRATION-v1](../../../doc/coordination/INTEGRATION.md) and check declared ownership with the [integration checker](../../../tools/raidline_integration.py). Record the authoritative producer, consumers, shared paths and agreed contract in the ExecPlan. Specialists can validate their modules independently. The main controller owns shared wiring and verifies the combined behavior.
+
 Check the contracts actually touched:
 - Asset/location changes: exactly one owner; temporary action locations resolve on interruption/death; queries do not mutate and rejection preserves all participants.
 - Enemy lifecycle: stable existing Enemy/CombatTarget identity; one death fact; removed/dead actors cannot attack, navigate or remain targets. Exercise real Daily/Defense/Raid adapters for shared lifecycle changes, including same-frame hits and first/middle/last removal with survivors unchanged.

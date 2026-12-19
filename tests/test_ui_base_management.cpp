@@ -27,11 +27,9 @@ struct UiBaseManagementTestAccess {
     }
     static void frame(App &a) { a.processEvents();a.update(0);a.input_.endFrame(); settle(a); }
     static void attach(App &a,SDL_Renderer *r,float scale){a.renderer_=r;ASSERT_TRUE(a.uiTextRenderer_.initialize(r));a.uiTextRenderer_.setRasterScale(scale);}
-    static void detach(App &a){
-        a.indoorInformationLayer_.reset();
-        a.indoorShadowMask_.reset();
-        a.uiTextRenderer_.shutdown();
-        a.renderer_=nullptr;
+    static void detach(App &a) {
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
     }
     static void renderWalkingBase(App &a) { a.renderBaseWorld(); a.renderAimCrosshair(); }
     static SDL_FRect interactionBox(App &a) { return a.baseBottomHudLayout().interaction; }

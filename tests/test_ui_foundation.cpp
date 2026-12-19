@@ -18,9 +18,9 @@ struct UiFoundationTestAccess {
     ASSERT_TRUE(a.uiTextRenderer_.initialize(r));
   }
   static void detach(App &a) {
-    a.uiTextRenderer_.shutdown();
-    a.renderer_ = nullptr;
-    a.window_ = nullptr;
+      a.releaseRenderResources();
+      a.renderer_ = nullptr;
+      a.window_ = nullptr;
   }
   static void frame(App &a, float dt = 0.016F) {
     a.processEvents();

@@ -54,11 +54,9 @@ struct RaidFreightUiTestAccess {
     }
     static void render(App &app) { app.renderRaidScreen(); }
     static void detach(App &app) {
-        app.fieldKit_.reset();
-        app.quickWheelBackdrop_.reset();
-        app.indoorInformationLayer_.reset();
-        app.indoorShadowMask_.reset();
-        app.uiTextRenderer_.shutdown();
+        app.releaseRenderResources();
+        EXPECT_FALSE(app.largeRaidScene_.valid()) << "stale logical world target";
+        EXPECT_FALSE(app.raidSmokeTerrain_.valid());
         app.renderer_ = nullptr;
     }
 };

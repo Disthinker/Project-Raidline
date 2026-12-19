@@ -57,7 +57,10 @@ struct UiLostRecoveryTestAccess {
     static void attach(App &a, SDL_Renderer *r, float scale) {
         a.renderer_ = r; ASSERT_TRUE(a.uiTextRenderer_.initialize(r)); a.uiTextRenderer_.setRasterScale(scale);
     }
-    static void detach(App &a) { a.uiTextRenderer_.shutdown(); a.renderer_ = nullptr; }
+    static void detach(App &a) {
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
+    }
 };
 
 namespace {

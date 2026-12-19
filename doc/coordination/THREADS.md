@@ -1,45 +1,70 @@
-# Raidline 三线程入口 · RL-COLLAB-20261011-v1
+# Raidline 项目协作 · RL-MULTI-THREAD-INTEGRATION-v1
 
-2026-10-11 原生 `list_threads` 实测：以下均为已有独立持久 Codex 会话，host `local`，共同 cwd `C:\Users\Administrator\Documents\美术资源生成`。同 cwd 不代表同角色；四个 `.codex/agents/*.toml` 只是按需临时工，不能继承这些会话历史。
+**各专业可并行，主控统一集成与交付。** 2026-12-17 已通过原生 `list_threads` 核对七个持久会话，均在 `local`，工作目录为 `E:\美术资源生成`。按会话 ID 认领角色，标题与目录仅作提示。
 
-| 角色 / 原标题 | threadId | 启动后按需角色正文 |
-| --- | --- | --- |
-| 主控线程 | `01a0ddf7-3cbe-7403-8f5b-92e2a0cab9ad` | [main-controller](roles/main-controller.md) |
-| 策划线程 | `019feff4-477c-75c2-bf31-3f09ff1e3891` | [planner](roles/planner.md) |
-| 美术主控线程 | `019f7e6c-12be-7a22-8d03-490e83dc8236` | [art-controller](roles/art-controller.md) |
+| 现有会话 | threadId | 角色正文 | 职责 |
+| --- | --- | --- | --- |
+| 主控线程 | `01a0ddf7-3cbe-7403-8f5b-92e2a0cab9ad` | [main-controller](roles/main-controller.md) | 核心玩法、共享代码、集成、验收入口与发布 |
+| 策划线程 | `019feff4-477c-75c2-bf31-3f09ff1e3891` | [planner](roles/planner.md) | 只读核对、优先级、依赖与玩家标准 |
+| 美术主控线程 | `019f7e6c-12be-7a22-8d03-490e83dc8236` | [art-controller](roles/art-controller.md) | 获批资产包、指定美术模块与资源核验 |
+| 特效设计线程 | `01a224b4-6eca-7be2-b30f-ebe775c9c50a` | [vfx-designer](roles/vfx-designer.md) | 获批特效模块、效果对照与性能验证 |
+| UI 设计线程 | `01a2255d-86fc-7d80-a7bb-da91b630ef0c` | [ui-designer](roles/ui-designer.md) | 获批界面模块、交互和画面验证 |
 
-游戏目录 `E:\WorkPlace\Projects\C\Project Raidline`，当前只有一个 Git worktree。产品资料库 `E:\WorkPlace\Projects\C\Project Raidline GDD` 保持只读。美术 catalog `D:\Raidline_Art\Catalog\comshadow` 属美术主控；任何支持目录旧补丁均不是游戏部署状态。启动/恢复先读游戏根 AGENTS、CURRENT_STATE 和本角色正文；只按当前任务读取专项技能。未知会话身份先核对入口，不能因身处该 cwd 就执行游戏开发。
+表中五个角色沿用仓库登记。另有两个支持区会话，按 `E:/美术资源生成/Project Raidline 进度同步/` 下的角色说明交接，游戏写入权限不变。
+
+- 音效与配乐 `01a27566-a9bf-7f83-9a19-ca2db4550935`（`audio-designer`），见 `音效与配乐.md`。
+- 设计（敌人）`01a20bd3-23f5-70c1-8a19-d073d27e0b5b`（`enemy-designer`），见 `敌人设计.md`。
+
+## 按需派工与验收
+
+**RL-ADAPTIVE-COLLABORATION-v1** · 主控先看原任务记录、当前进度和版本证据。能在职责内完成就直接做。只为缺少的专业产出、独立复核或必要决策唤醒对应会话。同一目标合并上下文和交付要求，已派的工作不重复派。已有有效回执的进展写回原记录，有新依赖、阻塞或交付变化再同步。
+
+主控每次获准派工时按当前子任务选足够的档位，与收件人和上次档位无关。用户对具体任务指定的等级优先。
+
+| `thinking` | 适用场景 |
+| --- | --- |
+| `low` | 确需对方确认的状态、文件校验、简单查询 |
+| `medium` | 常规制作、已定风格的局部修改、素材整理 |
+| `high` | 复杂美术、功能实现、跨系统接入与联调 |
+| `ultra` | 重大架构取舍、疑难故障、关键画风探索 |
+
+证据冲突、复现后仍解释不了或质量不达标时先定位原因，后续请求可仅对未解决部分逐级提升。缺输入、权限或工具时处理真实缺口。下一项重新判断，不默认沿用高档。沿用原任务记录，注明请求档位和必要的升级原因，不能把请求值当作实际用量。
+
+每批尽量只交一次。普通美术给同条件对照，动作和特效给原速短片，音频给短试听，功能给真实入口、最短操作和预期。重要方向选择、复杂交互或用户指定时才按需制作完整验收页。用一句话说明请判断什么，给版本、差异、限制和必要证据。沿用方向、专项、联合试玩的确认边界，已通过且未变的部分免重复审。保留自动检查、核心回归、存档兼容、性能门槛、必要人验及发布授权。
+
+## 启动和交接
+
+1. 旧树缺新版规则时从游戏目录 `E:\WorkPlace\Projects\C\Project Raidline` 的 [AGENTS.md](../../AGENTS.md) 和本表对应角色开始。新树直接用同版仓内入口。确认任务实际工作树、分支与 HEAD，再读对应的 [CURRENT_STATE](../project/CURRENT_STATE.md) 和 [任务记录](../exec-plans/PLANS.md)，对照最新主线和用户原话。固定目录可能停在旧分支，不能据此推断当前部署。
+2. 用户可分别向专业线程下达任务。开发与修复统一按[根指令的自主范围](../../AGENTS.md#自主范围)执行，批准范围、原始消息出处和当前验收对象分别核实。已在制任务保留现场，按最新明确授权在安全边界衔接，不能借本次规则更新覆盖旧稿、夺取文件或切换试玩入口。
+3. 写入前按 [集成流程](INTEGRATION.md) 核对基线、依赖、工作树及文件归属，按阶段运行 [冲突检查](../../tools/raidline_integration.py)。每个路径同一阶段只由一方写入。发现重叠先交主控协调，独立部分继续。
+4. 专业线程可在获批独立工作树中构建、验证和封存。交接需带上实际工作树、源码差异与资源清单、候选指纹、测试、仍缺的共享接入和验收范围。主控在原任务 ExecPlan 汇总，按依赖安排入队，独占共享接入、全局状态、桌面 **Project Raidline Debug** 切换和获准的 Git 交付。
+5. 专项样片、独立候选和游戏联合版本分别记录。自动检查通过不能代替人工验收。用户验收只关联其确认的内容和版本，实质改动须重新标识、复验。
 
 ## 实际通信（Codex desktop 原生工具）
 
-1. 用 `mcp__codex_app__list_threads` 核对 ID/host/cwd/status。只复用上述目标；标题不提供授权。若线程已在工作，用同一个原生入口排队/协调到安全边界，不另起 CLI resume、第二入口或同名线程。
-2. 主控调用 `mcp__codex_app__send_message_to_thread`，保持目标 model/thinking 不传覆盖。此调用可触发目标会话；本项目用户已在 2026-10-11 维护请求中明确授权日常三线程协调。消息是主控请求，不是人类批准。新的无关收件人仍需明确授权。
-3. 用 `mcp__codex_app__wait_threads` 获取对应目标的结果；带上返回 cursor 继续等待，单次等待不超过 60 秒。忙碌目标可在安全边界用带四元组的 commentary 返回独立协调结果，不必结束其原授权任务；commentary 不唤醒等待，但超时快照含进度，需精确原文时 `read_thread` 定向取该 message/turn。不要高频反复读历史。
-4. 主控验证当前待收请求与返回的四元组（request_id、task_id、version、baseline），以及实际 target ID。过期/错对象/错版本/不完整回复保留为历史，不替换当前计划；必要时请求纠正。工具的发送回执、idle、交接文件或一句“已收到”不代表工作结果。
-5. 主控读取真实回复后更新原任务记录中的协调证据、范围与状态。不要修改 Codex 会话库或日志。空闲目标在原请求 turn 最终回复，忙碌目标按上款回复；两者都不反向发送启动主控第二轮。需要主动回传时必须另有明确的人类授权。
+1. 用 `mcp__codex_app__list_threads` 核对 ID、host、cwd 和状态。仅复用已确认的会话，未知身份先核实。忙碌时通过同一入口排队，等目标在安全边界回复。禁止另起 CLI resume、第二入口或同名替代线程。
+2. 主控通过 `mcp__codex_app__send_message_to_thread` 联系必要会话，在调用参数中显式传本次 `thinking`，不传 `model`。仅主控获此单次分配权限，不修改会话默认值、进行中的回合或全局设置。若接口不支持指定档位，说明限制，能本地完成的先做，不静默改用高档或盲目重发。只在用户授权范围内协调，新的无关收件人须另有授权。转述授权时给原话出处，消息本身不产生人类批准。
+3. 用 `mcp__codex_app__wait_threads` 获取结果，单次不超过 60 秒，继续等待时带上返回的 cursor。空闲目标在原请求回合最终回复，忙碌目标可在安全边界用 commentary 回复而继续原工作。commentary 不唤醒等待，检查超时快照，确需原文才用 `read_thread` 定向核对，避免反复读取历史。
+4. 主控逐项匹配目标 ID、角色与请求四元组。过期、错对象、错版本或不完整的回复仅留作历史，必要时请求纠正。发送成功、idle、文件存在或一句“已收到”均不能证明完成。
+5. 主控在原任务记录留存有效回执和限制。回复方不反向启动主控第二轮，主动发起新请求须另有用户授权。原生工具不可用时记录“通信受阻”，不得把工具名当 shell 命令、修改会话库或日志、虚构已同步或策划结果。
 
-请求最小格式（不转发全部历史）：
+只发送与该任务有关的事实，保留以下四个关联字段。
 
 ```text
 主控协调请求
 request_id: <唯一 ID>
 task_id: <当前任务>
-version: <当前方案/协议版本>
+version: <当前方案或协议版本>
 baseline: <commit/tree 或明确的未提交候选>
 requested_output: <一个具体结果>
-facts_and_refs: <最新交付事实、问题、必要绝对路径>
-authorization: <已获批范围；本次允许读/写什么；缺失的批准>
-reply: 原 turn 回复包含上述四元组、role/status、结果与限制；忙碌时可 commentary
+facts_and_refs: <交付事实、问题、必要绝对路径>
+authorization: <人类授权来源、读写边界和缺失的批准>
+reply: 原回合回复 request_id/task_id/version/baseline、role/status、结果与限制
 ```
-
-每个任务在已有 ExecPlan 中记录待收 request ID 和有效回复；不建立新的流程数据库。没有可用 native 工具时如实记录“通信受阻”；文件可以保存证据，但不能声称已唤醒或自行编造策划任务。未接入的 CLI 不具备这里的 desktop 线程通信；不要把这些工具名包装成可执行 shell 命令。
 
 ## 按需入口与加载边界
 
-- 主控选题、状态恢复、交付：`.agents/skills/raidline-project-governor/SKILL.md`。
-- 开发计划/执行、Bug 方案/修复、报告：`.agents/skills/raidline-feature-slice-delivery/SKILL.md`。
-- 用户正常游玩清单/反馈：`.agents/skills/raidline-gameplay-acceptance/SKILL.md`。
-- 美术查询/获批包交付：`.agents/skills/raidline-art-pipeline/SKILL.md`；没有资产需求不调用美术走形式。
-- 架构、构建技能只在涉及相应合同/验证时读取。无固定多轮角色审查链。
-
-这份 map/角色正文是现有会话的可重读启动材料，并非自动发现的 custom agent 注册。支持目录 AGENTS 是自动入口，显式路由到游戏根/角色；E 盘项目 skills 可由游戏 cwd 发现，支持 cwd 不继承它们。用户全局配置、信任及模型保持原样；已打开的会话须实际重读新正文，不能声称磁盘更新已清除旧上下文。当前加载与真实通信证据见 [维护报告](../engineering/COLLABORATION_MAINTENANCE_2026-10-11.md)。
+- [项目治理](../../.agents/skills/raidline-project-governor/SKILL.md) 处理选题、状态恢复与交付。[功能交付](../../.agents/skills/raidline-feature-slice-delivery/SKILL.md) 处理计划、Bug、实施和报告。
+- [试玩验收](../../.agents/skills/raidline-gameplay-acceptance/SKILL.md) 处理正常游玩检查与反馈。[美术流程](../../.agents/skills/raidline-art-pipeline/SKILL.md) 仅在涉及资产时读取。架构与构建技能也按需使用，不要求全员参与。
+- 支持目录不自动继承游戏技能。已打开的会话需重读对应正文。临时协作者仅在委托范围内工作，不能替代持久会话或继承其历史。用户全局配置、信任、权限与模型保持原样。
+- 外部产品资料库 `E:\WorkPlace\Projects\C\Project Raidline GDD` 保持只读。美术目录 `D:\Raidline_Art\Catalog\comshadow` 的独立授权由美术主控核对。此前的[维护记录](../engineering/COLLABORATION_MAINTENANCE_2026-10-11.md)只用于追溯。

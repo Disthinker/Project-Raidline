@@ -18,7 +18,10 @@ struct PlayerInventoryLatencyTestAccess {
     static void frame(App &a){a.processEvents();a.update(0);a.input_.endFrame();}
     static bool attach(App &a,SDL_Renderer *r){a.renderer_=r;return a.uiTextRenderer_.initialize(r);}
     static void draw(App &a){a.renderProfileInventory(true,false);}
-    static void detach(App &a){a.uiTextRenderer_.shutdown();a.renderer_=nullptr;}
+    static void detach(App &a) {
+        a.releaseRenderResources();
+        a.renderer_ = nullptr;
+    }
     static std::size_t pending(App &a){return a.pendingInventoryUiFeedback_.size();}
 };
 namespace {

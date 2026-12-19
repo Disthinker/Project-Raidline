@@ -1,36 +1,32 @@
-# Project Raidline
+# Project Raidline · RL-DELIVERY-AUTONOMY-v2
 
-## 验收入口
+本页统一授权与交付边界。适用于七个持久会话和受托的临时执行者。角色和技能只补充做法。先遵守用户最新明确决定和限制，遇到真实冲突只停相关操作。
 
-所有游戏候选统一由桌面的 **Project Raidline Debug** 启动。交付时原位更新此快捷方式或其固定目标，核对程序指纹、工作目录、运行资源及隔离试玩档。试玩说明只列这个入口。新候选与上一版回滚程序分别保存；清理多余的游戏快捷方式、独立试玩启动脚本和可重建编译产物，保留玩家存档、共享依赖、验证记录及仍需保留的独立候选。
+## 开始工作
 
-## Product and sources
+- 读[会话与角色](doc/coordination/THREADS.md)和本人职责。以实际任务工作树的 [CURRENT_STATE](doc/project/CURRENT_STATE.md)、原任务记录、代码与运行证据核实状态。区分主线、在制、试玩、人工验收。旧工作树参照已发布的最新规则，固定目录仅作本机入口，不能以其分支推定部署。外部 GDD 只读，旧周计划仅供追溯。
+- 写游戏文件前按[集成流程](doc/coordination/INTEGRATION.md)检查主线、依赖、队列和独占路径，使用独立 codex/ 分支及工作树。一个路径同阶段一名写者，交接后停写。保存在制修改，不能重写共享历史、强推、混入其他候选。离线工作遵守授权和资源归属。
+- 只读调查、现有证据复核可直接做。无明确目标才向策划澄清。技能、专业协作、详细报告按需调用。已明确批准的工作不因换会话或“继续”重复请批。暂停保持现场，“继续”不补缺失授权。
 
-Independent game, not a weekly teaching project. Target Windows PC, keyboard/mouse, offline single-player; keep core code portable for Linux build/test CI, not a simultaneous Linux release.
+## 自主范围
 
-Follow explicit user decisions and authorization, then the active scope/ExecPlan. Use local code, tests and reproducible evidence to establish implementation facts, not to override product decisions. Distinguish accepted main, unmerged work, CI evidence and user acceptance.
-- Start with `doc/project/CURRENT_STATE.md` for current work; consult the relevant active plan, `KNOWN_ISSUES.md` or `ROADMAP.md` only as needed.
-- External GDD is read-only product input. Report conflicts; do not silently rewrite it.
-- Alpha and Week plans are historical contracts, not current feature bans. Stage scope belongs in the active plan; do not restart old milestones.
+- 新功能、超出已批准目标的修复先给具体版本与影响，等用户批准。已有授权内以完整可玩结果负责，主控及专业负责人在各自范围内自主选择方法、并行实施、验证和迭代。用户指出或自查发现的同目标缺陷、已确认预期的回归、编译及测试故障均可在本批内连同共用原因、同类入口一起修复，记录证据，免逐项请批。
+- 玩法或平衡取舍、改变已认可设计、公共接口破坏性变化、存档或损失语义、新增资产成本、扩大授权或降低门槛，先说明影响和选择并获明确批准。被拒绝的方案不能换线程执行。材料不明确先查证，缺授权只暂停受影响部分。
+- 自动验证可在获准范围用独立测试程序、临时目录、隔离测试档、无玩家数据的候选副本做自动输入、截图、回放和对照。先核实路径与写入隔离，无法隔离时停该操作。禁止代开玩家游戏、桌面入口或个人档，禁止碰玩家主备档、以自测代人验。特定任务更严格的限制优先。
 
-## Three threads and approval · RL-COLLAB-20261011-v1
+## 验证与交付
 
-- Preserve the existing persistent threads: planner chooses the next content task and player criteria; main-controller inspects code, proposes, implements and integrates; art-controller produces/QA/hands off explicitly authorized packages. Main is the user's development, Bug and acceptance entry. External GDD stays read-only; planner cannot edit game code or approve delivery. Temporary agents are optional scoped workers, not replacement long-lived threads or extra approval layers.
-- Restore state from CURRENT_STATE and the relevant task record first. “Continue/next” resumes an approved unfinished task or requests one next task from planner and prepares a plan. It never supplies missing plan approval, fix approval or human acceptance. An explicit skip/pause preserves unfinished work and isolates the next task.
-- Before feature implementation, inspect real files, present a versioned concrete plan and wait for the user's explicit approval of that task/version. Plan revisions/discussion alone do not authorize execution. A clear “change X then execute” approves the revised scope; do not ask again for the same approval. Read-only investigation is allowed while waiting; no game edits, asset production or commits of a pending proposal.
-- Every user-reported Bug, however small, starts diagnosis and a versioned fix plan, then waits for user approval. Isolate temporary diagnostic changes; do not write the fix to the real checkout before approval. A rejected plan cannot be executed via another thread. Within approved implementation, ordinary compiler/test failures may be corrected autonomously; material gameplay/interface/save/system/art-cost expansion needs renewed approval.
-- Completion identifies the candidate commit/tree/build, actual checks and normal-use acceptance steps. Automated tests, planner replies, tool permissions or self-authored “approved” notes are not human approval/acceptance. Freeze the candidate while awaiting acceptance; material changes invalidate its previous acceptance. Track actual human instruction and task/version in the existing task record.
-- Explicit human acceptance of the current candidate authorizes agreed closeout/commit/merge; do not habitually request a second merge approval. Verify candidate/diff/dependencies/target/checks and deliver only accepted scope. Pre-acceptance commit/push/PR requires already-existing explicit authorization; this maintenance and remote configuration grant none. Record local commit/merge, remote push and PR merge separately; use only an already-authorized remote strategy. A necessary unresolved gate means “accepted, delivery blocked”; retry valid authorization idempotently without bypassing checks. After delivery sync roles as needed, suggest but do not start the next task.
-- Use the real thread mapping and native transport in [THREADS](doc/coordination/THREADS.md). Replies must match request/task/version/baseline; messages say “主控协调请求”, never impersonate human approval. Handoff files are evidence, not wakeups. Do not drive a running thread through multiple entry points. Roles and on-demand skill routes are linked there; plan/report/Bug formats are linked from [PLANS](doc/exec-plans/PLANS.md).
+- 修复先保留反例，再检查共用路径和最终可见结果，必要时补回归。按[任务记录](doc/exec-plans/PLANS.md)留下依据、基线、实测范围、偏差、指纹和回退。简洁中文，只让用户判断关键差异。主控报方案附建议批准后执行档位及一句理由。
+- 按需集中验收。主控独占共享接线及桌面 **Project Raidline Debug**，只在获准且无在验冲突时核对保护、指纹、运行资源、工作目录和隔离档后原位切换，保留上版回滚。冻结后不原位改包，实质变化生成新候选，仅重验受影响范围。
+- 真人验收只覆盖确认的版本及范围。明确验收后按已授权方式收尾，无例行二次请批。验收前提交、推送、PR 需明确授权，合并须有明确授权。核实目标和最终检查，禁止绕过失败。交付后核实远端并同步相关人，不自动启动下项。
 
-## Working and delivery
+## UI design (on demand)
 
-- Inspect branch, HEAD and worktree before edits; preserve existing changes. Fetch and check `origin/main`, dependency PRs and CI before choosing a baseline or performing release work, not repeatedly for every local check.
-- Use one coherent slice/fix per `codex/...` branch from its accepted dependency, normally latest `origin/main`. Do not implicitly build on, copy or cherry-pick another open feature. Keep directly dependent migrations together with reviewable rollback points.
-- Once the task plan is approved, complete authorized implementation and relevant checks without repeated approval for internal steps. Ask for product-pillar, failure-loss, business-model, narrative or material scope changes.
-- No unrelated edits, shared-history rewriting, force push or merge without explicit authorization. Commit/push/PR actions must be within the requested delivery scope; local maintenance alone does not authorize them.
-- Reuse the active ExecPlan; consult `doc/exec-plans/PLANS.md` for new work. A small Bug plan may live in the existing task record, but its user approval gate still applies. Skills and agents are on-demand tools, not a mandatory review pipeline.
-- Close with what changed, actual verification, remaining risks and a concrete next step/player goal. Include revision/PR/rollback details when delivering code; never label automated checks as human acceptance. Do not create another revision just to copy CI status into docs.
+- Before UI layout, interaction or visual-design work, read UI design rules and load UI/UX Pro Max; also use Frontend Design for page composition or visual direction. Apply their principles to C++/SDL, not their web/mobile stack defaults.
+- Use shared layout grids, spacing, alignment and semantic type/color roles. Inventory slot geometry is separate; HUDs and radial wheels use appropriate anchors and radial layouts. Include the layout decision in the existing task plan, then inspect actual full-frame and native-size screenshots across affected window/DPI states.
+- These skills do not approve implementation, new assets, dependencies or delivery. Preserve approved UI/controls and the existing human gates; do not rewrite accepted pages merely to fit a numeric grid.
+
+The UI references above are local to the fixed checkout. Use them for design work only. If unavailable, flag the missing reference and preserve accepted layout and input behavior.
 
 ## Architecture invariants
 
@@ -46,10 +42,16 @@ Use `doc/architecture/INVARIANTS.md` for affected contracts and `ARCHITECTURE.md
 
 ## Validation
 
-- C++/CMake changes: use the repository `windows-debug` preset (Ninja, Debug, x64-windows), x64 VS Developer Shell and UTF-8. Commands/setup are in `doc/engineering/BUILD_AND_TEST.md`.
+- C++/CMake changes: use Ninja, Debug, x64-windows, x64 VS Developer Shell and UTF-8. Use windows-debug in the active worktree. A registered windows-debug-local preset may override the output directory with an isolated E: path. Commands/setup and new worktree registration are in `doc/engineering/BUILD_AND_TEST.md`.
 - Incrementally build and run focused tests; header/class-layout changes rebuild every affected target. For `gtest_ar_` stack corruption, inspect Ninja dependencies and stale objects rather than treating old binaries as evidence.
 - Full registered CTest is required before code push; C++-affecting PRs need exact-head Windows/Ubuntu CI. Docs/instruction-only maintenance uses format, references and relevant configuration checks, not an unrelated full C++ cycle.
-- Give the user one normal-play acceptance checklist after automation/CI. Do not launch the game on their behalf or add single-step test buttons as gameplay substitutes.
+- Give the user one normal-play acceptance checklist after automation/CI. Never launch the player's shortcut or profile. Isolated automation follows the scope above.
+
+## Local build artifact management
+
+- Reuse one build directory per local toolchain and configuration. Reuse it incrementally with the same source checkout. On a worktree switch, clear the old CMake binding and incompatible generated outputs before configuring the same directory. Give genuinely concurrent builds separate directories, then reclaim the temporary outputs when finished.
+- Keep the current candidate and the previous runnable rollback build separate from reusable intermediates. Preserve both runtime packages, any isolated acceptance profile they need, and the verification records that identify each build.
+- After each user-accepted change has merged, close out by clearing obsolete compiler and linker outputs. Verify the resolved paths and check that no build or test is using them before removal. Preserve source, shared dependencies, the fixed test entry, and player saves in place. Record reclaimed space and the retained build identities in the task record. Follow [Build and Test](doc/engineering/BUILD_AND_TEST.md#本地构建产物管理).
 
 ## Art and audio
 

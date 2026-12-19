@@ -88,7 +88,7 @@ jobs:
 
       - name: Test CI safeguards
         run: |
-          python -B -m unittest ci.test_verify_merge ci.test_raidline_ci tools.test_raidline_preflight
+          python -B -m unittest ci.test_verify_merge ci.test_raidline_ci ci.test_prepare_linux_distfile ci.test_renderer_lifetime tools.test_raidline_preflight tools.test_raidline_guidance
 
       - name: Install SDL3 system dependencies
         if: runner.os == 'Linux'
@@ -151,7 +151,10 @@ jobs:
           path: |
             ${{ matrix.installed }}
             .vcpkg-downloads
-          key: raidline-vcpkg-v2-${{ runner.os }}-${{ matrix.triplet }}-${{ env.VCPKG_BASELINE }}-${{ hashFiles('vcpkg.json') }}
+          key: raidline-vcpkg-v3-${{ runner.os }}-${{ matrix.triplet }}-${{ env.VCPKG_BASELINE }}-${{ hashFiles('vcpkg.json') }}-${{ steps.identity.outputs.digest }}
+          restore-keys: |
+            raidline-vcpkg-v3-${{ runner.os }}-${{ matrix.triplet }}-${{ env.VCPKG_BASELINE }}-${{ hashFiles('vcpkg.json') }}-
+            raidline-vcpkg-v2-${{ runner.os }}-${{ matrix.triplet }}-${{ env.VCPKG_BASELINE }}-${{ hashFiles('vcpkg.json') }}
 
       - name: Install compiler cache
         if: steps.proof.outputs.reuse != 'true' && steps.retry.outputs.ready != 'true'
@@ -194,7 +197,7 @@ jobs:
           # Embedded /Z7 avoids sharing /Zi compiler PDBs. Debug and /RTC remain enabled.
           cmake -S . -B build -G Ninja "-DCMAKE_BUILD_TYPE=$env:BUILD_TYPE" `
             -DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded `
-            -DCMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE=PRE_TEST `
+            -DRMLUI_PRECOMPILED_HEADERS=OFF -DCMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE=PRE_TEST `
             -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_APPLOCAL_DEPS=OFF `
             "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
           if ($LASTEXITCODE) { throw "CMake configure failed" }
@@ -204,7 +207,8 @@ jobs:
         if: runner.os == 'Linux' && steps.proof.outputs.reuse != 'true'
         shell: bash
         run: |
-          "$VCPKG_INSTALLATION_ROOT/vcpkg" install --triplet x64-linux --clean-after-build \
+          python3 -B ci/prepare_linux_distfile.py
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install --triplet x64-linux --clean-buildtrees-after-build --clean-packages-after-build \
             >ci-logs/vcpkg-install.log 2>&1 || { tail -120 ci-logs/vcpkg-install.log; exit 1; }
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
             "-DCMAKE_CXX_FLAGS_DEBUG=-g -gsplit-dwarf" \

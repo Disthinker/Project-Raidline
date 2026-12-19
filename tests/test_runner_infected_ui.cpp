@@ -25,11 +25,9 @@ struct RunnerInfectedUiTestAccess
         app.enemyMoveHorizontalTexture_ = Texture{texture};
         return true;
     }
-    static void detach(App &app)
-    {
-        app.indoorInformationLayer_.reset(); app.indoorShadowMask_.reset();
-        app.enemyMoveHorizontalTexture_.reset();
-        app.uiTextRenderer_.shutdown(); app.renderer_ = nullptr;
+    static void detach(App &app) {
+        app.releaseRenderResources();
+        app.renderer_ = nullptr;
     }
     static void language(App &app, UiLanguage language) { app.uiTextRenderer_.setLanguage(language); }
     static std::size_t cachedLabels(App &app) { return app.uiTextRenderer_.cachedLabelCount(); }
