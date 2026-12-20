@@ -2025,6 +2025,7 @@
         },
         {
           "file": "street/tree0.png",
+          "sortY": 241,
           "draw": [
             17,
             121,
@@ -2061,6 +2062,7 @@
         },
         {
           "file": "street/tree1.png",
+          "sortY": 241,
           "draw": [
             505,
             121,
@@ -2079,6 +2081,7 @@
         },
         {
           "file": "street/patrol.png",
+          "sortY": 384,
           "draw": [
             280,
             344,
@@ -2088,6 +2091,7 @@
         },
         {
           "file": "street/livery.png",
+          "sortY": 384,
           "draw": [
             280,
             344,
@@ -2097,6 +2101,7 @@
         },
         {
           "file": "street/roof-bar.png",
+          "sortY": 384,
           "draw": [
             328,
             344,

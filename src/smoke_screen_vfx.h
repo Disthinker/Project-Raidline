@@ -12,6 +12,8 @@ class SmokeScreenVfx
 {
 public:
     SmokeScreenVfx();
+    // Reconstruct already-active smoke on arrival without replaying seconds of simulation.
+    void restoreSource(Vec2 point, float age, float radius, const RaidSpaceBlockerIndex& walls);
     ~SmokeScreenVfx();
     void advance(float seconds, std::span<const Vec2> activeSources, float wind,
                  const RaidSpaceBlockerIndex& walls);

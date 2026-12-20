@@ -29,6 +29,113 @@ static bool loadEnemySheet(App &app,SDL_Renderer *r) {
             SDL_SetTextureScaleMode(app.enemyMoveHorizontalTexture_.get(),SDL_SCALEMODE_NEAREST);
     }
 
+    static void streetFrames(App &app,SDL_Renderer *r,const std::filesystem::path &dir,bool d3d) {
+        app.renderer_=r;
+        app.settingsPath_=dir/"settings.json";
+        ASSERT_TRUE(app.uiTextRenderer_.initialize(r));
+        app.uiTextRenderer_.setRasterScale(1);
+        if(d3d) {
+            ASSERT_TRUE(app.ensureIndoorObservationTargets());
+            ASSERT_TRUE(app.loadTextures()) << SDL_GetError();
+        } else {
+            const auto root=std::filesystem::path{__FILE__}.parent_path().parent_path()/"assets";
+            app.survivalArt_=std::make_shared<TownSurvivalArt>();
+            ASSERT_TRUE(app.survivalArt_->load(r,root/"maps/town_survival/v1/art"));
+            ASSERT_TRUE(app.playerWeaponLayer_.load(r,root));
+        }
+        const auto &registry=publishedContentRegistry();
+        auto p=makeNewHomeProfile("street-visibility",registry,kFixedHomeTownLayout);
+        ASSERT_TRUE(SaveRepository{dir}.save(p,registry.contentVersion()).succeeded);
+        app.gameFlow_.configurePersistence(dir);
+        ASSERT_TRUE(app.gameFlow_.continueGame());
+        auto &world=app.gameFlow_.baseWorld();
+        const auto size=world.playerSize();
+        struct Case { const char *label; Vec2 eye; bool blocked; };
+        for(const Case c: {Case{"west",{10788,2950},true},Case{"east",{11764,2950},true},
+            Case{"car",{11316,3284},true},Case{"road",{11316,3400},false},
+            Case{"near",{10788,3124},false},Case{"clear",{11764,3124},false},
+            // Inside the PNG rectangles but clear of opaque foliage and metal.
+            Case{"branches-gap",{10712,3026},false},Case{"hood-gap",{11228,3266},false}}) {
+            SCOPED_TRACE(c.label);
+            const auto eye=c.eye;
+            ASSERT_TRUE(world.restorePlayerBody({eye.x-size.x*.5F,eye.y-size.y*.5F},{1,0},0,0));
+            app.townFade_={};
+            const auto render=[&](WeaponOpticMode mode,float weight,const std::string &label) {
+                ASSERT_TRUE(SDL_SetRenderDrawColor(r,10,14,16,255));
+                ASSERT_TRUE(SDL_RenderClear(r));
+                if(mode==WeaponOpticMode::None) app.renderBaseWorld();
+                else {
+                    const auto view=weaponOpticProjection(mode,eye,world.worldSize(),{1280,720},{640,360},weight);
+                    ASSERT_TRUE(app.renderWeaponOpticWorld(view,true,eye));
+                }
+                traceFrame(r,label.c_str());
+            };
+            render(WeaponOpticMode::None,1,c.label);
+            const auto &fade=app.townFade_;
+            EXPECT_EQ(fade.touching,c.blocked);
+            EXPECT_EQ(!fade.holes.empty(),c.blocked);
+            const auto count=fade.holes.size();
+            for(const auto &h:fade.holes) {
+                EXPECT_EQ((h.x|h.y|h.w)&1,0);
+                EXPECT_EQ(h.h,2);
+                EXPECT_LE(std::abs(h.x-int(eye.x)),66);
+                EXPECT_LE(std::abs(h.y-int(eye.y)),58);
+            }
+            // Disable only street masks for the control. A nonzero fade state alone
+            // would not catch a player or canopy redrawn opaque in a later pass.
+            SDL_Rect box{576,306,128,108};
+            using Pixels=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
+            Pixels actual{SDL_RenderReadPixels(r,&box),SDL_DestroySurface};
+            ASSERT_TRUE(actual);
+            auto &masks=app.survivalArt_->streetMasks_;
+            auto saved=std::move(masks);
+            masks.clear();
+            render(WeaponOpticMode::None,1,std::string(c.label)+"-control");
+            masks=std::move(saved);
+            Pixels control{SDL_RenderReadPixels(r,&box),SDL_DestroySurface};
+            ASSERT_TRUE(control);
+            ASSERT_EQ(actual->pitch,control->pitch);
+            const auto *a=static_cast<const Uint8 *>(actual->pixels);
+            const auto *b=static_cast<const Uint8 *>(control->pixels);
+            const int difference=std::inner_product(a,a+actual->pitch*actual->h,b,0,
+                std::plus<>{},std::not_equal_to<>{});
+            if(c.blocked) EXPECT_GT(difference,500);
+            else EXPECT_EQ(difference,0);
+            if(!d3d || !c.blocked) continue;
+            for(auto mode:{WeaponOpticMode::Low,WeaponOpticMode::High}) {
+                int i=0;
+                for(float w:{.25F,.5F,1.F,.5F,.25F}) {
+                    render(mode,w,std::string(c.label)+(mode==WeaponOpticMode::Low?"-low":"-high")+std::to_string(i++));
+                    EXPECT_EQ(fade.holes.size(),count);
+                    EXPECT_FLOAT_EQ(fade.level,1);
+                }
+            }
+        }
+        if(!d3d) return;
+        // Approach and back away from the same car. No reset between frames.
+        // Redrawing a frame cannot consume simulation time a second time.
+        app.townFade_={};
+        int stepsIn=0,stepsOut=0;
+        for(int i=0;i<=32;++i) {
+            const float y=3220.F+4.F*(16-std::abs(16-i));
+            ASSERT_TRUE(world.restorePlayerBody({11316-size.x*.5F,y-size.y*.5F},
+                {i<16?1.F:-1.F,0},0,0));
+            auto &fade=app.townFade_;
+            const float last=fade.level;
+            fade.tick(1.F/60);
+            ASSERT_TRUE(SDL_RenderClear(r));
+            app.renderBaseWorld();
+            traceFrame(r,("walk-"+std::to_string(i)).c_str());
+            if(fade.touching && last<.999F) ++stepsIn;
+            if(!fade.touching && last>.001F) ++stepsOut;
+            EXPECT_NEAR(fade.level,std::clamp(last+(fade.touching?1.F/6:-1.F/9),0.F,1.F),.0001F);
+            if(i==16) EXPECT_NEAR(fade.level,1.F,.0001F);
+        }
+        EXPECT_EQ(stepsIn,6);
+        EXPECT_EQ(stepsOut,9);
+        EXPECT_FLOAT_EQ(app.townFade_.level,0);
+        EXPECT_TRUE(app.townFade_.holes.empty());
+    }
     static void actorFrames(App &app,SDL_Renderer *r,const std::filesystem::path &dir) {
         app.renderer_=r;
         app.settingsPath_=dir/"settings.json";
@@ -710,6 +817,34 @@ static bool loadEnemySheet(App &app,SDL_Renderer *r) {
         }
     }
 };
+
+TEST(AppTownSupplyTest, StreetCanopiesAndPatrolCarUseThePlayerReveal) {
+    const bool d3d=SDL_getenv("RAIDLINE_VERIFY_STREET_D3D11")!=nullptr;
+    raidline::test::TemporaryDirectory dir{"raidline-street-"};
+    SDL_Window *w{};
+    SDL_Renderer *r{};
+    SDL_Surface *s{};
+    if(d3d) {
+        ASSERT_TRUE(SDL_Init(SDL_INIT_VIDEO));
+        w=SDL_CreateWindow("Street",1280,720,SDL_WINDOW_HIDDEN);
+        ASSERT_TRUE(w);
+        r=SDL_CreateRenderer(w,"direct3d11");
+        ASSERT_TRUE(r)<<SDL_GetError();
+        ASSERT_STREQ(SDL_GetRendererName(r),"direct3d11");
+        ASSERT_TRUE(SDL_SetRenderLogicalPresentation(r,1280,720,SDL_LOGICAL_PRESENTATION_LETTERBOX));
+    } else {
+        ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
+        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(s,r,1280,720));
+    }
+    auto app=std::make_unique<App>();
+    AppTownSupplyTestAccess::streetFrames(*app,r,dir.path(),d3d);
+    AppTownSupplyTestAccess::release(*app);
+    app.reset();
+    SDL_DestroyRenderer(r);
+    if(s) SDL_DestroySurface(s);
+    if(w) SDL_DestroyWindow(w);
+    SDL_Quit();
+}
 
 TEST(AppTownSupplyTest, RestoredWorldDayDrivesTheInteriorWithoutChangingContainerState) {
     ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));

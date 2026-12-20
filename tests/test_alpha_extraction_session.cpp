@@ -1,4 +1,5 @@
 #include "lost_raid_domain.h"
+#include "game_session_event.h"
 #include "test_fill_container.h"
 #include <gtest/gtest.h>
 

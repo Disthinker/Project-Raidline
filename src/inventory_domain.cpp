@@ -6,7 +6,7 @@
 #include "raid_fire_support_domain.h"
 #include <cmath>
 
-#include "lost_raid_domain.h"
+#include "inventory_ownership.h"
 
 #include <algorithm>
 #include <limits>
@@ -331,7 +331,7 @@ InventoryReceipt applyMove(
             "asset is reserved by a Base service",
             candidate.revision);
     }
-    if (!claimingPursuit && lostRaidRecordForAsset(candidate, source->instanceId).has_value())
+    if (!claimingPursuit && assetAwaitingRecovery(candidate, source->instanceId))
     {
         return failure(
             DomainErrorCode::IllegalDestination,
@@ -362,6 +362,10 @@ InventoryReceipt applyMove(
         sourceStored->container == ProfileContainerId::baseIntake();
     const bool sourceInLegacyOverflow =
         assetIsLegacyOverflowAsset(candidate, command.instanceId);
+    if (command.destination.container.kind == ProfileContainerKind::AssetCompartment &&
+        assetAwaitingRecovery(candidate, command.destination.container.ownerAssetId))
+        return failure(DomainErrorCode::IllegalDestination,
+                       "Cannot store items in uncollected gear", candidate.revision);
     if (command.destination.container.kind == ProfileContainerKind::LegacyOverflow ||
         (candidate.pendingRaid && assetIsLegacyOverflowAsset(candidate, command.instanceId)) ||
         (command.destination.container.kind == ProfileContainerKind::AssetCompartment &&
@@ -603,7 +607,7 @@ InventoryReceipt applyEquip(
             "asset is reserved by a Base service",
             candidate.revision);
     }
-    if (!claimingPursuit && lostRaidRecordForAsset(candidate, source->instanceId).has_value())
+    if (!claimingPursuit && assetAwaitingRecovery(candidate, source->instanceId))
     {
         return failure(
             DomainErrorCode::IllegalDestination,
@@ -917,6 +921,30 @@ void markPursuitWeaponClaimed(ProfileState &profile)
     }
 }
 
+bool isSquadCorpse(const ProfileState &profile, AssetInstanceId box)
+{
+    const auto *root = profile.assets.find(box);
+    const auto *corpse = root ? std::get_if<RaidCorpseContainerAssetLocation>(&root->location) : nullptr;
+    return corpse && corpse->sourceKind == RaidCorpseSourceKind::FireSupport;
+}
+
+bool ownsSquadLoan(const PendingRaidSnapshot &raid, AssetInstanceId box, const AssetRecord &asset)
+{
+    const auto *stored = std::get_if<StoredAssetLocation>(&asset.location);
+    if (!stored || stored->container != ProfileContainerId::compartment(box, 0U)) return false;
+    const auto matches = [&](const RaidFireSupportLoan &loan) { return loan.assetId == asset.instanceId; };
+    if (raid.fireSupport && raid.fireSupport->containerAssetId == box)
+    {
+        const auto &fire = *raid.fireSupport;
+        return matches(fire.rifle) || (fire.spareMagazine && matches(*fire.spareMagazine)) ||
+            std::ranges::any_of(raid.fireSupportCargo, matches);
+    }
+    for (const auto &member : raid.squadMembers)
+        if (member.containerAssetId == box)
+            return matches(member.weapon) || std::ranges::any_of(member.cargo, matches);
+    return false;
+}
+
 bool sceneCommandAllowed(const ProfileState &profile, const ContentRegistry &content,
                          const InventoryCommand &command, const RaidSceneContainerAccess *access)
 {
@@ -940,8 +968,7 @@ bool sceneCommandAllowed(const ProfileState &profile, const ContentRegistry &con
     }
     if (destinationRoot && recoveryForPursuitCorpse(profile, *destinationRoot))
         return false;
-    if (destinationRoot && profile.pendingRaid && profile.pendingRaid->fireSupport &&
-        profile.pendingRaid->fireSupport->containerAssetId == *destinationRoot)
+    if (destinationRoot && isSquadCorpse(profile, *destinationRoot))
         return false;
     if (claimsPursuitWeapon(profile, sourceId, access))
         return raidSceneContainerAccessible(profile, *access) &&
@@ -953,17 +980,16 @@ bool sceneCommandAllowed(const ProfileState &profile, const ContentRegistry &con
     if (!source || std::holds_alternative<RaidSceneContainerAssetLocation>(source->location) ||
         std::holds_alternative<RaidCorpseContainerAssetLocation>(source->location)) return false;
     if (!sourceRoot && !assetIsCarried(profile, sourceId)) return false;
-    if (sourceRoot && profile.pendingRaid && profile.pendingRaid->fireSupport &&
-        profile.pendingRaid->fireSupport->containerAssetId == *sourceRoot)
+    if (sourceRoot && isSquadCorpse(profile, *sourceRoot))
     {
-        // Taking a loan must not swap a carried item into the corpse.
-        const auto &support = *profile.pendingRaid->fireSupport;
-        if (sourceId != support.rifle.assetId &&
-            (!support.spareMagazine || sourceId != support.spareMagazine->assetId))
+        // Loan identities survive until settlement. Only a whole original loan
+        // can leave its owner's corpse, with no swap or split in either direction.
+        if (!profile.pendingRaid || !ownsSquadLoan(*profile.pendingRaid, *sourceRoot, *source))
             return false;
         if (const auto *move = std::get_if<InventoryMoveCommand>(&command))
         {
-            if (!profilePlacementFits(profile, content, move->destination.container, move->destination.origin,
+            if ((move->quantity != 0U && move->quantity != source->quantity) ||
+                !profilePlacementFits(profile, content, move->destination.container, move->destination.origin,
                     content.item(source->definitionId), move->destinationOrientation))
                 return false;
         }

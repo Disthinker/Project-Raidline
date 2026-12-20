@@ -1,4 +1,5 @@
 #include "developer_test_range.h"
+#include "game_session_event.h"
 #include "app.h"
 #include "vfx_town_survival.h"
 #include "app_view_support.h"
@@ -49,6 +50,8 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
     const auto scene = gameFlow_.state();
     if (poseScene_ != scene)
     {
+        playerDamageFeedbackRemaining_ = 0.F;
+        lastIncomingDamageReducedByArmor_ = false;
         playerWeaponPose_ = {};
         playerWeaponDraw_ = {};
         poseScene_ = scene;
@@ -66,17 +69,23 @@ void App::samplePlayerWeaponPose(const GameplayInput &input, float deltaTime)
         muzzleSpace_.clear();
         raidBloodVfx_.clear();
         raidVisibilityV6_.reset();
+        searchBoxArt_.advance({},0.F);
     }
-    if (scene == GameFlowState::Raid && deltaTime > 0.F) {
+    if (scene == GameFlowState::Raid) {
         const auto &world = gameSession_.world();
         if (world.isAlphaRaidWorld() && world.raidSession().isActive()) {
             raidBloodVfx_.enterSpace(world.activeRaidSpaceId().value());
-            raidBloodVfx_.advance(deltaTime);
-            const auto &pending=gameSession_.profile().pendingRaid;
-            const auto seed=pending ? pending->seed :
-                (gameSession_.developerLightingPreset()==DeveloperLightingPreset::FourEffects ? 11U : 0U);
-            for (const auto &hit : world.hitResultsLastUpdate())
-                raidBloodVfx_.accept(hit,world.raidSpaceWorldSize(),world.weaponLightWalls(),seed);
+            searchBoxArt_.advance(world.activeRaidSpaceId().value(),deltaTime);
+            // A portal can change spaces even on a zero-time update. Select
+            // the destination now, but never replay the previous step's hits.
+            if (deltaTime > 0.F) {
+                raidBloodVfx_.advance(deltaTime);
+                const auto &pending=gameSession_.profile().pendingRaid;
+                const auto seed=pending ? pending->seed :
+                    (gameSession_.developerLightingPreset()==DeveloperLightingPreset::FourEffects ? 11U : 0U);
+                for (const auto &hit : world.hitResultsLastUpdate())
+                    raidBloodVfx_.accept(hit,world.raidSpaceWorldSize(),world.weaponLightWalls(),seed);
+            }
         }
     }
     if (scene == GameFlowState::Raid) advanceRaidSmokePresentation(deltaTime);
@@ -596,12 +605,29 @@ void App::updateGame(float deltaTime)
     const auto &raid = gameSession_.profile().pendingRaid;
     const bool escortUsesInteract = gameplayInput.interactJustPressed && raid && raid->rescue &&
         raid->rescue->escortStart && gameSession_.world().ordinarySurvivorRescueInteractionInRange();
+    // The nearest lock need not own an explicit wheel focus. Check the
+    // original lock during the hold, without transferring F to a new target.
+    if (gameplayInput.interactPressed && !gameplayInput.interactJustPressed && useRaidVisibilityV6()) {
+        if (const auto lock = gameSession_.raidFreightUnlock()) {
+            const auto *asset = gameSession_.profile().assets.find(lock->containerAssetId);
+            const auto *location = asset ? std::get_if<RaidSceneContainerAssetLocation>(&asset->location) : nullptr;
+            prepareRaidVisibilityV6({raidWorldCameraOffset(), {kWindowWidth,kWindowHeight}});
+            if (!location || !raidVisibilityV6_.visiblePoint(location->position))
+                gameSession_.cancelRaidFreightUnlock();
+        }
+    }
     if (gameplayInput.interactJustPressed && !opticsBlocksInteraction && !rendezvousUsesInteract && !escortUsesInteract &&
         !inventoryOverlayState_.isOpen() && !tacticalMapOpen_ &&
         !medicalWheelOpen_ && !developerWeaponPanelOpen_ && !developerWeaponPanelBlocksGameplayThisFrame_ &&
         inputDecision.controlAction == InventoryFrameControlAction::None)
     {
-        if (const auto container = gameSession_.nearbyRaidSceneContainer())
+        const bool searchVisible = selectRaidSearchTarget(0);
+        if (!searchVisible && (gameSession_.nearbyRaidSceneContainer() || gameSession_.raidFreightUnlock()))
+        {
+            // Neither a hidden container nor an unrelated action may consume its gesture.
+            gameplayInput.interactJustPressed = gameplayInput.interactPressed = false;
+        }
+        else if (const auto container = gameSession_.nearbyRaidSceneContainer())
         {
             openRaidSceneContainer(*container);
             gameplayInput.inventoryOpen = true;
@@ -864,6 +890,12 @@ void App::consumePresentationAudioEvents()
     {
         switch (event)
         {
+        case GameSessionPresentationEvent::DefenseDecoyPulse:
+            gameAudio_.play(SoundEventId::NoiseDecoyPulse);
+            break;
+        case GameSessionPresentationEvent::DefenseGrenadeExplosion:
+            gameAudio_.play(SoundEventId::ImpactObstacle);
+            break;
         case GameSessionPresentationEvent::PlayerHurtLight:
         case GameSessionPresentationEvent::PlayerHurtHeavy:
             gameAudio_.play(event == GameSessionPresentationEvent::PlayerHurtHeavy

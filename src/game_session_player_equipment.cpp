@@ -1,4 +1,5 @@
 #include "game_session.h"
+#include "game_session_event.h"
 
 #include "base_world.h"
 #include "raid_fire_support_runtime.h"

@@ -1,3 +1,7 @@
+# 当前状态 · 小镇街景前景遮挡修复
+
+首枪版 #251 已合入 427a88d47e22。RL-TOWN-STREET-REVEAL-v1 仅在独立本地复验程序 34ab0a50222f 中，试验档 street-reveal-v1，未人验，未发布。定向 106/106，封包复核 11/11。见[前景修复记录](../exec-plans/active/town-street-reveal-v1.md)。以下为早前记录。
+
 # 首次武装 · RL-HOME-TOWN-FIRST-ARMAMENT-v1
 
 基于 #250。派出所六柜 r5 专项已验收，真实取枪、家址无线电与商店开放已接入，本地候选 f4bc014a4687 已通过联合试玩。按用户授权经 PR 交付，合并前核对同一提交的 Windows 和 Ubuntu CI。独立档 town-armament-v1 从侧门外开始。Windows 4000/4000，原性能门槛不变。见[任务记录](../exec-plans/active/home-town-first-armament-v1.md)。下列内容为历史版本。

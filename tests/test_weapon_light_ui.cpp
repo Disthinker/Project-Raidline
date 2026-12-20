@@ -1,6 +1,9 @@
 #include "test_software_render_target.h"
 #include "historical_gunsmith_fixture.h"
 #include "app.h"
+#include "collision.h"
+#include "raid_camera.h"
+#include "item_definition.h"
 #include "ui_app_persistence_wait.h"
 #include "weapon_component_domain.h"
 #include "ui_localization.h"
@@ -33,6 +36,16 @@ struct TacticalDeviceUiTestAccess {
         a.gameSession_.world_=std::make_unique<GameplayWorld>(c);
         auto &w=*a.gameSession_.world_;w.setRaidDaylight(false);GameplayInput i;i.aimWorldPosition=Vec2{1200,190};w.update(i,.6F);
         ASSERT_TRUE(const_cast<Enemy&>(w.enemies()[0]).setPosition({300,165}));ASSERT_TRUE(const_cast<Enemy&>(w.enemies()[1]).setPosition({1100,165}));
+        pinkEnemyTexture(a);
+    }
+    static void paintBaseScene(App &a) {a.renderBaseWorld();}
+    static SDL_Point baseEyePixel(App &a,Vec2 eye) {
+        const auto camera=a.baseWorldCameraOffset();
+        const auto shake=a.raidWorldScreenShakePixels();
+        return {static_cast<int>(std::lround(eye.x+shake.x-camera.x)),
+                static_cast<int>(std::lround(eye.y+shake.y-camera.y))};
+    }
+    static void pinkEnemyTexture(App &a) {
         auto *t=SDL_CreateTexture(a.renderer_,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_STATIC,1536,640);ASSERT_NE(t,nullptr);
         std::vector<Uint32> pixels(1536U*640U,0xEA32D2FFU);ASSERT_TRUE(SDL_UpdateTexture(t,nullptr,pixels.data(),1536*4));ASSERT_TRUE(SDL_SetTextureBlendMode(t,SDL_BLENDMODE_BLEND));a.enemyMoveHorizontalTexture_=Texture{t};
     }
@@ -41,6 +54,28 @@ struct TacticalDeviceUiTestAccess {
     static void paintDetail(App &a) {a.renderProfileWeaponDetails();}
     static void paintSupply(App &a) {a.renderBaseSupply();}
     static void paintModification(App &a,AssetInstanceId id) {a.componentWeapon_=id;a.componentSlot_=WeaponComponentSlot::Light;a.renderWeaponComponents();}
+    static int headMarkPixels(App &a, SDL_Surface *surface) {
+        EXPECT_TRUE(SDL_SetRenderDrawColor(a.renderer_,0,0,0,255));
+        EXPECT_TRUE(SDL_RenderClear(a.renderer_));
+        a.renderAimCrosshair();
+        EXPECT_TRUE(SDL_RenderPresent(a.renderer_));
+        const auto center=raidWorldToScreen(a.gameFlow_.baseWorld().weaponAccuracyProjection().center,
+                                            a.baseWorldCameraOffset());
+        const int cx=static_cast<int>(std::lround(center.x)), cy=static_cast<int>(std::lround(center.y));
+        EXPECT_GT(cx,40);
+        EXPECT_GT(cy,40);
+        EXPECT_LT(cx,surface->w-40);
+        EXPECT_LT(cy,surface->h-40);
+        int marks=0, arms=0;
+        for (int y=cy-40;y<=cy+40;++y) for (int x=cx-40;x<=cx+40;++x) {
+            Uint8 r{},g{},b{},alpha{};
+            EXPECT_TRUE(SDL_ReadSurfacePixel(surface,x,y,&r,&g,&b,&alpha));
+            if (r>240 && g>170 && g<210 && b>55 && b<90) ++marks;
+            if (r>175 && g>175 && b>175) ++arms;
+        }
+        EXPECT_GT(arms,0) << "The ordinary reticle must remain on screen even without the X";
+        return marks;
+    }
     static void paintRaid(App &a) {a.renderRaidScreen();}
     static auto landmarkPixels(App &a, SDL_Surface *surface, const BaseFacility &facility, bool drawLabels) {
         a.deferWorldLabels_ = !drawLabels;
@@ -241,6 +276,178 @@ TEST(WeaponLightLabelsTest, LandmarkSeesItsOwnFaceButStillObeysWallsRangeAndBlin
     check(1, true);
     blockers.back().bounds = {{130,40},{6,120}};
     check(1, false);
+}
+
+TEST_F(WeaponLightUiTest, StationaryLampRefreshesVeilWhenOnlySmokeChanges) {
+    const Rect viewport{{0,0},{1280,720}};
+    const auto walls=RaidSpaceBlockerIndex::build(viewport.size,{});
+    ASSERT_TRUE(walls);
+    const auto field=makeUiVisibilityField({200,360},{1,0},0.F,1.F,{205,360},260,292);
+    ASSERT_GT(field.beamExtension,0.F);
+    RaidSmokeSight smoke{};
+    smoke.count=1;
+    smoke.circles[0]={{285,360},24.F};
+    const auto render=[&](UiRaidVisibilityV6 &view,RaidSmokeSight sight) {
+        view.prepare(field,*walls,sight,0.F,viewport,42,"raid");
+        EXPECT_EQ(view.visiblePoint({340,360}),sight.count==0);
+        SDL_SetRenderDrawColor(renderer,255,255,255,255);
+        EXPECT_TRUE(SDL_RenderClear(renderer));
+        view.drawVeil(renderer);
+        EXPECT_TRUE(SDL_RenderPresent(renderer));
+        std::vector<Uint8> strip;
+        for (int y=350;y<370;++y) {
+            const auto *row=static_cast<const Uint8 *>(surface->pixels)+y*surface->pitch;
+            strip.insert(strip.end(),row+315*4,row+365*4);
+        }
+        return strip;
+    };
+    UiRaidVisibilityV6 freshClear, freshSmoke;
+    const auto clear=render(freshClear,{});
+    const auto obscured=render(freshSmoke,smoke);
+    ASSERT_TRUE(clear!=obscured);
+    EXPECT_TRUE(render(freshClear,smoke)==obscured) << "Smoke arrived without camera movement";
+    EXPECT_TRUE(render(freshSmoke,{})==clear) << "Expired smoke left a stale beam edge";
+}
+
+TEST_F(WeaponLightUiTest, BaseShotTranslatesActorAndObservationEdgeTogether) {
+    auto &base=A::flow(*app).baseWorld();
+    base.setDaylight(true);
+    base.setWeaponLight(0,0,0,0,0);
+    // A clear horizontal lane puts an actor astride the daylight half-plane.
+    const auto size=base.worldSize();
+    Vec2 eye{};
+    for (float y=500;y<size.y-500 && !eye.x;y+=100) {
+        for (float x=700;x<size.x-700;x+=100) {
+            bool free=true;
+            for (const auto &box:base.weaponLightWalls()) {
+                if (box.position.x<x+220 && box.position.x+box.size.x>x-60 &&
+                    box.position.y<y+70 && box.position.y+box.size.y>y-70) {
+                    free=false;
+                    break;
+                }
+            }
+            if (free) { eye={x,y}; break; }
+        }
+    }
+    ASSERT_GT(eye.x,0.F);
+    const auto body=base.playerSize();
+    const Vec2 position{eye.x-body.x/2,eye.y-body.y/2};
+    ASSERT_TRUE(base.restorePlayerBody(position,{0,-1},0,0));
+    const Vec2 enemyPosition{eye.x+105,eye.y-25};
+    HomePerimeterSiteSnapshot snapshot;
+    snapshot.cycleIndex=867U;
+    snapshot.baseSiteDefinitionId=RegionalBaseSiteDefinitionId{base.siteDefinitionId()};
+    snapshot.enemies.push_back({17U,enemyPosition,enemyPosition,{50,50},100,100});
+    base.configureHomePerimeter(&snapshot);
+    ASSERT_NO_FATAL_FAILURE(A::pinkEnemyTexture(*app));
+    base.configureWeaponFire(*itemDefinition(ItemId::Rifle).weaponUse);
+    GameplayInput fire{};
+    fire.aimWorldPosition=Vec2{eye.x,eye.y-300};
+    fire.firePressed=fire.fireJustPressed=true;
+    static_cast<void>(base.update(fire,1.F/60.F));
+    ASSERT_TRUE(base.shotFiredLastUpdate());
+    // Freeze pose and facing after the real shot, then remove only the shot
+    // presentation for the control frame. Compare in actor-local coordinates.
+    ASSERT_TRUE(base.restorePlayerBody(position,{0,-1},0,0));
+    ASSERT_TRUE(base.enemyObservable(17U));
+    ASSERT_TRUE(base.observation().pointVisible({eye.x+130,eye.y-15}));
+    ASSERT_FALSE(base.observation().pointVisible({eye.x+130,eye.y+15}));
+    const auto sample=[&] {
+        const auto p=A::baseEyePixel(*app,eye);
+        A::paintBaseScene(*app);
+        EXPECT_TRUE(SDL_RenderPresent(renderer));
+        unsigned pink{};
+        for (int y=-24;y<24;++y) for (int x=116;x<144;++x) {
+            Uint8 red{},green{},blue{},alpha{};
+            EXPECT_TRUE(SDL_ReadSurfacePixel(surface,p.x+x,p.y+y,&red,&green,&blue,&alpha));
+            pink+=red>210 && green<90 && blue>180;
+        }
+        return pink;
+    };
+    const auto displaced=A::baseEyePixel(*app,eye);
+    const auto shaken=sample();
+    base.discardUncommittedShot();
+    ASSERT_NE(displaced.y,A::baseEyePixel(*app,eye).y);
+    const auto control=sample();
+    ASSERT_GT(control,28U*18U);
+    ASSERT_LT(control,28U*30U);
+    EXPECT_EQ(shaken,control);
+}
+
+TEST_F(WeaponLightUiTest, BaseHeadHitMarkTracksCurrentViewForSurvivingAndRemovedTargets) {
+    ASSERT_EQ(A::flow(*app).state(),GameFlowState::Base);
+    auto &base=A::flow(*app).baseWorld();
+    base.setDaylight(true);
+    // Find a short open firing lane on the actual site without dropping any blockers.
+    const auto lane=[&]() -> std::optional<Vec2> {
+        const auto walls=base.weaponLightWalls();
+        for (float y=160;y+80<base.worldSize().y;y+=80)
+            for (float x=320;x+240<base.worldSize().x;x+=160) {
+                bool clear=true;
+                for (const auto &wall:walls)
+                    if (isCollision({{x-48,y-48},{256,112}},wall)) { clear=false; break; }
+                if (clear) return Vec2{x,y};
+            }
+        return std::nullopt;
+    }();
+    ASSERT_TRUE(lane);
+    const Vec2 enemy{lane->x+130,lane->y-5};
+    const Vec2 forward{enemy.x+25,lane->y}, back{lane->x-155,lane->y};
+    const auto size=base.playerSize();
+    for (int health:{12,8}) {
+        SCOPED_TRACE(health);
+        HomePerimeterSiteSnapshot perimeter;
+        perimeter.baseSiteDefinitionId=RegionalBaseSiteDefinitionId{base.siteDefinitionId()};
+        perimeter.cycleIndex=health;
+        perimeter.enemies.push_back({1,enemy,enemy,{50,50},health,health});
+        base.configureHomePerimeter(&perimeter);
+        ASSERT_TRUE(base.restorePlayerBody({lane->x-size.x*.5F,lane->y-size.y*.5F},{1,0},0,0));
+        auto rifle=*itemDefinition(ItemId::Rifle).weaponUse;
+        rifle.baseDamage=4;
+        auto handling=deriveWeaponHandling(rifle);
+        handling.minimumSpreadDegrees=handling.maximumSpreadDegrees=0;
+        base.configureWeaponFire(rifle,handling,false);
+        base.configureWeaponAmmunition(0,0);
+        GameplayInput aim;
+        aim.aimWorldPosition=forward;
+        static_cast<void>(base.update(aim,0));
+        ASSERT_TRUE(base.enemyObservable(1));
+        ASSERT_EQ(A::headMarkPixels(*app,surface),0);
+        aim.fireJustPressed=true;
+        static_cast<void>(base.update(aim,.001F));
+        ASSERT_TRUE(base.shotFiredLastUpdate());
+        aim.fireJustPressed=false;
+        for (int i=0;i<80 && base.hitResultsLastUpdate().empty();++i)
+            static_cast<void>(base.update(aim,.005F));
+        ASSERT_EQ(base.hitResultsLastUpdate().size(),1U);
+        const auto hit=base.hitResultsLastUpdate().front();
+        ASSERT_EQ(hit.targetId,1U);
+        ASSERT_EQ(hit.damageApplied,8);
+        ASSERT_EQ(hit.semantic,HitSemantic::Headshot);
+        ASSERT_EQ(hit.targetKilled,health==8);
+        const auto raw=base.hitFeedbackPresentation();
+        ASSERT_TRUE(raw.semanticSource);
+        ASSERT_GT(raw.remainingSeconds,0);
+        const auto space=base.activeSpaceId();
+        // Only the aim changes. No time elapses and no further shot is fired.
+        for (bool facing:{true,false,true}) {
+            SCOPED_TRACE(facing);
+            aim.aimWorldPosition=facing ? forward : back;
+            aim.aimWorldBounds = Rect{{},base.worldSize()};
+            aim.aimMotionDelta.reset();
+            static_cast<void>(base.update(aim,0));
+            const auto current = base.weaponAimWorldPosition();
+            aim.aimMotionDelta = Vec2{aim.aimWorldPosition->x-current.x,aim.aimWorldPosition->y-current.y};
+            static_cast<void>(base.update(aim,0));
+            SCOPED_TRACE(testing::Message() << "player " << base.observation().observer.x << " target " << hit.position.x << " pointer " << base.weaponAimWorldPosition().x << " observed " << base.observation().direction.x << " angle " << base.observation().angleDegrees);
+            ASSERT_EQ(base.activeSpaceId(),space);
+            ASSERT_EQ(base.observation().pointVisible(hit.position),facing);
+            ASSERT_EQ(base.enemyObservable(hit.targetId),facing && !hit.targetKilled);
+            EXPECT_FALSE(base.shotFiredLastUpdate());
+            EXPECT_EQ(A::headMarkPixels(*app,surface)>0,facing);
+            EXPECT_EQ(base.hitFeedbackPresentation(),raw);
+        }
+    }
 }
 
 TEST_F(WeaponLightUiTest, BaseFacilityNamesStayWholeWhenTurningSideways) {

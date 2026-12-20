@@ -1,4 +1,8 @@
+#include "test_world_frame_probe.h"
 #include "app.h"
+#include "home_town_rooms.h"
+#include "home_town_spatial.h"
+#include "home_founding_types.h"
 #include "authored_player_sprite.h"
 #include "weapon_ammo_domain.h"
 #include "raid_camera.h"
@@ -36,6 +40,12 @@ struct RaidLightConeVisibilityUiTestAccess
     }
     static void muzzleConsole(App &a,MousePosition at) { a.handleLightingConsoleClick(at); }
     static RaidBloodVfx &blood(App &a) { return a.raidBloodVfx_; }
+    static void revisitAtRest(App &a) {
+        a.clearRaidSmokePresentation();
+        a.raidBloodVfx_.enterSpace("previous-room");
+        a.samplePlayerWeaponPose({},0.F);
+        EXPECT_EQ(a.raidBloodVfx_.spaceId_,a.gameSession_.world().activeRaidSpaceId().value());
+    }
     static std::size_t bloodAir(const RaidBloodVfx &fx) { return fx.air_.size(); }
     static auto swapBloodAir(RaidBloodVfx &fx, std::vector<RaidBloodVfx::Particle> air = {}) {
         return std::exchange(fx.air_,std::move(air));
@@ -327,6 +337,44 @@ struct RaidLightConeVisibilityUiTestAccess
         a.urbanWildlifeArt_ = std::move(textures);
     }
     static void scene(App &a) { a.renderRaidWorldForPresentation(); }
+    static int flareBatteryPixels(App &a, SDL_Surface *surface, Vec2 at)
+    {
+        // Same view, same light. Only the isolated profile's dropped battery
+        // changes. Sample its interior, excluding labels, outlines and halo.
+        auto &profile = a.gameSession_.profile_;
+        const auto &world = a.gameSession_.world();
+        const auto camera = a.raidWorldCameraOffset();
+        const auto p = raidWorldToScreen(at, camera);
+        const SDL_Rect viewport{-static_cast<int>(camera.x),-static_cast<int>(camera.y),
+                                static_cast<int>(world.raidSpaceWorldSize().x),
+                                static_cast<int>(world.raidSpaceWorldSize().y)};
+        a.prepareRaidVisibilityV6({camera,{1280,720}});
+        const auto sample = [&] {
+            EXPECT_TRUE(SDL_SetRenderViewport(a.renderer_,&viewport));
+            EXPECT_TRUE(SDL_SetRenderDrawColor(a.renderer_,0,0,0,255));
+            EXPECT_TRUE(SDL_RenderClear(a.renderer_));
+            a.renderAlphaRaidLoot(true);
+            EXPECT_TRUE(SDL_RenderPresent(a.renderer_));
+            EXPECT_TRUE(SDL_SetRenderViewport(a.renderer_,nullptr));
+            std::vector<Uint32> result;
+            for (int y=-4;y<=4;++y) for (int x=-7;x<=7;++x) {
+                Uint8 r{},g{},b{},alpha{};
+                EXPECT_TRUE(SDL_ReadSurfacePixel(surface,static_cast<int>(p.x)+x,
+                    static_cast<int>(p.y)+y,&r,&g,&b,&alpha));
+                result.push_back((Uint32{r}<<16)|(Uint32{g}<<8)|b);
+            }
+            return result;
+        };
+        const auto before=sample();
+        const auto id=profile.assets.create(publishedContentRegistry().item(
+            ItemDefinitionId{"item.battery.universal"}), RaidDroppedBatteryLocation{
+                profile.pendingRaid->raidId,world.activeRaidSpaceId(),at});
+        const auto after=sample();
+        EXPECT_TRUE(profile.assets.erase(id));
+        int count{};
+        for (std::size_t n=0;n<before.size();++n) count+=before[n]!=after[n];
+        return count;
+    }
     static void reticle(App &a) { a.renderAimCrosshair(); }
     static bool mapOpen(App &a) { return a.tacticalMapOpen_; }
     static void paint(App &a) { a.renderRaidScreen(); }
@@ -392,7 +440,7 @@ struct RaidLightConeVisibilityUiTestAccess
         a.enemyMoveHorizontalTexture_ = make(0xEA32D2FFU, 1536, 640);
         a.playerAtlas_ = make(0x18CB88FFU, 512, 768);
     }
-    static void syntheticRoom(App &a, bool large = false)
+    static void syntheticRoom(App &a, bool large = false, bool lightingDoor = false)
     {
         auto &session = a.gameSession_;
         const auto interior = session.profile().pendingRaid->interiors.front();
@@ -421,6 +469,7 @@ struct RaidLightConeVisibilityUiTestAccess
         room.ballisticBlockers = {{1, {{440, 80}, {4, 180}}}};
         if (large)
             room.ballisticBlockers.clear();
+        if (lightingDoor) config.developerRange = true;
         config.interiors.push_back(room);
         session.world_ = std::make_unique<GameplayWorld>(config);
         const float half = session.world().player().size() * 0.5F;
@@ -677,6 +726,58 @@ void saveConeImage(SDL_Surface *surface, const char *name)
             surface, (std::filesystem::path{dir} / name).string().c_str()));
     }
 }
+TEST_F(RaidLightConeVisibilityUiTest, StockThresholdOwnsEntireDropEvenWhenHaloStraddlesDoor)
+{
+    ASSERT_NO_FATAL_FAILURE(useD3D11IfRequested());
+    BaseWorld base;
+    base.configureSite(kFoundingRegion.value(), {}, "survey", kFixedHomeTownLayout);
+    const auto *room = findHomeTownRoom("food");
+    ASSERT_NE(room, nullptr);
+    const Vec2 hall{292,327}, stock{292,220};
+    ASSERT_TRUE(base.setTownRoom(room->id, hall));
+    base.setTownSupplyDoor(true);
+    const auto &walls = base.playerEffectsGeometry();
+    UiRaidVisibilityV6 view;
+    for (bool outside : {true, false}) {
+        const auto from = outside ? hall : stock;
+        const auto field = makeUiVisibilityField(from, {0, outside ? -1.F : 1.F},
+            1.F, 1.F, from, 0.F, 0.F);
+        view.prepare(field, walls, {}, 1.F, {{0,0},room->size},
+            base.observationKey().geometryRevision, base.activeSpaceId().value(), room);
+        for (const float y : {273.F, 274.F, 275.F}) {
+            SCOPED_TRACE(::testing::Message() << "hall " << outside << " centre " << y);
+            const bool sameRoom = townRoomVisible(room->id, from, {292, y});
+            const auto draw = [&](float h) {
+                const Rect icon{{271.F,y-h*.5F},{42.F,h}};
+                EXPECT_TRUE(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE));
+                EXPECT_TRUE(SDL_SetRenderDrawColor(renderer, 0,0,0,255));
+                EXPECT_TRUE(SDL_RenderClear(renderer));
+                const bool full = view.drawItem(renderer, icon, [&](const SDL_FRect &area) {
+                    EXPECT_TRUE(SDL_SetRenderDrawColor(renderer,255,191,71,255));
+                    EXPECT_TRUE(SDL_RenderFillRect(renderer,&area));
+                });
+                EXPECT_FALSE(full); // A clipped label must remain hidden on either side.
+                SDL_Rect clip{270,230,44,90};
+                auto *image = SDL_RenderReadPixels(renderer, &clip);
+                ASSERT_NE(image, nullptr);
+                int lit{};
+                for (int iy=0;iy<image->h;++iy) for (int ix=0;ix<image->w;++ix) {
+                    Uint8 r{},g{},b{},a{};
+                    if (!SDL_ReadSurfacePixel(image,ix,iy,&r,&g,&b,&a)) {
+                        ADD_FAILURE() << SDL_GetError();
+                        break;
+                    }
+                    lit += r>20;
+                }
+                SDL_DestroySurface(image);
+                EXPECT_EQ(lit>0, sameRoom) << lit;
+            };
+            draw(42.F);  // can plus the 5px selection border
+            draw(76.F);  // rotated tall loot
+        }
+    }
+}
+
 TEST_F(RaidLightConeVisibilityUiTest, OutdoorsUsesConeAndShowsEntireOwnAvatar)
 {
     A::outdoors(*app);
@@ -724,6 +825,77 @@ TEST_F(RaidLightConeVisibilityUiTest,
     EXPECT_TRUE(enemyPixel(540, 165));
     saveConeImage(surface, "partial-sector.bmp");
 }
+TEST_F(RaidLightConeVisibilityUiTest, FlareExtendsDistantLootOnlyWithCurrentUnblockedLight)
+{
+    const auto &definition=publishedContentRegistry().item(kThrownIlluminationItemId);
+    ASSERT_TRUE(definition.thrownIlluminationUse);
+    const auto use=*definition.thrownIlluminationUse;
+    for (bool indoor : {true,false}) {
+        SCOPED_TRACE(indoor ? "weak interior" : "night exterior");
+        if (indoor) {
+            // Allow the real F8 leaf toggle, without overriding the scene ambient.
+            ASSERT_NO_FATAL_FAILURE(A::syntheticRoom(*app,true,true));
+        } else A::outdoors(*app);
+        auto &world=const_cast<GameplayWorld &>(session().world());
+        ASSERT_TRUE(session().profile().pendingRaid);
+        const Vec2 eye{300,300}, target{indoor ? 880.F : 1010.F,300};
+        position(eye);
+        world.setRaidDaylight(false);
+        if (!indoor) {
+            // Complete the normal half-second day/night transition.
+            for (int n=0;n<6;++n) world.update(GameplayInput{},.1F);
+        }
+        face(session(),target);
+        ASSERT_EQ(world.spaceLightEnvironment(),indoor ? RaidLightEnvironment::WeakIndoor :
+                                                       RaidLightEnvironment::NightOutdoor);
+        ASSERT_EQ(world.weaponLightReach(),0.F);
+        const auto check=[&](const char *phase,bool expected) {
+            SCOPED_TRACE(phase);
+            ASSERT_EQ(world.raidObservation().pointVisible(target),expected)
+                << "The simulation must independently authorize the item";
+            const int pixels=A::flareBatteryPixels(*app,surface,target);
+            EXPECT_EQ(pixels>0,expected) << "changed battery pixels: " << pixels;
+        };
+        check("unlit",false);
+        auto landing=queryThrownIlluminationLanding(eye,{745,300},world.activeRaidSpaceId(),
+                                                    use,world.raidPresentationBlockers());
+        ASSERT_TRUE(landing);
+        landing->effectIdentity="visibility-armed-flare";
+        ThrownIlluminationRuntime light;
+        ASSERT_TRUE(light.start(*landing));
+        world.commitThrownIllumination(light);
+        check("flight",false);
+        light.advance(use.flightSeconds+.01F);
+        ASSERT_TRUE(light.source());
+        world.commitThrownIllumination(light);
+        check("lit",true);
+        if (indoor) {
+            const Rect door{{800,240},{12,120}};
+            ASSERT_TRUE(world.toggleDeveloperLightingDoor(door));
+            check("closed",false);
+            ASSERT_TRUE(world.toggleDeveloperLightingDoor(door));
+            check("reopened",true);
+        }
+        RaidSmokeRuntime smoke;
+        const SmokeUseDefinition cloud{};
+        ASSERT_TRUE(smoke.start({eye,{510,300},world.activeRaidSpaceId(),cloud}));
+        smoke.advance(cloud.flightSeconds+.01F);
+        world.commitSmoke(smoke);
+        ASSERT_TRUE(world.smokeBlocksSight(eye,target));
+        check("smoke",false);
+        smoke.advance(cloud.durationSeconds);
+        world.commitSmoke(smoke);
+        light.advance(cloud.flightSeconds+.01F+cloud.durationSeconds);
+        ASSERT_TRUE(light.source());
+        world.commitThrownIllumination(light);
+        check("smoke gone",true);
+        light.advance(use.durationSeconds);
+        ASSERT_TRUE(light.expiredLastAdvance());
+        world.commitThrownIllumination(light);
+        check("expired",false);
+    }
+}
+
 TEST_F(RaidLightConeVisibilityUiTest, OutdoorWallHidesActorWithoutRemovingIt)
 {
     A::outdoors(*app, {{1, {{440, 80}, {4, 180}}}});
@@ -1948,20 +2120,25 @@ INSTANTIATE_TEST_SUITE_P(Frontier, BirdEncounterWalkTest, testing::Values(
 #ifndef NDEBUG
 class PlayerMuzzleConsoleIntegrationTest : public ::testing::Test {
 protected:
+    raidline::test::WorldFrameProbe probe;
     raidline::test::TemporaryDirectory temporary;
     std::filesystem::path path;
     std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> target{nullptr,SDL_DestroySurface};
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> renderer{nullptr,SDL_DestroyRenderer};
     std::unique_ptr<App> app;
-    void SetUp() override {
+    void SetUp() override { setupTarget(false); }
+    void setupTarget(bool readback) {
         temporary.claim("raidline-muzzle-console-", "app");
         path = temporary.path() / "test-profiles" / "lighting-console-v6";
         std::filesystem::create_directories(path);
         ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
         target.reset(SDL_CreateSurface(1280,720,SDL_PIXELFORMAT_RGBA32));
         ASSERT_TRUE(target);
-        renderer.reset(SDL_CreateSoftwareRenderer(target.get()));
-        ASSERT_TRUE(renderer);
+        const auto *name = testing::UnitTest::GetInstance()->current_test_info()->name();
+        renderer.reset(readback
+            ? probe.create(target.get(),name) : SDL_CreateSoftwareRenderer(target.get()));
+        ASSERT_TRUE(renderer) << SDL_GetError();
+        if (readback) RecordProperty("renderer",SDL_GetRendererName(renderer.get()));
         app = std::make_unique<App>();
         ASSERT_TRUE(A::attach(*app,renderer.get()));
         ASSERT_TRUE(A::loadMuzzleTrial(*app)) << SDL_GetError();
@@ -1971,6 +2148,7 @@ protected:
         EXPECT_FALSE(std::filesystem::exists(path/"profile.json"));
         app.reset();
         renderer.reset();
+        probe.close();
         target.reset();
         SDL_Quit();
     }
@@ -2519,6 +2697,91 @@ TEST_F(PlayerMuzzleConsoleIntegrationTest, F8ExplosionUsesCommittedGrenadeInBoth
     EXPECT_EQ(smoke.activeCount(),0U);
 }
 
+class DoorSmokeFrameTest : public PlayerMuzzleConsoleIntegrationTest
+{
+    void SetUp() override { setupTarget(true); }
+};
+
+TEST_F(DoorSmokeFrameTest, F8ClosingDoorClipsResidualSmokeInEveryView)
+{
+    A::muzzleConsole(*app,{620,356});
+    auto &session=A::flow(*app).gameSession();
+    const auto &world=session.world();
+    auto &smoke=A::smokeScreen(*app);
+    ASSERT_EQ(session.developerLightingPreset(),DeveloperLightingPreset::SmokeRoom);
+    ASSERT_FALSE(session.developerLightingDoorOpen());
+    constexpr Vec2 aim{915,640};
+    GameplayInput input;
+    input.aimWorldPosition=aim;
+    const auto tick=[&](int frames) {
+        for (int i=0;i<frames;++i) A::muzzleTick(*app,input,1.F/60);
+    };
+    tick(1);
+    A::muzzleConsole(*app,{620,356});
+    tick(242);
+    A::muzzleConsole(*app,{820,402});
+    ASSERT_TRUE(session.developerLightingDoorOpen());
+    tick(180);
+    A::muzzleConsole(*app,{620,356});
+    ASSERT_FALSE(A::smokeSupply(*app));
+    A::muzzleConsole(*app,{820,402});
+    ASSERT_FALSE(session.developerLightingDoorOpen());
+    tick(15);
+    ASSERT_TRUE(smoke.active());
+    ASSERT_TRUE(world.smoke().clouds().empty()); // Isolate visual smoke from tactical denial.
+
+    // Freeze the same plume on both sides of the door. Compare each region
+    // to its own smoke-free image at the same projection and door position.
+    using Patch=std::vector<Uint8>;
+    constexpr std::array modes{WeaponOpticMode::None,WeaponOpticMode::Low,WeaponOpticMode::High};
+    const auto capture=[&](bool open) {
+        if (open!=session.developerLightingDoorOpen()) A::muzzleConsole(*app,{820,402});
+        EXPECT_EQ(session.developerLightingDoorOpen(),open);
+        EXPECT_EQ(world.raidObservation().pointVisible(aim),open);
+        std::array<std::array<Patch,2>,3> images;
+        for (std::size_t i=0;i<modes.size();++i) {
+            const auto view=weaponOpticProjection(modes[i],opticTestPlayerCenter(world),
+                world.raidSpaceWorldSize(),kOpticTestWindow,raidWorldToScreen(aim,ordinaryOpticTestCamera(world)));
+            if (modes[i]==WeaponOpticMode::None) A::scene(*app);
+            else EXPECT_TRUE(A::paintOpticCenteredOn(*app,view,aim));
+            EXPECT_TRUE(probe.sample(renderer.get(),target.get())) << SDL_GetError();
+            for (int side=0;side<2;++side) {
+                const float left=side?880.F:816.F;
+                const auto a=view.worldToScreen({left,628});
+                const auto b=view.worldToScreen({left+38,652});
+                if (a.x<0 || a.y<0 || b.x>target->w || b.y>target->h) {
+                    ADD_FAILURE()<<"Probe outside render target";
+                    continue;
+                }
+                auto &patch=images[i][side];
+                for (int y=static_cast<int>(a.y);y<static_cast<int>(b.y);++y) {
+                    const auto *row=static_cast<const Uint8 *>(target->pixels)+y*target->pitch;
+                    patch.insert(patch.end(),row+4*static_cast<int>(a.x),row+4*static_cast<int>(b.x));
+                }
+            }
+        }
+        return images;
+    };
+    const auto closed=capture(false);
+    const auto reopened=capture(true);
+    smoke.clear();
+    const auto clearOpen=capture(true);
+    const auto clearClosed=capture(false);
+    const auto changed=[](const Patch &a,const Patch &b) {
+        EXPECT_EQ(a.size(),b.size());
+        unsigned count{};
+        for (std::size_t i=0;i+3<std::min(a.size(),b.size());i+=4)
+            count+=a[i]!=b[i] || a[i+1]!=b[i+1] || a[i+2]!=b[i+2];
+        return count;
+    };
+    for (std::size_t i=0;i<modes.size();++i) {
+        SCOPED_TRACE(static_cast<int>(modes[i]));
+        EXPECT_GT(changed(closed[i][0],clearClosed[i][0]),0U)<<"near-side smoke disappeared";
+        EXPECT_GT(changed(reopened[i][1],clearOpen[i][1]),0U)<<"far-side smoke was discarded";
+        EXPECT_EQ(changed(closed[i][1],clearClosed[i][1]),0U)<<"smoke visible through closed door";
+    }
+}
+
 TEST_F(PlayerMuzzleConsoleIntegrationTest, F8SmokeRoomUsesRealDoorAndSharesPausedFieldWithOptics)
 {
     A::muzzleConsole(*app,{620,356});
@@ -2658,6 +2921,24 @@ TEST_F(PlayerMuzzleConsoleIntegrationTest, CommittedCanisterPresentsAfterLanding
     EXPECT_EQ(world.smoke().clouds().front().point.y,point.y);
     EXPECT_TRUE(world.smokeBlocksSight({point.x-170,point.y},{point.x+170,point.y}));
     ASSERT_TRUE(smoke.active());
+
+    const auto remaining = world.smoke().clouds().front().remainingSeconds;
+    A::revisitAtRest(*app);
+    ASSERT_TRUE(smoke.active());
+    const auto restored = [&] {
+        EXPECT_TRUE(SDL_SetRenderDrawColor(renderer.get(),0,0,0,255));
+        EXPECT_TRUE(SDL_RenderClear(renderer.get()));
+        smoke.draw(renderer.get(),{{point.x-128,point.y-128},{256,256}});
+        EXPECT_TRUE(SDL_RenderPresent(renderer.get()));
+        const auto *pixels = static_cast<const Uint8*>(target->pixels);
+        return std::vector<Uint8>{pixels,pixels+target->pitch*target->h};
+    };
+    const auto first = restored();
+    EXPECT_EQ(restored(),first);
+    EXPECT_DOUBLE_EQ(world.smoke().clouds().front().remainingSeconds,remaining);
+    smoke.clear();
+    EXPECT_NE(first,restored());
+    A::revisitAtRest(*app);
 
     for (int i=0; i<230; ++i) A::muzzleTick(*app,input,1.F/60);
     EXPECT_TRUE(world.smoke().clouds().empty());

@@ -56,7 +56,8 @@ void App::prepareRaidVisibilityV6(Rect visible)
     const auto field = playerVisibilityField(center, world.weaponAimWorldPosition(),
         player.facingDirection(), brightness, world.weaponLightReach(), world.weaponLightWalls());
     raidVisibilityV6_.prepare(field,world.raidPresentationBlockers(),observation.smoke,
-        brightness,visible,observation.geometryRevision,world.activeRaidSpaceId().value());
+        brightness,visible,observation.geometryRevision,world.activeRaidSpaceId().value(),
+        nullptr,observation.illumination);
 }
 
 void App::renderRaidTerrainLighting(Rect visible, bool fieldPrepared)

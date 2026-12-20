@@ -20,6 +20,7 @@ struct UiWeaponComponentsTestAccess {
     static auto &press(App &a) { return a.componentPress_; }
     static auto &scroll(App &a) { return a.componentDetailScroll_; }
     static auto weapon(App &a) { return a.componentWeapon_; }
+    static auto command(App &a, AssetInstanceId choice) { return a.weaponComponentCommand(choice); }
     static auto choice(App &a) { return a.componentChoice_; }
     static bool action(App &a) { return a.componentActionSelected_; }
     static auto &hoverPlan(App &a) { return a.componentHoverPlan_; }
@@ -204,6 +205,85 @@ TEST_F(UiWeaponComponentsTest, EnterAndBrowseNeverChooseRestoreOrMutateProfile) 
     for (int i = 0; i < 20; ++i) draw("browse");
     EXPECT_FALSE(A::action(*app)); EXPECT_FALSE(A::preview(*app)); EXPECT_EQ(profileStateFingerprint(profile()), before);
 }
+TEST_F(UiWeaponComponentsTest, GearScopeTracksLocationWithoutRevisionAndCannotBorrowStoredParts) {
+    const auto gun = find(rifle), part = find(barrel);
+    ASSERT_TRUE(executeInventory(profile(),content,InventoryEquipCommand{gun,EquipmentSlotKind::PrimaryWeapon},
+                                  {profile().revision,"equip-field-gun"}).succeeded);
+    const auto spare = create(rifle);
+    A::open(*app,gun,true);
+    const auto seen = [](const auto &rows, AssetInstanceId id) {
+        return std::ranges::any_of(rows,[&](const auto &entry) { return entry.id==id; });
+    };
+    ASSERT_TRUE(seen(A::rows(*app).weapons,spare));
+    ASSERT_TRUE(seen(A::rows(*app).choices,part));
+    const auto unscoped = A::command(*app,part);
+    ASSERT_FALSE(unscoped.carriedOnly);
+    ASSERT_TRUE(queryWeaponComponentChange(profile(),content,unscoped).canCommit);
+    const auto before = profileStateFingerprint(profile());
+    auto &world = A::flow(*app).baseWorld();
+    const auto parcel = world.baseParcel();
+    const auto home = world.playerPosition();
+    ASSERT_TRUE(world.canAccessStash());
+    bool away = false;
+    for (const float x : {parcel.position.x-96, parcel.position.x+parcel.size.x+96}) {
+        if (world.restorePlayerBody({x,parcel.position.y+parcel.size.y*.5F},{1,0},0,0) &&
+            !world.canAccessStash()) { away=true; break; }
+    }
+    ASSERT_TRUE(away);
+    ASSERT_FALSE(A::session(*app).playerGameplayContext().stashAccessible);
+    EXPECT_FALSE(seen(A::rows(*app).weapons,spare));
+    EXPECT_TRUE(seen(A::rows(*app).weapons,gun));
+    EXPECT_FALSE(seen(A::rows(*app).choices,part));
+    const auto scoped = A::command(*app,part);
+    EXPECT_TRUE(scoped.carriedOnly);
+    EXPECT_FALSE(queryWeaponComponentChange(profile(),content,scoped).canCommit);
+    auto copy=profile();
+    const auto submission=prepareProfileUiCommand(copy,content,unscoped,
+        {copy.revision,"stale-field-command"},&world);
+    EXPECT_FALSE(submission.canCommit);
+    EXPECT_EQ(profileStateFingerprint(copy),before);
+    ASSERT_TRUE(world.restorePlayerBody(home,{1,0},0,0));
+    ASSERT_TRUE(world.canAccessStash());
+    EXPECT_TRUE(seen(A::rows(*app).weapons,spare));
+    EXPECT_TRUE(seen(A::rows(*app).choices,part));
+    EXPECT_EQ(profileStateFingerprint(profile()),before);
+}
+
+TEST_F(UiWeaponComponentsTest, GearScopeDoesNotReturnRemovedPartsToTheWarehouseFromTheStreet) {
+    install(barrel);
+    const auto gun=find(rifle);
+    ASSERT_TRUE(executeInventory(profile(),content,InventoryEquipCommand{gun,EquipmentSlotKind::PrimaryWeapon},
+                                  {profile().revision,"equip-field-gun"}).succeeded);
+    A::open(*app,gun,true);
+    const auto restore = A::command(*app,find(barrel));
+    ASSERT_EQ(restore.componentAssetId,0u);
+    ASSERT_TRUE(queryWeaponComponentChange(profile(),content,restore).canCommit);
+    auto &world = A::flow(*app).baseWorld();
+    const auto parcel = world.baseParcel();
+    const auto home = world.playerPosition();
+    ASSERT_TRUE(world.canAccessStash());
+    bool away = false;
+    for (const float x : {parcel.position.x-96, parcel.position.x+parcel.size.x+96}) {
+        if (world.restorePlayerBody({x,parcel.position.y+parcel.size.y*.5F},{1,0},0,0) &&
+            !world.canAccessStash()) { away=true; break; }
+    }
+    ASSERT_TRUE(away);
+    ASSERT_FALSE(A::session(*app).playerGameplayContext().stashAccessible);
+    const auto scoped = A::command(*app,find(barrel));
+    const auto plan = queryWeaponComponentChange(profile(),content,scoped);
+    ASSERT_TRUE(scoped.carriedOnly);
+    if (plan.canCommit) {
+        ASSERT_FALSE(plan.returned.empty());
+        for (const auto &item:plan.returned)
+            EXPECT_NE(item.destination.container,ProfileContainerId::stash());
+    } else {
+        EXPECT_EQ(plan.error,DomainErrorCode::Capacity);
+        const auto before = profileStateFingerprint(profile());
+        EXPECT_FALSE(A::session(*app).executeBaseWeaponComponentChange(restore,"stale-field-remove").succeeded);
+        EXPECT_EQ(profileStateFingerprint(profile()),before);
+    }
+}
+
 TEST_F(UiWeaponComponentsTest, ExplicitChoicePreviewAndSingleConfirmationPersistExactlySelectedInstance) {
     const auto weapon = find(rifle), part = find(barrel); const auto before = profileStateFingerprint(profile());
     select(part); ASSERT_TRUE(A::preview(*app)); ASSERT_TRUE(A::preview(*app)->canCommit); EXPECT_EQ(profileStateFingerprint(profile()), before);

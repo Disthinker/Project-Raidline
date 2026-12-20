@@ -452,7 +452,7 @@ void renderItemQuantityBadge(
 }
 
 std::optional<WeaponComponentCommand> dragMountCommand(const ProfileState &profile,
-                                                       AssetInstanceId gun, AssetInstanceId part)
+                                                       AssetInstanceId gun, AssetInstanceId part, bool carriedOnly)
 {
     const auto *weapon = profile.assets.find(gun);
     const auto *component = profile.assets.find(part);
@@ -460,7 +460,7 @@ std::optional<WeaponComponentCommand> dragMountCommand(const ProfileState &profi
     const auto &definition = publishedContentRegistry().item(component->definitionId);
     const auto slot = weaponComponentSlotFor(definition, weapon->definitionId);
     if (!slot) return std::nullopt;
-    return WeaponComponentCommand{gun, *slot, part};
+    return WeaponComponentCommand{gun, *slot, part, carriedOnly};
 }
 
 bool sameItemContextView(const ProfileInventoryPresentation &a,

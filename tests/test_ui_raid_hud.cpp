@@ -756,14 +756,31 @@ TEST_F(UiRaidHudTest, WorldLabelsAvoidAvatarWithoutRelocatingOffscreenInformatio
         const auto localized = localizeUiText(language, label);
         const float width = std::clamp(A::text(*app).measure(localized, 12), 24.0F, 280.0F);
         const float scale = size.width / 1280.0F;
+        // This fixture owns an RGBA32 software surface. After Present, inspect
+        // every byte-addressable pixel in the original half-open rectangle.
+        const auto scanGlyphs = [&](const SDL_FRect &bounds, auto visit) {
+            ASSERT_NE(surface, nullptr);
+            ASSERT_EQ(surface->format, SDL_PIXELFORMAT_RGBA32);
+            ASSERT_FALSE(SDL_MUSTLOCK(surface));
+            ASSERT_NE(surface->pixels, nullptr);
+            ASSERT_EQ(surface->w, size.width);
+            ASSERT_EQ(surface->h, size.height);
+            ASSERT_GE(surface->pitch, 4 * surface->w);
+            const int left = static_cast<int>(bounds.x * scale);
+            const int top = static_cast<int>(bounds.y * scale);
+            const int right = static_cast<int>((bounds.x + bounds.w) * scale);
+            const int bottom = static_cast<int>((bounds.y + bounds.h) * scale);
+            ASSERT_GE(left, 0); ASSERT_LT(left, right); ASSERT_LE(right, surface->w);
+            ASSERT_GE(top, 0); ASSERT_LT(top, bottom); ASSERT_LE(bottom, surface->h);
+            for (int y = top; y < bottom; ++y) {
+                const auto *pixel = static_cast<const Uint8 *>(surface->pixels) + y * surface->pitch + 4 * left;
+                for (int x = left; x < right; ++x, pixel += 4)
+                    visit(x, y, pixel[0] > 145 && pixel[1] > 145 && pixel[2] > 140);
+            }
+        };
         const auto glyphMask = [&](const SDL_FRect &bounds) {
-            std::vector<bool> mask;
-            for (int y = static_cast<int>(bounds.y * scale); y < static_cast<int>((bounds.y + bounds.h) * scale); ++y)
-                for (int x = static_cast<int>(bounds.x * scale); x < static_cast<int>((bounds.x + bounds.w) * scale); ++x) {
-                    Uint8 r{}, g{}, b{}, alpha{};
-                    EXPECT_TRUE(SDL_ReadSurfacePixel(surface, x, y, &r, &g, &b, &alpha));
-                    mask.push_back(r > 145 && g > 145 && b > 140);
-                }
+            std::vector<Uint8> mask;
+            scanGlyphs(bounds, [&](int, int, bool ink) { mask.push_back(static_cast<Uint8>(ink)); });
             return mask;
         };
         for (const bool atRightEdge : {false, true}) {
@@ -852,8 +869,15 @@ TEST_F(UiRaidHudTest, WorldLabelsAvoidAvatarWithoutRelocatingOffscreenInformatio
         EXPECT_FLOAT_EQ(unchanged.x, outside.x); EXPECT_FLOAT_EQ(unchanged.y, outside.y);
         clear(); uiFinalWorldLabel(renderer, A::text(*app), outside.x, outside.y, label, edgeAvatar, view);
         ASSERT_TRUE(SDL_RenderPresent(renderer));
-        const auto hidden = glyphMask(view);
-        EXPECT_EQ(std::count(hidden.begin(), hidden.end(), true), 0);
+        int hidden = 0;
+        SDL_Point first{-1, -1};
+        ASSERT_NO_FATAL_FAILURE(scanGlyphs(view, [&](int x, int y, bool ink) {
+            if (ink) {
+                if (hidden == 0) first = SDL_Point{x, y};
+                ++hidden;
+            }
+        }));
+        EXPECT_EQ(hidden, 0) << "first visible pixel (" << first.x << ", " << first.y << ")";
 
         // A non-overlapping label stays anchored, including translated world
         // viewports: the helper has no hard-coded screen-space origin.

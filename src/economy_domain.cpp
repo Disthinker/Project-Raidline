@@ -9,7 +9,7 @@
 
 #include "alpha_content_ids.h"
 #include "base_construction_domain.h"
-#include "lost_raid_domain.h"
+#include "inventory_ownership.h"
 
 namespace
 {
@@ -55,7 +55,7 @@ RaidCapabilityInventory raidCapabilityInventory(
     for (const auto &[id, asset] : profile.assets.records())
     {
         if (std::holds_alternative<RaidGroundAssetLocation>(asset.location) ||
-            lostRaidRecordForAsset(profile, id).has_value())
+            assetAwaitingRecovery(profile, id))
         {
             continue;
         }
@@ -224,7 +224,7 @@ EconomyReceipt quoteRecycle(
             "asset does not exist",
             candidate.revision);
     }
-    if (lostRaidRecordForAsset(candidate, asset->instanceId).has_value())
+    if (assetAwaitingRecovery(candidate, asset->instanceId))
     {
         return failure(
             DomainErrorCode::IllegalDestination,
@@ -242,6 +242,9 @@ EconomyReceipt quoteRecycle(
             return failure(DomainErrorCode::IllegalDestination, "REMOVE NIGHT VISION DEVICE BEFORE RECYCLING", candidate.revision);
     }
     const ItemDefinition &definition = content.item(asset->definitionId);
+    if (hasStoredAmmunition(*asset) || installedMagazine(candidate, command.instanceId) ||
+        std::holds_alternative<InstalledMagazineLocation>(asset->location))
+        return failure(DomainErrorCode::IllegalDestination, "asset cannot be recycled", candidate.revision);
     if (isMedicalReserveAsset(*asset) || asset->reliefBatchId.has_value() ||
         definition.marketRecyclePrice == 0 ||
         hasChildren(candidate, asset->instanceId))
@@ -609,7 +612,7 @@ WeaponSalvagePlan queryWeaponSalvage(const ProfileState &profile, const ContentR
     if (!weapon)
         return {false, DomainErrorCode::MissingAsset, "SALVAGE REQUIRES A WEAPON IN YOUR STASH"};
     const auto *location = std::get_if<StoredAssetLocation>(&weapon->location);
-    if (weapon->reliefBatchId || lostRaidRecordForAsset(profile, weaponId) ||
+    if (weapon->reliefBatchId || assetAwaitingRecovery(profile, weaponId) ||
         std::holds_alternative<BaseServiceAssetLocation>(weapon->location) ||
         (profile.gunsmithMaintenanceJob && profile.gunsmithMaintenanceJob->weaponAssetId == weaponId) ||
         (profile.baseReloadRecovery && profile.baseReloadRecovery->weaponAssetId == weaponId))

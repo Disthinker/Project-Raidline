@@ -50,8 +50,18 @@ void RaidReloadGesture::cancel(bool physicallyHeld) noexcept {
     held_=physicallyHeld;consumed_=physicallyHeld;pending_=wheel_=hasFirstRelease_=false;
 }
 
-void InputSystem::handleEvent(
-    const SDL_Event &event)
+void InputSystem::handleEvent(const SDL_Event &event)
+{
+    applyEvent(event, false);
+}
+
+void InputSystem::releaseForUi(const SDL_Event &event)
+{
+    if (event.type == SDL_EVENT_KEY_UP || event.type == SDL_EVENT_MOUSE_BUTTON_UP)
+        applyEvent(event, true);
+}
+
+void InputSystem::applyEvent(const SDL_Event &event, bool uiRelease)
 {
     if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST)
     {
@@ -78,6 +88,7 @@ void InputSystem::handleEvent(
     {
         if(event.type==SDL_EVENT_MOUSE_BUTTON_DOWN && !secondaryPointerPressed_)
             secondaryPointerJustPressed_=true;
+        if (uiRelease) secondaryPointerJustPressed_ = false;
         secondaryPointerPressed_ = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
         return;
     }
@@ -88,6 +99,7 @@ void InputSystem::handleEvent(
     {
         if (event.type == SDL_EVENT_MOUSE_BUTTON_UP)
         {
+            if (uiRelease) primaryPointerJustPressed_ = false;
             primaryPointerPhysicallyPressed_ = false;
             primaryPointerPressed_ = false;
             primaryPointerSuppressedUntilRelease_ = false;
@@ -114,6 +126,8 @@ void InputSystem::handleEvent(
 
     if (event.type == SDL_EVENT_KEY_DOWN)
     {
+        // An OS repeat after focus loss or a UI-only key down cannot start a hold.
+        if (event.key.repeat) return;
         if (event.key.scancode == SDL_SCANCODE_F && !event.key.repeat && !supplyKeyHeld())
             supplyKeyEdge_ = true;
         pressedScancodes_.insert(
@@ -121,6 +135,7 @@ void InputSystem::handleEvent(
     }
     else
     {
+        if (uiRelease && event.key.scancode == SDL_SCANCODE_F) supplyKeyEdge_ = false;
         pressedScancodes_.erase(
             event.key.scancode);
         if ((event.key.scancode == SDL_SCANCODE_LALT || event.key.scancode == SDL_SCANCODE_RALT) &&
@@ -172,7 +187,14 @@ void InputSystem::handleEvent(
             return;
         }
     }
-    if (isActionPressed(*action))
+    if (uiRelease)
+    {
+        justPressedActions_.erase(*action);
+        justReleasedActions_.erase(*action);
+        if (*action == GameAction::Reload) reloadTransitions_.clear();
+        if (*action == GameAction::QuickMelee) heavyMeleeHeld_ = heavyMeleeJustPressed_ = false;
+    }
+    else if (isActionPressed(*action))
     {
         if (*action == GameAction::QuickMelee)
             heavyMeleeHeld_ = false;

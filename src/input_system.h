@@ -70,6 +70,9 @@ public:
     void handleEvent(
         const SDL_Event &event);
 
+    // A modal owns the gesture, even if the original press preceded it.
+    void releaseForUi(const SDL_Event &event);
+
     [[nodiscard]]
     bool isActionPressed(
         GameAction action) const;
@@ -121,6 +124,8 @@ public:
     }
 
 private:
+    void applyEvent(const SDL_Event &event, bool uiRelease);
+
     std::unordered_set<GameAction>
         pressedActions_;
 

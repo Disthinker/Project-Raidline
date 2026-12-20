@@ -20,4 +20,5 @@ struct TownReveal {
     std::vector<SDL_Rect> ink;
     int facing{};
     SDL_Texture *scratch{};
+    bool keepContactEdge{true};
 };

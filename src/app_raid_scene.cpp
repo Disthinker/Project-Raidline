@@ -1168,7 +1168,21 @@ void App::renderAlphaRaidLoot(bool visibilityPass)
                 const auto sample = footprint(scene->position, {64, 80});
                 const auto paintBox = [&](const SDL_FRect &r) {
                     const SDL_FRect cell{r.x, r.y, r.w, r.h * .8F};
-                    if (!searchBoxArt_.draw(renderer_, current->kind, current->lidOpen(), cell))
+                    const auto &player=world.player();
+                    const auto size=player.size();
+                    const Vec2 eye{player.position().x+size*.5F,player.position().y+size*.5F};
+                    TownReveal pose;
+                    if (visibilityPass && playerWeaponLayer_.valid() &&
+                        std::abs(eye.x-scene->position.x)<84.F && std::abs(eye.y-scene->position.y)<96.F) {
+                        auto currentPose=playerWeaponDraw_;
+                        if (!currentPose.count) {
+                            AuthoredWeaponPoseFrame idle;
+                            idle.motion=player.motionFrame();
+                            currentPose=playerWeaponLayer_.compose(idle);
+                        }
+                        playerWeaponLayer_.revealPose(renderer_,playerAvatarBounds(player.position(),{size,size}),currentPose,pose);
+                    }
+                    if (!searchBoxArt_.draw(renderer_,current->kind,current->lidOpen(),cell,scene->position,eye,pose))
                         box({r.x + 8, r.y + 22, 48, 36},
                             current->state == raidline::frontier::SearchState::Locked);
                 };

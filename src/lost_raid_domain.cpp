@@ -1,4 +1,5 @@
 #include "lost_raid_domain.h"
+#include "inventory_ownership.h"
 
 #include <algorithm>
 #include <set>
@@ -7,60 +8,9 @@ std::optional<std::string> lostRaidRecordForAsset(
     const ProfileState &profile,
     AssetInstanceId assetId) noexcept
 {
-    std::set<AssetInstanceId> visited;
-    AssetInstanceId current = assetId;
-    while (current != 0U && visited.insert(current).second)
-    {
-        const AssetRecord *asset = profile.assets.find(current);
-        if (asset == nullptr)
-        {
-            return std::nullopt;
-        }
-        if (const auto *lost =
-                std::get_if<LostRaidAssetLocation>(&asset->location))
-        {
+    if (const auto *root = inventoryOwnershipRoot(profile.assets, assetId))
+        if (const auto *lost = std::get_if<LostRaidAssetLocation>(&root->location))
             return lost->recordId;
-        }
-        if (const auto *stored =
-                std::get_if<StoredAssetLocation>(&asset->location))
-        {
-            if (stored->container.kind !=
-                ProfileContainerKind::AssetCompartment)
-            {
-                return std::nullopt;
-            }
-            current = stored->container.ownerAssetId;
-            continue;
-        }
-        if (const auto *installed =
-                std::get_if<InstalledMagazineLocation>(&asset->location))
-        {
-            current = installed->weaponAssetId;
-            continue;
-        }
-        if (const auto *installed =
-                std::get_if<InstalledWeaponComponentLocation>(&asset->location))
-        {
-            current = installed->weaponAssetId;
-            continue;
-        }
-        if (const auto *retained = std::get_if<RetainedRaidMagazineLocation>(&asset->location))
-        {
-            current = retained->weaponAssetId;
-            continue;
-        }
-        if (const auto *battery = std::get_if<InstalledDeviceBatteryLocation>(&asset->location))
-        {
-            current = battery->deviceAssetId;
-            continue;
-        }
-        if (const auto *mount = std::get_if<InstalledHelmetDeviceLocation>(&asset->location))
-        {
-            current = mount->helmetAssetId;
-            continue;
-        }
-        return std::nullopt;
-    }
     return std::nullopt;
 }
 

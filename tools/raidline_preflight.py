@@ -269,6 +269,35 @@ def logged(log: Path, *cmd: str) -> None:
     require(result.returncode == 0, f"exit {result.returncode}, see {log}")
 
 
+def check_test_inputs() -> None:
+    # Only reject inputs that replace a fixture, change the backend or drive
+    # a different UI or replay path. Keep output-only capture directories.
+    present = (
+        "RAIDLINE_VERIFY_ASSET_ROOT",
+        "RAIDLINE_INVENTORY_LATENCY_PROFILE_DIR",
+        "RAIDLINE_BIRD_WALK_PROFILE_DIR",
+        "RAIDLINE_ECONOMY_COPY",
+        "RAIDLINE_D3D11_REPLAY",
+        "RAIDLINE_VERIFY_D3D11_VIEWPORT",
+        "RAIDLINE_VERIFY_DEPTH_D3D11",
+        "RAIDLINE_WORLD_REPLAY",
+        "RAIDLINE_VERIFY_LIGHTING_STARTUP",
+    )
+    nonempty = (
+        "RAIDLINE_TOWN_SUPPLY_ROOT",
+        "RAIDLINE_TOWN_SUPPLY_ART_ROOT",
+        "RAIDLINE_TOWN_SUPPLY_AUDIO_ROOT",
+        "RAIDLINE_SURVIVAL_ASSETS",
+        "RAIDLINE_VERIFY_SURVIVAL_SAVE",
+        "RAIDLINE_LIGHT_V5_RENDERER",
+    )
+    switches = ("RAIDLINE_LEGACY_STORAGE", "RAIDLINE_REDUCED_MOTION")
+    active = [key for key in present if key in os.environ]
+    active.extend(key for key in nonempty if os.getenv(key))
+    active.extend(key for key in switches if os.getenv(key) == "1")
+    require(not active, "remove test input overrides: " + ", ".join(active))
+
+
 def preflight(
     mode: str, build: Path, evidence: Path, candidate: Path, jobs: int
 ) -> None:
@@ -288,6 +317,7 @@ def preflight(
         not any(k.startswith("GTEST_") for k in os.environ),
         "remove GoogleTest environment overrides before validating",
     )
+    check_test_inputs()
     head, base, files = source()
     if running:
         require(jobs > 0, "expected a positive job count")

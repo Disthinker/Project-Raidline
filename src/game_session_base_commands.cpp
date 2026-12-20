@@ -1,4 +1,6 @@
 #include "game_session.h"
+#include "equipment_access.h"
+#include "game_session_event.h"
 
 #include "base_construction_domain.h"
 #include "base_manufacturing_domain.h"
@@ -882,7 +884,9 @@ InventoryReceipt GameSession::executeBaseWeaponComponentChange(const WeaponCompo
     if (alphaRaidActive_ || profile_.pendingRaid)
         return {false, false, DomainErrorCode::IllegalDestination, "BASE COMMAND UNAVAILABLE DURING RAID", profile_.revision};
     ProfileState candidate = profile_;
-    auto receipt = executeWeaponComponentChange(candidate, publishedContentRegistry(), command,
+    auto scoped = command;
+    scoped.carriedOnly |= carriedGearOnly(basePlayerWorld_);
+    auto receipt = executeWeaponComponentChange(candidate, publishedContentRegistry(), scoped,
         CommandContext{profile_.revision, std::move(transactionId)});
     if (!receipt.succeeded) return receipt;
     if (!commitProfileCandidate(std::move(candidate)))

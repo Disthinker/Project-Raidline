@@ -4,11 +4,11 @@
 
 #include <algorithm>
 #include <limits>
-#include <set>
 #include <string_view>
 #include <utility>
 
 #include "lost_raid_domain.h"
+#include "inventory_ownership.h"
 
 namespace
 {
@@ -26,30 +26,6 @@ RecoveryTaskReceipt receiptFailure(
     std::string message)
 {
     return {false, false, error, std::move(message), profile.revision};
-}
-
-std::optional<AssetInstanceId> parentAssetId(
-    const AssetRecord &asset) noexcept
-{
-    if (const auto *stored =
-            std::get_if<StoredAssetLocation>(&asset.location);
-        stored != nullptr && stored->container.kind ==
-            ProfileContainerKind::AssetCompartment)
-    {
-        return stored->container.ownerAssetId;
-    }
-    if (const auto *installed =
-            std::get_if<InstalledMagazineLocation>(&asset.location))
-    {
-        return installed->weaponAssetId;
-    }
-    if (const auto *retained = std::get_if<RetainedRaidMagazineLocation>(&asset.location))
-        return retained->weaponAssetId;
-    if (const auto *component = std::get_if<InstalledWeaponComponentLocation>(&asset.location))
-        return component->weaponAssetId;
-    if (const auto *battery = std::get_if<InstalledDeviceBatteryLocation>(&asset.location)) return battery->deviceAssetId;
-    if (const auto *mount = std::get_if<InstalledHelmetDeviceLocation>(&asset.location)) return mount->helmetAssetId;
-    return std::nullopt;
 }
 
 std::uint64_t stableHashAppend(
@@ -188,27 +164,9 @@ std::optional<RecoveryTaskId> recoveryTaskForAsset(
     const ProfileState &profile,
     AssetInstanceId assetId) noexcept
 {
-    std::set<AssetInstanceId> visited;
-    AssetInstanceId current = assetId;
-    while (current != 0U && visited.insert(current).second)
-    {
-        const AssetRecord *asset = profile.assets.find(current);
-        if (asset == nullptr)
-        {
-            return std::nullopt;
-        }
-        if (const auto *task =
-                std::get_if<RecoveryTaskAssetLocation>(&asset->location))
-        {
+    if (const auto *root = inventoryOwnershipRoot(profile.assets, assetId))
+        if (const auto *task = std::get_if<RecoveryTaskAssetLocation>(&root->location))
             return task->taskId;
-        }
-        const std::optional<AssetInstanceId> parent = parentAssetId(*asset);
-        if (!parent.has_value())
-        {
-            return std::nullopt;
-        }
-        current = *parent;
-    }
     return std::nullopt;
 }
 
@@ -468,7 +426,7 @@ RecoveryTaskReceipt executeCollectRecoveryTask(
             continue;
         }
         const AssetRecord *asset = candidate.assets.find(assetId);
-        const std::optional<AssetInstanceId> parent = parentAssetId(*asset);
+        const std::optional<AssetInstanceId> parent = inventoryParentAsset(*asset);
         if (parent.has_value() &&
             task.recoveredAssetIds.contains(*parent))
         {
@@ -522,15 +480,15 @@ RecoveryTaskReceipt executeCollectRecoveryTask(
 RecoveryTaskAdvanceResult applyRecoveryTaskThrough(
     ProfileState &profile) noexcept
 {
-    if (!profile.recoveryTask.has_value() ||
-        profile.recoveryTask->readyForCollection ||
-        profile.worldClock.elapsedWorldMinutes <
-            profile.recoveryTask->completionWorldMinute)
-    {
+    if (!profile.recoveryTask)
         return {};
-    }
-    profile.recoveryTask->readyForCollection = true;
-    return {true};
+    // The deadline and paid outcome stay frozen. Rolling a pending raid back
+    // also restores the availability implied by its original world clock.
+    auto &task = *profile.recoveryTask;
+    const bool due = profile.worldClock.elapsedWorldMinutes >= task.completionWorldMinute;
+    const bool becameReady = due && !task.readyForCollection;
+    task.readyForCollection = due;
+    return {becameReady};
 }
 
 std::optional<RecoveryTaskProjection> queryRecoveryTask(

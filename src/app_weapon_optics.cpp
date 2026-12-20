@@ -164,7 +164,23 @@ bool App::renderWeaponOpticWorld(const WeaponOpticViewProjection &projection,
         renderBaseLandmarks(visible, true);
     } else {
         renderRaidBloodAir();
-        renderRaidSmokeCover(visible);
+        if (observation && smokeScreenVfx_.active()) {
+            // The far side retains smoke after a door shuts. Clip the finished
+            // smoke pixels, including a supply-free tail, to this frame's view.
+            // Reuse the consumed information target with an opaque background
+            // so smoke is blended once and stays above the airborne effects.
+            if (!selectFullTarget(renderer_, information) ||
+                !SDL_SetTextureBlendMode(composite, SDL_BLENDMODE_NONE) ||
+                !SDL_RenderTexture(renderer_, composite, nullptr, nullptr) ||
+                !selectScene()) return false;
+            renderRaidSmokeCover(visible);
+            if (!selectFullTarget(renderer_, composite) ||
+                !SDL_SetTextureBlendMode(information, SDL_BLENDMODE_NONE) ||
+                !drawUiWeaponOpticObservation(renderer_, information, view, *observation) ||
+                !selectScene()) return false;
+        } else {
+            renderRaidSmokeCover(visible);
+        }
         if (v6) renderRaidSearchMenu(true);
     }
     if (high && !drawOwnAvatar()) return false;

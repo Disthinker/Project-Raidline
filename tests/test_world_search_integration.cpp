@@ -1,5 +1,6 @@
 #include "app.h"
 #include "frontier_scene_projection.h"
+#include "test_world_frame_probe.h"
 #include "test_software_render_target.h"
 
 #include <SDL3_image/SDL_image.h>
@@ -15,6 +16,27 @@ struct WorldSearchIntegrationTestAccess
     {
         app.renderer_ = renderer;
         return app.searchBoxArt_.load(renderer, assets);
+    }
+    static bool attachActor(App &app, const std::filesystem::path &assets)
+    {
+        // Keep the world painter active but never draw hints over the comparison region.
+        app.windowHasInputFocus_=false;
+        return app.uiTextRenderer_.initialize(app.renderer_) &&
+            app.playerWeaponLayer_.load(app.renderer_,assets) &&
+            app.ensureIndoorObservationTargets();
+    }
+    static bool drawWorld(App &app, WeaponOpticMode mode, const WeaponOpticViewProjection &view,
+                          Vec2 aim, bool actor)
+    {
+        // This fixture loads the authored body only. Suppressing its art leaves
+        // the actual player, camera, view, room, clock and input untouched.
+        AuthoredWeaponLayer held;
+        if (!actor) held=std::move(app.playerWeaponLayer_);
+        bool ok=true;
+        if (mode==WeaponOpticMode::None) app.renderUnscopedRaidWorld();
+        else ok=app.renderWeaponOpticWorld(view,false,aim);
+        if (!actor) app.playerWeaponLayer_=std::move(held);
+        return ok;
     }
     static void detach(App &app) {
         app.releaseRenderResources();
@@ -36,6 +58,7 @@ using Kind = raidline::frontier::BoxKind;
 class WorldSearchIntegrationTest : public testing::Test
 {
 protected:
+    raidline::test::WorldFrameProbe probe;
     SDL_Surface *surface{};
     SDL_Renderer *renderer{};
     std::unique_ptr<App> app;
@@ -45,7 +68,11 @@ protected:
     void SetUp() override
     {
         ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
-        ASSERT_TRUE(raidline::test::createSoftwareRenderTarget(surface, renderer, 1280, 720));
+        surface = SDL_CreateSurface(1280,720,SDL_PIXELFORMAT_RGBA32);
+        ASSERT_TRUE(surface);
+        renderer = probe.create(surface,testing::UnitTest::GetInstance()->current_test_info()->name());
+        ASSERT_TRUE(renderer) << SDL_GetError();
+        RecordProperty("renderer",SDL_GetRendererName(renderer));
         app = std::make_unique<App>();
         const auto root = std::filesystem::path(__FILE__).parent_path().parent_path() / "assets";
         ASSERT_TRUE(Access::attach(*app, renderer, root));
@@ -61,6 +88,7 @@ protected:
         app.reset();
         atlas.reset();
         raidline::test::destroySoftwareRenderTarget(surface, renderer);
+        probe.close();
         SDL_Quit();
     }
 
@@ -79,7 +107,7 @@ protected:
         ASSERT_TRUE(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255));
         ASSERT_TRUE(SDL_RenderClear(renderer));
         Access::paint(*app, p, *walls, radius, smoke);
-        ASSERT_TRUE(SDL_FlushRenderer(renderer));
+        ASSERT_TRUE(probe.sample(renderer,surface)) << SDL_GetError();
     }
 
     int lit(Vec2 p, int x0, int x1)
@@ -114,7 +142,106 @@ protected:
         EXPECT_GT(count, 500);
     }
 
-    void check(Kind kind, int column, const ItemDefinitionId *key)
+    void compareLidDepth(AssetInstanceId id, Vec2 p)
+    {
+        auto &game=session();
+        const auto root=std::filesystem::path(__FILE__).parent_path().parent_path()/"assets";
+        ASSERT_TRUE(Access::attachActor(*app,root)) << SDL_GetError();
+        const auto box=raidline::frontier::box(game,id);
+        ASSERT_TRUE(box && box->lidOpen());
+        const auto &world=game.world();
+        for (const bool behind : {true,false}) {
+            SCOPED_TRACE(behind ? "behind open lid" : "in front of crate");
+            const Vec2 eye{p.x,p.y+(behind ? -40.F : 36.F)};
+            ASSERT_NO_FATAL_FAILURE(move(eye));
+            GameplayInput aim;
+            aim.aimWorldPosition=p;
+            aim.aimWorldBounds=Rect{{},world.raidSpaceWorldSize()};
+            game.update(aim,0.F);
+            const auto &player=world.player();
+            ASSERT_FLOAT_EQ(player.position().x+player.size()*.5F,eye.x);
+            ASSERT_FLOAT_EQ(player.position().y+player.size()*.5F,eye.y);
+            auto &profile=const_cast<ProfileState &>(game.profile());
+            auto *asset=profile.assets.findMutable(id);
+            ASSERT_TRUE(asset);
+            auto *location=std::get_if<RaidSceneContainerAssetLocation>(&asset->location);
+            ASSERT_TRUE(location);
+            const auto original=location->spaceId;
+            const auto elsewhere=original==kRaidPickBoxOffice ? kFreightCrateSpaceId : kRaidPickBoxOffice;
+            for (const auto mode : {WeaponOpticMode::None,WeaponOpticMode::Low,WeaponOpticMode::High}) {
+                const std::string key=std::string(behind ? "behind_" : "front_")+
+                    (mode==WeaponOpticMode::None ? "ordinary" : mode==WeaponOpticMode::Low ? "low" : "high");
+                SCOPED_TRACE(key);
+                const auto view=weaponOpticProjection(mode,eye,world.raidSpaceWorldSize(),{1280,720},p);
+                const auto start=view.worldToScreen({p.x-32,p.y-40});
+                const auto end=view.worldToScreen({p.x+32,p.y+18});
+                ASSERT_GE(start.x,0); ASSERT_GE(start.y,0);
+                ASSERT_LE(end.x,surface->w); ASSERT_LE(end.y,surface->h);
+                using Pixel=std::array<Uint8,3>;
+                using Patch=std::vector<Pixel>;
+                const auto capture=[&](bool actor,bool crate,Patch &pixels) {
+                    ASSERT_EQ(SDL_GetRenderTarget(renderer),nullptr);
+                    ASSERT_TRUE(SDL_SetRenderScale(renderer,1,1));
+                    ASSERT_TRUE(SDL_SetRenderViewport(renderer,nullptr));
+                    ASSERT_TRUE(SDL_SetRenderClipRect(renderer,nullptr));
+                    ASSERT_TRUE(SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_NONE));
+                    ASSERT_TRUE(SDL_SetRenderDrawColor(renderer,17,20,18,255));
+                    ASSERT_TRUE(SDL_RenderClear(renderer));
+                    // Exclude only this root from the active space for one paint.
+                    // No updates, transactions or saves between the four controls.
+                    if (!crate) location->spaceId=elsewhere;
+                    const bool ok=Access::drawWorld(*app,mode,view,p,actor);
+                    location->spaceId=original;
+                    ASSERT_TRUE(ok) << SDL_GetError();
+                    ASSERT_TRUE(probe.sample(renderer,surface)) << SDL_GetError();
+                    for (int y=int(start.y);y<int(end.y);++y) {
+                        const auto *row=static_cast<const Uint8 *>(surface->pixels)+y*surface->pitch;
+                        for (int x=int(start.x);x<int(end.x);++x)
+                            pixels.push_back({row[4*x],row[4*x+1],row[4*x+2]});
+                    }
+                };
+                Patch both,actor,crate,empty;
+                ASSERT_NO_FATAL_FAILURE(capture(true,true,both));
+                ASSERT_NO_FATAL_FAILURE(capture(true,false,actor));
+                ASSERT_NO_FATAL_FAILURE(capture(false,true,crate));
+                ASSERT_NO_FATAL_FAILURE(capture(false,false,empty));
+                ASSERT_EQ(location->spaceId,original);
+                ASSERT_EQ(both.size(),empty.size());
+                ASSERT_EQ(actor.size(),empty.size());
+                ASSERT_EQ(crate.size(),empty.size());
+                std::size_t overlap=0,bodyVisible=0,uncovered=0,remaining=0;
+                for (std::size_t i=0;i<both.size();++i) {
+                    if (crate[i]==empty[i]) continue;
+                    if (actor[i]!=empty[i]) {
+                        if (actor[i]==crate[i]) continue;
+                        ++overlap;
+                        bodyVisible+=both[i]==actor[i];
+                    } else {
+                        // Count only pixels off the body where the real background
+                        // replaces the crate. Merely painting a complete player on
+                        // top cannot produce even one such pixel.
+                        uncovered+=both[i]==empty[i];
+                        remaining+=both[i]==crate[i];
+                    }
+                }
+                RecordProperty(key+"_overlap",std::to_string(overlap));
+                RecordProperty(key+"_body_visible",std::to_string(bodyVisible));
+                RecordProperty(key+"_revealed",std::to_string(uncovered));
+                RecordProperty(key+"_retained",std::to_string(remaining));
+                EXPECT_GT(overlap,0U) << "No real silhouette intersection";
+                EXPECT_GT(bodyVisible,0U) << "Actor lost at the intersection";
+                EXPECT_GT(remaining,0U) << "The entire crate was erased";
+                if (behind) {
+                    EXPECT_GT(uncovered,0U) << "No local reveal outside the actor. Actor-on-top pixels "
+                        << bodyVisible << "/" << overlap << ", retained crate " << remaining;
+                } else {
+                    EXPECT_EQ(uncovered,0U) << "Crate faded behind a nearer player";
+                }
+            }
+        }
+    }
+
+    void check(Kind kind, int column, const ItemDefinitionId *key, bool depth=false)
     {
         auto &game = session();
         auto &profile = const_cast<ProfileState &>(game.profile());
@@ -175,6 +302,7 @@ protected:
         game.beginRaidSearch(id);
         game.endRaidSearch();
         ASSERT_NO_FATAL_FAILURE(expectCell(p, column, true));
+        if (depth) { compareLidDepth(id,p); return; }
         const int full = lit(p, -32, 32);
         ASSERT_NO_FATAL_FAILURE(paint(p, 132));
         EXPECT_GT(lit(p, -32, 0), 0);
@@ -191,4 +319,7 @@ protected:
 TEST_F(WorldSearchIntegrationTest, OfficeLowerStorage) { check(Kind::Storage, 0, nullptr); }
 TEST_F(WorldSearchIntegrationTest, OfficeUpperLockbox) { check(Kind::Lockbox, 1, &kRaidLockpickId); }
 TEST_F(WorldSearchIntegrationTest, FreightSealedOnly) { check(Kind::SealedFreight, 2, &kFreightCrateKeyId); }
+TEST_F(WorldSearchIntegrationTest, RaisedLidDepthStorage) { check(Kind::Storage,0,nullptr,true); }
+TEST_F(WorldSearchIntegrationTest, RaisedLidDepthLockbox) { check(Kind::Lockbox,1,&kRaidLockpickId,true); }
+TEST_F(WorldSearchIntegrationTest, RaisedLidDepthFreight) { check(Kind::SealedFreight,2,&kFreightCrateKeyId,true); }
 } // namespace

@@ -10,6 +10,12 @@ struct PurchaseCommand
     std::uint32_t quantity{1};
 };
 
+// These rounds belong to the host record, not to a separate child asset.
+[[nodiscard]] inline bool hasStoredAmmunition(const AssetRecord &asset) noexcept
+{
+    return asset.chamberedRound.has_value() || !asset.magazineRounds.empty();
+}
+
 struct RecycleCommand
 {
     AssetInstanceId instanceId{};

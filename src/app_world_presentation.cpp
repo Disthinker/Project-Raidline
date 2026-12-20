@@ -605,19 +605,17 @@ void App::renderPlayerAvatar(Vec2 position, Vec2 bodySize, PlayerMotionFrame fra
             SDL_RenderTexture(renderer_, playerAtlas_.get(), &source, &destination);
         }
     };
-    const auto *room=gameFlow_.state()==GameFlowState::Base ? gameFlow_.baseWorld().townRoom() : nullptr;
+    const auto *home=gameFlow_.state()==GameFlowState::Base ? &gameFlow_.baseWorld() : nullptr;
+    const auto *room=home ? home->townRoom() : nullptr;
+    const bool street=home && !room && survivalArt_ && home->layout().layoutVersion==kFixedHomeTownLayout &&
+        home->siteDefinitionId()==kFoundingRegion.value() && survivalArt_->nearStreetForeground(observer);
     TownReveal pose;
-    if(room && room->id==townFadeRoom_) pose.fade=&townFade_;
-    if(room && playerWeaponLayer_.valid()) {
-        auto current=playerWeaponDraw_;
-        if(!current.count) {
-            AuthoredWeaponPoseFrame idle;
-            idle.motion=frame;
-            current=playerWeaponLayer_.compose(idle);
-        }
-        playerWeaponLayer_.revealPose(renderer_,playerAvatarBounds(position,bodySize),current,pose);
-    }
-    const bool masked=room && survivalArt_ && survivalArt_->clipAvatar(renderer_,room->id,observer,drawSprite,&pose);
+    if((room || street) && playerWeaponLayer_.valid())
+        pose=townPlayerPose(position,bodySize,frame);
+    if(room && room->id!=townFadeRoom_) pose.fade=nullptr;
+    pose.keepContactEdge=!street;
+    const bool masked=street ? !pose.ink.empty() && survivalArt_->clipStreet(renderer_,observer,drawSprite,pose)
+        : room && survivalArt_ && survivalArt_->clipAvatar(renderer_,room->id,observer,drawSprite,&pose);
     if (!masked && (!room || room->id!="food" || !townSupplyArt_.clipAvatar(
             renderer_,gameSession_.profile().homeFounding.town.supply,observer,drawSprite,true,&pose)))
         drawSprite();

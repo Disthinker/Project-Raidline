@@ -49,6 +49,20 @@ bool doorOpened(const HomeTownProgress &town, const HomeTownRoom &room, const Ho
 
 }
 
+TownReveal App::townPlayerPose(Vec2 position,Vec2 size,PlayerMotionFrame frame)
+{
+    TownReveal pose;
+    auto current=playerWeaponDraw_;
+    if(!current.count) {
+        AuthoredWeaponPoseFrame idle;
+        idle.motion=frame;
+        current=playerWeaponLayer_.compose(idle);
+    }
+    playerWeaponLayer_.revealPose(renderer_,playerAvatarBounds(position,size),current,pose);
+    pose.fade=&townFade_;
+    return pose;
+}
+
 void App::renderHomeTownInterior(const HomeTownRoom &room)
 {
     const auto &world = gameFlow_.baseWorld();
@@ -59,15 +73,7 @@ void App::renderHomeTownInterior(const HomeTownRoom &room)
     const auto expose=[&] {
         if(!playerWeaponLayer_.valid()) return;
         if(townFadeRoom_!=room.id) { townFadeRoom_=room.id; townFade_={}; }
-        TownReveal pose;
-        auto current=playerWeaponDraw_;
-        if(!current.count) {
-            AuthoredWeaponPoseFrame idle;
-            idle.motion=world.playerMotionFrame();
-            current=playerWeaponLayer_.compose(idle);
-        }
-        playerWeaponLayer_.revealPose(renderer_,playerAvatarBounds(world.playerPosition(),world.playerSize()),current,pose);
-        pose.fade=&townFade_;
+        auto pose=townPlayerPose(world.playerPosition(),world.playerSize(),world.playerMotionFrame());
         pose.prepare=true;
         if(shop) {
             if(townSupplyArt_.clipAvatar(renderer_,profile.homeFounding.town.supply,center,[]{},true,&pose))
@@ -115,6 +121,17 @@ void App::renderHomeTownStreetDetails(Rect view)
 {
     const auto &world = gameFlow_.baseWorld();
     const auto &local = world.outdoorPresentation({view.position,view.size});
+    const Vec2 center{world.playerPosition().x+world.playerSize().x*.5F,
+                      world.playerPosition().y+world.playerSize().y*.5F};
+    const TownFade *streetFade=nullptr;
+    if(!townFadeRoom_.empty()) { townFadeRoom_.clear(); townFade_={}; }
+    if(survivalArt_ && playerWeaponLayer_.valid() && survivalArt_->nearStreetForeground(center)) {
+        auto pose=townPlayerPose(world.playerPosition(),world.playerSize(),world.playerMotionFrame());
+        pose.prepare=true;
+        pose.keepContactEdge=false;
+        if(!pose.ink.empty() && survivalArt_->clipStreet(renderer_,center,[]{},pose))
+            streetFade=&townFade_;
+    } else if(townFade_.initialized) townFade_={};
     // The fixed town uses dirt for fields. Follow terrain spans so public roads
     // cut the furrows at the same cell edges as the ground and tactical map.
     for (const auto &span : local.terrainSpans) {
@@ -133,7 +150,7 @@ void App::renderHomeTownStreetDetails(Rect view)
             // facade at the side entrance or overlay the generic marker.
             if (room.id=="police" && door.id=="side") continue;
             if (survivalArt_ && visible(view,door.outdoorPoint,room.id=="police"?700.F:640.F) &&
-                survivalArt_->street(renderer_,room.id,door.outdoorPoint)) continue;
+                survivalArt_->street(renderer_,room.id,door.outdoorPoint,streetFade,center.y)) continue;
             if (room.id=="food" && visible(view, door.outdoorPoint, 640) &&
                 townSupplyArt_.drawStreet(renderer_, door.outdoorPoint)) {
                 townSupplyWeather_.drawStreet(renderer_,door.outdoorPoint);

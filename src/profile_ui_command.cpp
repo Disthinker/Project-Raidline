@@ -1,4 +1,6 @@
 #include "profile_ui_command.h"
+#include "equipment_access.h"
+#include "base_emergency_power_domain.h"
 #include "home_town_progress.h"
 
 #include "base_engineering_training_domain.h"
@@ -304,7 +306,9 @@ ProfileUiPrepared prepareProfileUiCommand(ProfileState &candidate, const Content
             }
             else if constexpr (std::is_same_v<Command, WeaponComponentCommand>)
             {
-                auto receipt = executeWeaponComponentChange(candidate, content, typed, context);
+                auto scoped = typed;
+                scoped.carriedOnly |= carriedGearOnly(world);
+                auto receipt = executeWeaponComponentChange(candidate, content, scoped, context);
                 ProfileUiPresentationFacts facts;
                 if (receipt.succeeded && !receipt.alreadyCommitted)
                     facts.resetWeaponConfiguration = facts.clearWeaponOverrides = true;

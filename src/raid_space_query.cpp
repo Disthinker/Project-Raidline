@@ -949,34 +949,59 @@ RaidSpaceNavigationField::build(
         const std::size_t gridSize =
             field.denseGridColumns_ * field.denseGridRows_;
         field.denseGridWalkable_.assign(gridSize, 1U);
-        std::vector<std::size_t> blockerCandidates;
-        for (std::size_t row{}; row < field.denseGridRows_; ++row)
+        // Search the actual float coordinates, not a rounded inverse of
+        // the grid transform. Both faces are open, as in pointInsideOpenRect.
+        const auto axis = [](std::size_t count, float origin, float step)
         {
-            for (std::size_t column{};
-                 column < field.denseGridColumns_;
-                 ++column)
+            std::vector<float> values(count);
+            for (std::size_t i = 0; i < count; ++i)
+                values[i] = origin + static_cast<float>(i) * step;
+            return values;
+        };
+        const auto xs = axis(field.denseGridColumns_, halfActor.x, field.denseGridCellSize_);
+        const auto ys = axis(field.denseGridRows_, halfActor.y, field.denseGridCellSize_);
+        struct Span { std::size_t first, end; };
+        const auto interior = [](const std::vector<float> &values, float low, float size)
+        {
+            const auto *begin = values.data(), *end = begin + values.size();
+            const auto *first = std::upper_bound(begin, end, low + kGeometryEpsilon);
+            const auto *last = std::lower_bound(first, end, low + size - kGeometryEpsilon);
+            return Span{static_cast<std::size_t>(first - begin),
+                        static_cast<std::size_t>(last - begin)};
+        };
+        // Cardinal links join consecutive centers. If an open rectangle
+        // crosses a link with both ends walkable, it contains no grid center
+        // along the moving axis. Only the two columns (or rows) bracketing
+        // that gap need a sight test. Keep both directions independent.
+        static_assert(kRaidSightGeometryEpsilon == kGeometryEpsilon);
+        std::vector<std::uint8_t> checkSight(gridSize);
+        for (const Rect &rect : field.expandedBlockers_)
+        {
+            const auto x = interior(xs, rect.position.x, rect.size.x);
+            const auto y = interior(ys, rect.position.y, rect.size.y);
+            if (x.first == x.end)
             {
-                const Vec2 point{
-                    field.denseGridOrigin_.x +
-                        static_cast<float>(column) *
-                            field.denseGridCellSize_,
-                    field.denseGridOrigin_.y +
-                        static_cast<float>(row) *
-                            field.denseGridCellSize_};
-                field.expandedBlockerIndex_->queryCandidateIndices(
-                    Rect{point, {0.0F, 0.0F}}, blockerCandidates);
-                const bool blocked = std::any_of(
-                    blockerCandidates.begin(),
-                    blockerCandidates.end(),
-                    [&](std::size_t index)
+                if (x.first > 0 && x.first < xs.size())
+                    for (auto row = y.first; row < y.end; ++row)
                     {
-                        return pointInsideOpenRect(
-                            point, field.expandedBlockers_[index]);
-                    });
-                field.denseGridWalkable_[
-                    row * field.denseGridColumns_ + column] =
-                    blocked ? 0U : 1U;
+                        const auto right = row * xs.size() + x.first;
+                        checkSight[right - 1] = checkSight[right] = 1U;
+                    }
+                continue;
             }
+            if (y.first == y.end)
+            {
+                if (y.first > 0 && y.first < ys.size())
+                    for (auto column = x.first; column < x.end; ++column)
+                    {
+                        const auto below = y.first * xs.size() + column;
+                        checkSight[below - xs.size()] = checkSight[below] = 1U;
+                    }
+                continue;
+            }
+            for (auto row = y.first; row < y.end; ++row)
+                std::fill_n(field.denseGridWalkable_.data() + row * xs.size() + x.first,
+                            x.end - x.first, std::uint8_t{0});
         }
         field.denseGridConnections_.assign(gridSize, 0U);
         const auto cellPosition = [&](std::size_t row, std::size_t column)
@@ -1019,11 +1044,12 @@ RaidSpaceNavigationField::build(
                             field.denseGridColumns_ +
                         static_cast<std::size_t>(nextColumn);
                     if (field.denseGridWalkable_[next] != 0U &&
-                        field.expandedBlockerIndex_->hasLineOfSight(
-                            cellPosition(row, column),
-                            cellPosition(
-                                static_cast<std::size_t>(nextRow),
-                                static_cast<std::size_t>(nextColumn))))
+                        (!checkSight[current] ||
+                         field.expandedBlockerIndex_->hasLineOfSight(
+                             cellPosition(row, column),
+                             cellPosition(
+                                 static_cast<std::size_t>(nextRow),
+                                 static_cast<std::size_t>(nextColumn)))))
                     {
                         field.denseGridConnections_[current] |=
                             static_cast<std::uint8_t>(1U << direction);

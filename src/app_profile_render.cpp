@@ -1,4 +1,5 @@
 #include "app.h"
+#include "equipment_access.h"
 #include "ui_field_item_info.h"
 #include "home_town_supply.h"
 #include "ui_raid_search.h"
@@ -605,7 +606,7 @@ void App::renderProfileDragFeedback(
                 }
                 else if constexpr (std::is_same_v<Target, WeaponComponentDropTarget>)
                 {
-                    const auto command = dragMountCommand(profile, typedTarget.weaponAssetId, source->instanceId);
+                    const auto command = dragMountCommand(profile, typedTarget.weaponAssetId, source->instanceId, carriedGearOnly(&gameFlow_.baseWorld(), gameSession_.alphaRaidActive()));
                     if (command && (!dragComponentPlan_ || dragComponentPlan_->revision != profile.revision ||
                         dragComponentCommand_ != *command || dragComponentProfile_ != profile.profileId))
                     {

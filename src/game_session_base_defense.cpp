@@ -1,4 +1,5 @@
 #include "profile_combat_domain.h"
+#include "game_session_event.h"
 #include "base_morale_domain.h"
 #include "base_defense_ownership.h"
 #include "base_defense_preparation.h"
@@ -397,7 +398,6 @@ bool GameSession::finalizeBaseDefense(BaseDefenseEndReason reason,bool wait)
         persistenceMessage_ = receipt.message;
         return false;
     }
-    static_cast<void>(applyRecoveryTaskThrough(candidate));
     if(reason==BaseDefenseEndReason::PlayerDown && candidate.basePlayerEffects && basePlayerWorld_) {
         candidate.basePlayerEffects->playerPosition=basePlayerWorld_->medicalRespawnPosition();
         candidate.basePlayerEffects->controlRemainingSeconds=0;

@@ -1,7 +1,6 @@
 #include "base_population_domain.h"
 
 #include "base_emergency_power_domain.h"
-#include "recovery_task_domain.h"
 
 #include <algorithm>
 #include <limits>
@@ -155,7 +154,6 @@ BaseRestReceipt executeBaseRest(
     const WorldClockAdvanceResult advanced = advanceWorldClock(
         candidate.worldClock, plan.worldMinutes);
     const BaseWorldWorkAdvanceResult work = synchronizeBaseWorkThrough(candidate, content, advanced.minutesApplied);
-    static_cast<void>(applyRecoveryTaskThrough(candidate));
     candidate.committedTransactions.insert(context.transactionId);
     ++candidate.revision;
     const ProfileValidationResult validation = validateProfileState(

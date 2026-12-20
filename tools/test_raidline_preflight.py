@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -43,7 +44,9 @@ class PreflightTest(unittest.TestCase):
         self.root = Path(tmp.name) / "src"
         self.root.mkdir()
         self.env = {
-            k: v for k, v in os.environ.items() if not k.startswith(("GTEST_", "GIT_"))
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("GTEST_", "GIT_", "RAIDLINE_"))
         }
         self.build = self.root.parent / "build"
         self.evidence = self.root.parent / "proof"
@@ -99,6 +102,81 @@ class PreflightTest(unittest.TestCase):
             str(self.package),
             fails=fails,
         )
+
+    def test_input_overrides_cannot_certify_the_standard_suite(self) -> None:
+        # Check the saved proof before an invalid run intentionally retires it.
+        for name in (
+            "VERIFY_ASSET_ROOT",
+            "TOWN_SUPPLY_ROOT",
+            "TOWN_SUPPLY_ART_ROOT",
+            "TOWN_SUPPLY_AUDIO_ROOT",
+            "SURVIVAL_ASSETS",
+            "ECONOMY_COPY",
+            "VERIFY_SURVIVAL_SAVE",
+            "INVENTORY_LATENCY_PROFILE_DIR",
+            "BIRD_WALK_PROFILE_DIR",
+            "LEGACY_STORAGE",
+            "REDUCED_MOTION",
+            "D3D11_REPLAY",
+            "VERIFY_D3D11_VIEWPORT",
+            "VERIFY_DEPTH_D3D11",
+            "LIGHT_V5_RENDERER",
+            "WORLD_REPLAY",
+            "VERIFY_LIGHTING_STARTUP",
+        ):
+            key = "RAIDLINE_" + name
+            with self.subTest(key=key):
+                self.env[key] = "1"
+                try:
+                    self.assertIn(key, self.cli("verify", fails=True))
+                finally:
+                    del self.env[key]
+
+        self.env.update(
+            RAIDLINE_TRACE_FRAMES=str(self.evidence),
+            RAIDLINE_MERCHANT_QA_DIR=str(self.evidence),
+            RAIDLINE_DEPTH_FRAMES=str(self.evidence),
+            RAIDLINE_LEGACY_STORAGE="0",
+            RAIDLINE_REDUCED_MOTION="0",
+            RAIDLINE_TOWN_SUPPLY_ROOT="",
+        )
+        self.cli("run")
+        self.cli("verify")
+        self.env["RAIDLINE_ECONOMY_COPY"] = "external-fixture"
+        error = self.cli("run", fails=True)
+        self.assertIn("RAIDLINE_ECONOMY_COPY", error)
+        self.assertNotIn("external-fixture", error)
+        del self.env["RAIDLINE_ECONOMY_COPY"]
+        self.assertIn("no successful preflight", self.cli("verify", fails=True))
+
+    def test_empty_google_test_selection_is_not_a_pass(self) -> None:
+        # Exercise the actual discovery property in CTest without a compiler.
+        groups = SCRIPT.parents[1] / "cmake" / "RaidlineTests.cmake"
+        prop = re.search(
+            r"gtest_discover_tests\([^)]*\bPROPERTIES\s+"
+            r'(FAIL_REGULAR_EXPRESSION\s+"[^"]+")',
+            groups.read_text(encoding="utf-8"),
+        )
+        if prop is None:
+            self.fail("missing GoogleTest discovery guard")
+        fixture = (
+            'add_test(NAME filtered COMMAND "${CMAKE_COMMAND}" -E echo '
+            '"[==========] Running COUNT from SUITES.")\n'
+            f"set_tests_properties(filtered PROPERTIES {prop[1]})\n"
+        )
+        for count, suites, empty in (
+            ("1 test", "1 test suite", False),
+            ("0 tests", "0 test suites", True),
+        ):
+            line = fixture.replace("COUNT", count).replace("SUITES", suites)
+            self.cmake.write_text(PROJECT + line)
+            output = self.cli("run", fails=empty)
+            if empty:
+                self.assertIn("ctest.log", output)
+                log = (self.evidence / "ctest.log").read_text(errors="replace")
+                self.assertIn("Running 0 tests from 0 test suites", log)
+            else:
+                self.cli("verify")
 
     def test_change_then_commit_then_new_baseline(self) -> None:
         new = self.root / "new.cpp"

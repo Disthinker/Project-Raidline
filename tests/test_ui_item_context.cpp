@@ -252,6 +252,68 @@ TEST_F(UiItemContextTest, MovedTargetCannotExecuteStaleMenu) {
     EXPECT_FALSE(A::menu(*app)); EXPECT_FALSE(A::details(*app));
     EXPECT_EQ(profileStateFingerprint(profile()), after);
 }
+TEST_F(UiItemContextTest, StockProtectionWarehouseMagazineReturnsOnlyItsRoundsToStash)
+{
+    const auto context = session().playerGameplayContext();
+    ASSERT_TRUE(context.available && context.stashAccessible);
+    ASSERT_EQ(context.activity.activity, WeaponActionActivity::BaseDaily);
+    const auto load = session().executeProfileWeaponAmmo(
+        LoadMagazineCommand{magazine, ammo, 5U}, "load-stash-five");
+    ASSERT_TRUE(load.succeeded) << load.message;
+    ASSERT_EQ(profile().assets.find(ammo)->quantity, 15U);
+    const auto original = profile().assets.find(magazine)->location;
+    A::right(*app, {1091.5F, 138.5F});
+    ASSERT_TRUE(A::menu(*app));
+    const auto button = row(UiItemAction::UnloadMagazine);
+    pointer(InventoryPointerEventType::LeftButtonDown, button);
+    ASSERT_EQ(magazineRoundCount(profile(), magazine), 5U);
+    pointer(InventoryPointerEventType::LeftButtonUp, button);
+    A::frame(*app);
+    EXPECT_FALSE(A::action(*app));
+    ASSERT_NE(profile().assets.find(magazine), nullptr);
+    EXPECT_EQ(profile().assets.find(magazine)->location, original);
+    EXPECT_EQ(magazineRoundCount(profile(), magazine), 0U) << A::message(*app);
+    EXPECT_EQ(profile().assets.find(ammo)->quantity, 20U);
+    EXPECT_TRUE(assetsInContainer(profile(), ProfileContainerId::compartment(bag, 0)).empty());
+    const auto after = profileStateFingerprint(profile());
+    pointer(InventoryPointerEventType::LeftButtonUp, button);
+    A::frame(*app);
+    EXPECT_EQ(profileStateFingerprint(profile()), after);
+}
+
+TEST_F(UiItemContextTest, StockProtectionCarriedMagazineKeepsTimedBackpackDestination)
+{
+    const auto load = session().executeProfileWeaponAmmo(
+        LoadMagazineCommand{magazine, ammo, 5U}, "load-carried-five");
+    ASSERT_TRUE(load.succeeded) << load.message;
+    const auto pocket = ProfileContainerId::compartment(bag, 0);
+    const auto move = session().executeProfileInventory(
+        InventoryMoveCommand{magazine, 0, {pocket, {0, 0}}}, "carry-five");
+    ASSERT_TRUE(move.succeeded) << move.message;
+    ASSERT_TRUE(assetIsCarried(profile(), magazine));
+    A::right(*app, A::itemPoint(*app, magazine));
+    ASSERT_TRUE(A::menu(*app));
+    for (const auto &entry : A::menu(*app)->actions)
+        if (entry.id == UiItemAction::UnloadMagazine)
+            EXPECT_EQ(entry.label, "UNLOAD MAGAZINE (3 SEC)");
+    click(row(UiItemAction::UnloadMagazine));
+    ASSERT_TRUE(A::action(*app));
+    const auto *unload = std::get_if<UnloadMagazineRaidAction>(&*A::action(*app));
+    ASSERT_NE(unload, nullptr);
+    EXPECT_FLOAT_EQ(unload->durationSeconds, 3.0F);
+    EXPECT_EQ(unload->destination, pocket);
+    for (int n = 0; n < 20; ++n) A::frame(*app, .1F);
+    ASSERT_EQ(magazineRoundCount(profile(), magazine), 5U);
+    for (int n = 0; n < 15 && A::action(*app); ++n) A::frame(*app, .1F);
+    ASSERT_FALSE(A::action(*app));
+    EXPECT_EQ(magazineRoundCount(profile(), magazine), 0U);
+    EXPECT_EQ(profile().assets.find(ammo)->quantity, 15U);
+    unsigned inPack{};
+    for (const auto *a : assetsInContainer(profile(), pocket))
+        if (a->definitionId == alpha_content::ammunition) inPack += a->quantity;
+    EXPECT_EQ(inPack, 5U);
+}
+
 TEST_F(UiItemContextTest, EmptyMagazineAffordanceAndDomainFailureArePreserved) {
     const auto before = profileStateFingerprint(profile());
     A::right(*app, {1091.5F, 138.5F});

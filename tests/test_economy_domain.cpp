@@ -8,6 +8,7 @@
 
 #include "alpha_content_ids.h"
 #include "base_construction_domain.h"
+#include "base_service_domain.h"
 #include "economy_domain.h"
 #include "home_founding_domain.h"
 #include "weapon_ammo_domain.h"
@@ -410,6 +411,97 @@ TEST(EconomyDomainTest, ReliefIsConditionalSingleBatchAndNotRecyclable)
         CommandContext{profile.revision, "sell-relief"});
     EXPECT_FALSE(recycle.succeeded);
     EXPECT_EQ(profileStateFingerprint(profile), before);
+}
+
+TEST(EconomyDomainTest, StoredRoundsBlockBothSalesUntilActuallyEmpty)
+{
+    const auto &content = publishedContentRegistry();
+    const auto stash = ProfileContainerId::stash();
+    for (const bool relief : {false, true})
+    {
+        SCOPED_TRACE(relief ? "relief rounds in ordinary equipment" : "ordinary rounds");
+        auto profile = makeNewAlphaProfile("resale-rounds", content);
+        const auto gun = firstAsset(profile, alpha_content::rifle);
+        const auto mag = firstAsset(profile, alpha_content::magazine);
+        const auto loose = firstAsset(profile, alpha_content::ammunition);
+        ASSERT_TRUE(gun && mag && loose);
+        if (relief) profile.assets.findMutable(loose)->reliefBatchId = "aid-ammo";
+        const auto original = std::get<StoredAssetLocation>(profile.assets.find(mag)->location);
+        ASSERT_EQ(original.container, stash);
+        const auto expectProtected = [&](AssetInstanceId id) {
+            SCOPED_TRACE(id);
+            const auto &item = content.item(profile.assets.find(id)->definitionId);
+            ASSERT_GT(item.marketRecyclePrice, 0U);
+            const MerchantTradeCommand sell{item.definitionId, id, stash, 1, item.marketRecyclePrice};
+            const auto before = profileStateFingerprint(profile);
+            EXPECT_FALSE(queryUnitResale(profile, content, id).succeeded);
+            EXPECT_EQ(queryMerchantLimit(profile, content, sell).maximum, 0U);
+            EXPECT_EQ(profileStateFingerprint(profile), before);
+            for (const auto &command : {EconomyCommand{sell}, EconomyCommand{RecycleCommand{id}}})
+            {
+                // Independent snapshots keep the second route meaningful on the old implementation.
+                auto candidate = profile;
+                const auto receipt = executeEconomy(candidate, content, command, {candidate.revision, "reject"});
+                EXPECT_FALSE(receipt.succeeded);
+                EXPECT_EQ(receipt.error, DomainErrorCode::IllegalDestination);
+                EXPECT_EQ(receipt.currencyDelta, 0);
+                EXPECT_EQ(candidate.currency, profile.currency);
+                EXPECT_EQ(candidate.revision, profile.revision);
+                EXPECT_EQ(candidate.assets.nextAssetId(), profile.assets.nextAssetId());
+                EXPECT_EQ(profileStateFingerprint(candidate), before);
+            }
+        };
+        const auto sellOnce = [&](AssetInstanceId id) {
+            const auto &item = content.item(profile.assets.find(id)->definitionId);
+            const MerchantTradeCommand sell{item.definitionId, id, stash, 1, item.marketRecyclePrice};
+            const auto funds = profile.currency;
+            const CommandContext ctx{profile.revision, "sell-" + std::to_string(id)};
+            ASSERT_EQ(queryMerchantLimit(profile, content, sell).maximum, 1U);
+            ASSERT_TRUE(executeEconomy(profile, content, sell, ctx).succeeded);
+            EXPECT_EQ(profile.assets.find(id), nullptr);
+            EXPECT_TRUE(executeEconomy(profile, content, sell, ctx).alreadyCommitted);
+            EXPECT_EQ(profile.currency, funds + item.marketRecyclePrice);
+        };
+        ASSERT_TRUE(executeWeaponAmmo(profile, content, LoadMagazineCommand{mag, loose, 30},
+                                      {profile.revision, "fill"}).succeeded);
+        ASSERT_EQ(magazineRoundCount(profile, mag), 30U);
+        expectProtected(mag);
+        ASSERT_TRUE(executeWeaponAmmo(profile, content, InstallMagazineAndChamberCommand{gun, mag},
+                                      {profile.revision, "insert"}).succeeded);
+        ASSERT_TRUE(executeWeaponAmmo(profile, content, UninstallMagazineCommand{gun, original},
+                                      {profile.revision, "remove"}).succeeded);
+        ASSERT_EQ(magazineRoundCount(profile, mag), 29U);
+        ASSERT_TRUE(profile.assets.find(gun)->chamberedRound);
+        EXPECT_EQ(profile.assets.find(gun)->chamberedRound->reliefBatchId.has_value(), relief);
+        EXPECT_EQ(profile.assets.find(mag)->magazineRounds.front().reliefBatchId.has_value(), relief);
+        expectProtected(gun);
+        expectProtected(mag);
+        EXPECT_FALSE(queryWeaponSalvage(profile, content, gun).canCommit);
+
+        ASSERT_TRUE(executeWeaponAmmo(profile, content, UnloadMagazineCommand{mag, stash},
+                                      {profile.revision, "unload"}).succeeded);
+        ASSERT_EQ(magazineRoundCount(profile, mag), 0U);
+        sellOnce(mag);
+        const FireWeaponCommand last{gun, 9999U, 0U, EmptyChamberPolicy::RequireExplicitChamber};
+        if (relief)
+        {
+            // A broken gun can be serviced without deleting the protected chambered round.
+            profile.assets.findMutable(gun)->currentDurability = 0;
+            profile.currency = 100000U;
+            EXPECT_EQ(queryFireWeapon(profile, content, last).result, WeaponAmmoResult::Broken);
+            expectProtected(gun);
+            ASSERT_TRUE(executeGunsmithMaintenance(profile, content, {gun},
+                                                   {profile.revision, "repair"}).succeeded);
+            ASSERT_TRUE(profile.assets.find(gun)->chamberedRound);
+            EXPECT_TRUE(profile.assets.find(gun)->chamberedRound->reliefBatchId);
+        }
+        ASSERT_EQ(queryFireWeapon(profile, content, last).result, WeaponAmmoResult::Fired);
+        ASSERT_EQ(executeFireWeapon(profile, content, last, {profile.revision, "fire"}).result,
+                  WeaponAmmoResult::Fired);
+        ASSERT_FALSE(profile.assets.find(gun)->chamberedRound);
+        sellOnce(gun);
+        EXPECT_TRUE(validateProfileState(profile, content).valid);
+    }
 }
 
 TEST(EconomyDomainTest, LoadedAndChamberedRoundsCountTowardRaidCapability)

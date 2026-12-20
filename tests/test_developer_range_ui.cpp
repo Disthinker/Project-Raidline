@@ -15,6 +15,23 @@
 #include <vector>
 
 struct DeveloperRangeUiTestAccess {
+    static void primeDamageAndPose(App &app) {
+        app.playerDamageFeedbackRemaining_ = .28F;
+        app.lastIncomingDamageReducedByArmor_ = true;
+        AuthoredWeaponPoseInput idle;
+        idle.active = {71, AuthoredGunKind::Rifle};
+        app.playerWeaponPose_.update(idle, .6F);
+        ASSERT_EQ(app.playerWeaponPose_.frame().bodyIndex, 2U);
+    }
+    static void expectFeedback(const App &app, bool retained) {
+        EXPECT_FLOAT_EQ(app.playerDamageFeedbackRemaining_, retained ? .28F : 0.F);
+        EXPECT_EQ(app.lastIncomingDamageReducedByArmor_, retained);
+        EXPECT_EQ(app.playerWeaponPose_.frame().bodyIndex, retained ? 2U : 0U);
+    }
+    static void menu(App &app, MainMenuCommand command) {
+        app.handleMainMenuCommand(command);
+    }
+    static TownSupplyWeather &weather(App &app) { return app.townSupplyWeather_; }
     static void verifyPackagedStartup() {
         App app;
         ASSERT_TRUE(app.initialize("lighting-console-v6"));
@@ -318,6 +335,44 @@ protected:
 };
 }
 
+TEST(AppProfileLifecycleTest, ReloadAndNewGameReanchorShopWeatherAtTheSameSurveyMinute)
+{
+    raidline::test::TemporaryDirectory temp;
+    temp.claim("raidline-profile-weather-", "same-minute");
+    auto app = std::make_unique<App>();
+    auto &flow = Access::flow(*app);
+    flow.configurePersistence(temp.path());
+    Access::menu(*app, MainMenuCommand::NewGame);
+    ASSERT_EQ(flow.state(), GameFlowState::Base);
+    const auto minute = flow.gameSession().profile().worldClock.elapsedWorldMinutes;
+    auto &weather = Access::weather(*app);
+    for (const auto command : {MainMenuCommand::Continue, MainMenuCommand::NewGame}) {
+        // During the founding survey world minutes are frozen, but weather runs.
+        weather.advance(20.F, minute, true);
+        ASSERT_GT(weather.rain(), 0.F);
+        ASSERT_EQ(weather.frame(), -1);
+        const float wet = weather.rain();
+        ASSERT_TRUE(flow.returnToMainMenu());
+        if (command == MainMenuCommand::NewGame) {
+            Access::menu(*app, command);
+            ASSERT_EQ(flow.state(), GameFlowState::MainMenu);
+            EXPECT_FLOAT_EQ(weather.rain(), wet); // No replacement on the overwrite prompt.
+        }
+        Access::menu(*app, command);
+        ASSERT_EQ(flow.state(), GameFlowState::Base);
+        ASSERT_EQ(flow.gameSession().profile().worldClock.elapsedWorldMinutes, minute);
+        EXPECT_FLOAT_EQ(weather.rain(), 0.F);
+        TownSupplyWeather fresh;
+        for (const bool inHall : {true, false, true}) {
+            const auto actual = weather.advance(.25F, minute, inHall);
+            const auto expected = fresh.advance(.25F, minute, inHall);
+            EXPECT_EQ(actual.id, expected.id);
+            EXPECT_EQ(weather.frame(), fresh.frame());
+            EXPECT_FLOAT_EQ(weather.rain(), fresh.rain());
+        }
+    }
+}
+
 TEST_F(DeveloperRangeUiTest, ActualPanelTextContrastsWithBackgroundAndButtons)
 {
     surface = SDL_CreateSurface(1280, 720, SDL_PIXELFORMAT_RGBA32);
@@ -354,6 +409,36 @@ void clickLighting(App &app, LightingConsoleAction action)
     ASSERT_TRUE(SDL_PushEvent(&event));
     Access::events(app);
 }
+}
+
+TEST(LightingConsoleUiTest, NewRaidAndInPlaceResetDiscardOldFeedbackButOpeningPanelDoesNot)
+{
+    ASSERT_TRUE(SDL_Init(SDL_INIT_EVENTS));
+    struct SdlLifetime { ~SdlLifetime() { SDL_Quit(); } } sdl;
+    raidline::test::TemporaryDirectory temp;
+    temp.claim("raidline-lighting-ui-", "feedback-lifetime");
+    const auto profile = temp.path() / "test-profiles" / "lighting-console-v6";
+    std::filesystem::create_directories(profile);
+    auto app = std::make_unique<App>();
+    Access::lightingTrial(*app, profile);
+    const auto openPanel = [&] {
+        key(SDL_SCANCODE_F8);
+        Access::events(*app);
+        ASSERT_TRUE(Access::open(*app));
+    };
+    // Old feedback can survive a terminal hit while outside the Raid update loop.
+    Access::primeDamageAndPose(*app);
+    openPanel();
+    clickLighting(*app, LightingConsoleAction::Night);
+    ASSERT_EQ(Access::flow(*app).state(), GameFlowState::Raid);
+    Access::expectFeedback(*app, false);
+    Access::primeDamageAndPose(*app);
+    openPanel();
+    Access::expectFeedback(*app, true);
+    clickLighting(*app, LightingConsoleAction::Reset);
+    ASSERT_EQ(Access::flow(*app).state(), GameFlowState::Raid);
+    ASSERT_FALSE(Access::open(*app));
+    Access::expectFeedback(*app, false);
 }
 
 TEST(LightingConsoleUiTest, ColdMenuF8SwitchesScenesResetsDoorAndLeavesProfileEmpty)

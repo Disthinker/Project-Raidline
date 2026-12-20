@@ -154,7 +154,7 @@ void App::renderBaseOutdoorGeometry(Rect visible, bool terrainOnly)
     {
         // The fixed town paints its patrol car with the station art. Keep
         // the original prop for collision, observation and the tactical map.
-        if (layout.layoutVersion==kFixedHomeTownLayout && prop.kind==RaidOutdoorPropKind::Car &&
+        if (layout.layoutVersion==kFixedHomeTownLayout && isStationPatrolCar(prop) &&
             survivalArt_) continue;
         const SDL_FRect bounds{prop.bounds.position.x, prop.bounds.position.y,
                                prop.bounds.size.x, prop.bounds.size.y};
@@ -294,7 +294,8 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
         const auto field = playerVisibilityField(observation.observer, world.weaponAimWorldPosition(),
             world.playerFacingDirection(), brightness, world.weaponLightReach(), geometry.allBlockerBounds());
         raidVisibilityV6_.prepare(field, geometry, observation.smoke, brightness, visible,
-                                  observation.geometryRevision, observation.spaceId.value(), world.townRoom());
+                                  observation.geometryRevision, observation.spaceId.value(), world.townRoom(),
+                                  observation.illumination);
         if (const auto *inside=world.townRoom()) {
             if (inside->id=="food")
                 townSupplyArt_.receivers(raidVisibilityV6_,gameSession_.profile().homeFounding.town.supply,observation.observer);
@@ -607,7 +608,12 @@ void App::renderBaseWorld()
         static_cast<int>(std::ceil(worldSize.y))};
     static_cast<void>(SDL_SetRenderViewport(renderer_, &worldViewport));
 
-    const Rect sceneBounds{camera, {screen.x / zoom, screen.y / zoom}};
+    // Information pixels and their observation mask share SDL's committed
+    // integer viewport, including the displacement on a firing frame.
+    const Vec2 sceneOrigin = observationLayer
+        ? Vec2{-static_cast<float>(worldViewport.x), -static_cast<float>(worldViewport.y)}
+        : camera;
+    const Rect sceneBounds{sceneOrigin, {screen.x / zoom, screen.y / zoom}};
     if (observationLayer)
     {
         // Terrain stays readable outside the exact information clip.
@@ -628,7 +634,7 @@ void App::renderBaseWorld()
     if(observationLayer) {
         SDL_SetRenderTarget(renderer_,sceneTarget);
         SDL_SetRenderViewport(renderer_,nullptr);SDL_SetRenderScale(renderer_,1,1);
-        const Rect visible{camera,{static_cast<float>(kWindowWidth),static_cast<float>(kWindowHeight)}};
+        const auto &visible = sceneBounds;
         const auto paintVisibility=[&](const RaidVisibilityProjection &view) {
             if(!view.valid)return;
             std::vector<SDL_Vertex> vertices;
@@ -637,7 +643,7 @@ void App::renderBaseWorld()
                     view.boundary[(i+1)%view.boundary.size()],visible);
                 for(std::size_t j=1;j+1<polygon.size();++j)
                     for(const auto point:{polygon[0],polygon[j],polygon[j+1]}) {
-                        const SDL_FPoint screen{point.x-camera.x,point.y-camera.y};
+                        const SDL_FPoint screen{point.x-sceneOrigin.x,point.y-sceneOrigin.y};
                         vertices.push_back({screen,{1,1,1,1},
                             {screen.x/kWindowWidth,screen.y/kWindowHeight}});
                     }
@@ -650,7 +656,7 @@ void App::renderBaseWorld()
         std::vector<SDL_Vertex> litVertices;
         for (const auto &triangle : clipUiIlluminatedObservation(observation, visible)) {
             for (const auto point : triangle) {
-                const SDL_FPoint pixel{point.x - camera.x, point.y - camera.y};
+                const SDL_FPoint pixel{point.x - sceneOrigin.x, point.y - sceneOrigin.y};
                 litVertices.push_back({pixel, {1,1,1,1}, {pixel.x / kWindowWidth, pixel.y / kWindowHeight}});
             }
         }

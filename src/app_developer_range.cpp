@@ -311,20 +311,13 @@ void App::handleLightingConsoleClick(MousePosition position)
         isDeveloperIgnitionPreset(preset)) ? 0.94F :
         *preset == DeveloperLightingPreset::Night ? 0.25F :
         *preset == DeveloperLightingPreset::SmokeRoom ? 0.55F : 0.07F;
-    muzzleVfx_.clear();
-    decorativeSmoke_.clear();
-    explosionSmoke_.clear();
-    ignition_.clear();
-    fireBottle_.clear();
-    flare_.clear();
-    hybridGroundFire_.clear();
     developerFireCount_=0;
-    fieldPixelEffects_.clear();
-    clearRaidEnvironment();
-    clearRaidSmokePresentation();
-    raidBloodVfx_.clear();
     gunsmithArt_.invalidateProfileCache();
-    currentMuzzle_.reset();
+    // F8 can replace a Raid with another Raid without visiting the menu.
+    // Invalidate the old pose owner and run the normal scene boundary now,
+    // before either view can sample the new session. No simulation time passes.
+    poseScene_ = GameFlowState::MainMenu;
+    samplePlayerWeaponPose({}, 0.F);
     const auto &weapons=muzzleCalibrationWeapons();
     const ItemDefinitionId starterId{(isDeveloperImpactPreset(preset) || preset == DeveloperLightingPreset::FourEffects) ? "item.weapon.mp5" : "item.weapon.rifle_5_45_service"};
     const auto starter=std::find(weapons.begin(),weapons.end(),starterId);

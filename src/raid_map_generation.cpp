@@ -477,7 +477,7 @@ std::optional<Cell> cellForPoint(
                  static_cast<std::uint32_t>((point.y - origin.y) / height))};
 }
 
-std::vector<bool> reachableLayoutCells(
+std::vector<std::uint8_t> reachableLayoutCells(
     const MapDefinition &map,
     const RaidGeneratedMapLayout &layout,
     Vec2 playerSpawn)
@@ -489,7 +489,7 @@ std::vector<bool> reachableLayoutCells(
     }
     const std::size_t cellCount = static_cast<std::size_t>(
         definition.columns) * definition.rows;
-    std::vector<bool> blocked(cellCount, false);
+    std::vector<std::uint8_t> blocked(cellCount, 0U);
     const float width = map.walkableBounds.size.x /
         static_cast<float>(definition.columns);
     const float height = map.walkableBounds.size.y /
@@ -554,34 +554,36 @@ std::vector<bool> reachableLayoutCells(
     {
         return {};
     }
-    std::vector<bool> visited(cellCount, false);
-    std::queue<Cell> open;
-    visited[startIndex] = true;
-    open.push(*start);
-    constexpr int offsets[4][2]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-    while (!open.empty())
+    // Mark on enqueue, so each cell needs at most one slot. Keep the same
+    // right, left, down, up traversal without bit proxies or deque blocks.
+    std::vector<std::uint8_t> visited(cellCount, 0U);
+    std::vector<std::size_t> pending(cellCount);
+    const auto *walls = blocked.data();
+    auto *seen = visited.data();
+    auto *fifo = pending.data();
+    const std::size_t columns = definition.columns;
+    std::size_t count{};
+    const auto visit = [&](std::size_t index)
     {
-        const Cell current = open.front();
-        open.pop();
-        for (const auto &offset : offsets)
+        if (!walls[index] && !seen[index])
         {
-            const int column = static_cast<int>(current.column) + offset[0];
-            const int row = static_cast<int>(current.row) + offset[1];
-            if (column < 0 || row < 0 ||
-                column >= static_cast<int>(definition.columns) ||
-                row >= static_cast<int>(definition.rows))
-            {
-                continue;
-            }
-            const std::size_t index = static_cast<std::size_t>(row) *
-                definition.columns + static_cast<std::size_t>(column);
-            if (!blocked[index] && !visited[index])
-            {
-                visited[index] = true;
-                open.push(Cell{static_cast<std::uint32_t>(column),
-                               static_cast<std::uint32_t>(row)});
-            }
+            seen[index] = 1U;
+            fifo[count++] = index;
         }
+    };
+    visit(startIndex);
+    for (std::size_t head{}; head < count; ++head)
+    {
+        const std::size_t index = fifo[head];
+        const std::size_t column = index % columns;
+        if (column + 1U < columns)
+            visit(index + 1U);
+        if (column > 0U)
+            visit(index - 1U);
+        if (index < cellCount - columns)
+            visit(index + columns);
+        if (index >= columns)
+            visit(index - columns);
     }
 
     return visited;
@@ -1344,8 +1346,14 @@ void connectPointToRoad(
         traceRoad(roads, definition, {nx, y, nx, ny, kind});
         return;
     }
-    if (usesHospitalOutdoorPlan(map) && roads.ranks[cellIndex(definition, start.column, start.row)] != 0U)
+    if (roads.ranks[cellIndex(definition, start.column, start.row)] != 0U)
+    {
+        // A distance of zero has a unique winner. Legacy roads still paint
+        // the full access width at that point, even without a new segment.
+        if (!usesHospitalOutdoorPlan(map))
+            paintRoadWidth(roads, definition, start, start, kind, 2U);
         return;
+    }
     Cell nearest = start;
     std::uint32_t nearestDistance =
         std::numeric_limits<std::uint32_t>::max();

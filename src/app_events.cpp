@@ -211,6 +211,9 @@ void App::processEvents()
     SDL_Event event;
     while (SDL_PollEvent(&event))
     {
+        if (!windowHasInputFocus_ &&
+            (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN))
+            continue;
         const auto viewport=windowUiViewport();
         if(event.type==SDL_EVENT_MOUSE_MOTION) {
             const auto point=viewport.toLogical({event.motion.x,event.motion.y});
@@ -263,7 +266,10 @@ void App::processEvents()
             if (deploymentUi_.confirmationKey) deploymentWarningArmed_ = false;
             deploymentUi_.confirmationKey.reset();
         }
-        if (routeNeeds(event)) continue;
+        if (routeNeeds(event)) {
+            input_.releaseForUi(event);
+            continue;
+        }
         if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && windowHasInputFocus_ &&
             fieldKit_ && (fieldKitPageOpen() || raidFieldKitOpen()) && !pauseMenu_.isOpen() && !profileDetailsAsset_ &&
             !profileContextMenu_ && !inventoryWeaponComponentsOpen_ && !uiPointerPressed_ &&
@@ -285,10 +291,15 @@ void App::processEvents()
         if (queueDeploymentKey(event)) continue;
         // Dispatch in the same queue as clicks so a digit or Return is applied to
         // the right dialog. Tab and Escape must not also open a game overlay.
-        if (event.type == SDL_EVENT_KEY_DOWN && merchantReady_ && !merchantServices_ &&
+        if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) &&
+            merchantReady_ && !merchantServices_ &&
             gameFlow_.state() == GameFlowState::Base && gameFlow_.activeBaseFacility() == BaseFacilityKind::Supply &&
             !weaponComponentsOpen_ && !inventoryOverlayState_.isOpen() && !pauseMenu_.isOpen() &&
             !baseSiegeWarningVisible() && !developerWeaponPanelOpen_ && windowHasInputFocus_) {
+            if (event.type == SDL_EVENT_KEY_UP) {
+                input_.releaseForUi(event);
+                continue;
+            }
             if (!pendingInventoryBarrierAction_ && !profileUiBusy()) {
                 const auto code = SDL_GetKeyFromScancode(event.key.scancode, SDL_KMOD_NONE, false);
                 const bool shift = (event.key.mod & SDL_KMOD_SHIFT) != 0;

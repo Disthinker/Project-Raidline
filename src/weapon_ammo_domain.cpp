@@ -1,6 +1,6 @@
 #include "weapon_ammo_domain.h"
 
-#include "lost_raid_domain.h"
+#include "inventory_ownership.h"
 
 #include <algorithm>
 #include <cmath>
@@ -331,11 +331,23 @@ WeaponAmmoReceipt applyChamber(
             WeaponAmmoResult::Chambered, std::nullopt};
 }
 
-bool weaponStoredInDroppedBackpack(const ProfileState &profile, const AssetRecord &weapon) noexcept
+// Ammo commands have no scene-container or recovery access token. Validate
+// ownership on the full graph before a preview builds its reduced candidate.
+// Equipped roots are the hot path for shooting and cannot be inside a container.
+const char *ammoAccessError(const ProfileState &profile, AssetInstanceId id)
 {
-    const auto *stored = std::get_if<StoredAssetLocation>(&weapon.location);
-    return stored && stored->container.kind == ProfileContainerKind::AssetCompartment &&
-        raidDroppedBackpackRoot(profile, stored->container.ownerAssetId).has_value();
+    const auto *asset = profile.assets.find(id);
+    if (!asset || std::holds_alternative<EquippedAssetLocation>(asset->location)) return nullptr;
+    if (assetAwaitingRecovery(profile, id))
+        return "lost Raid assets require a recovery transaction";
+    if (const auto &raid = profile.pendingRaid)
+    {
+        if (raid->backpackRecoveryEnabled && raidDroppedBackpackRoot(profile, id))
+            return "PICK UP BACKPACK FIRST";
+        if (raidSceneContainerRoot(profile, id))
+            return "take the item from the scene container first";
+    }
+    return nullptr;
 }
 
 WeaponAmmoReceipt applyFire(
@@ -352,11 +364,8 @@ WeaponAmmoReceipt applyFire(
         return failure(DomainErrorCode::MissingAsset,
                        "weapon does not exist", candidate.revision);
     }
-    if (std::holds_alternative<LostRaidAssetLocation>(weapon->location))
-        return failure(DomainErrorCode::IllegalDestination,
-            "lost Raid assets require a recovery transaction", candidate.revision);
-    if (weaponStoredInDroppedBackpack(candidate, *weapon))
-        return failure(DomainErrorCode::IllegalDestination, "PICK UP BACKPACK FIRST", candidate.revision);
+    if (const char *error = ammoAccessError(candidate, command.weaponAssetId))
+        return failure(DomainErrorCode::IllegalDestination, error, candidate.revision);
     const ItemDefinition &definition = content.item(weapon->definitionId);
     if (definition.category != ItemCategory::Weapon ||
         definition.compatibleMagazineDefinitionIds.empty() ||
@@ -495,11 +504,8 @@ WeaponAmmoReceipt inspectFire(
         return failure(DomainErrorCode::MissingAsset,
                        "weapon does not exist", profile.revision);
     }
-    if (std::holds_alternative<LostRaidAssetLocation>(weapon->location))
-        return failure(DomainErrorCode::IllegalDestination,
-            "lost Raid assets require a recovery transaction", profile.revision);
-    if (weaponStoredInDroppedBackpack(profile, *weapon))
-        return failure(DomainErrorCode::IllegalDestination, "PICK UP BACKPACK FIRST", profile.revision);
+    if (const char *error = ammoAccessError(profile, command.weaponAssetId))
+        return failure(DomainErrorCode::IllegalDestination, error, profile.revision);
     const ItemDefinition &definition = content.item(weapon->definitionId);
     if (definition.category != ItemCategory::Weapon ||
         definition.compatibleMagazineDefinitionIds.empty() ||
@@ -685,64 +691,28 @@ WeaponAmmoReceipt inspectSetMode(const ProfileState &profile, const ContentRegis
             WeaponAmmoResult::FireModeChanged, std::nullopt};
 }
 
-bool ammunitionCommandUsesDroppedBackpack(
-    const ProfileState &profile, const WeaponAmmoCommand &command) noexcept
+const char *ammoAccessError(const ProfileState &profile, const WeaponAmmoCommand &command)
 {
-    if (!profile.pendingRaid || !profile.pendingRaid->backpackRecoveryEnabled)
-        return false;
-
-    const auto storedInDroppedPack = [&](AssetInstanceId id) {
-        return raidDroppedBackpackRoot(profile, id).has_value();
+    const auto destinationError = [&](ProfileContainerId container) -> const char * {
+        if (container.kind != ProfileContainerKind::AssetCompartment) return nullptr;
+        const auto &raid = profile.pendingRaid;
+        if (raid && raid->selfRecovery && raid->selfRecovery->pursuit &&
+            container.ownerAssetId == raid->selfRecovery->pursuit->corpseAssetId)
+            return "lost Raid assets require a recovery transaction";
+        return ammoAccessError(profile, container.ownerAssetId);
     };
-    const auto usesDestination = [&](ProfileContainerId destination) {
-        return destination.kind == ProfileContainerKind::AssetCompartment &&
-            storedInDroppedPack(destination.ownerAssetId);
-    };
-    return std::visit([&](const auto &typed) {
-        bool blocked{};
-        if constexpr (requires { typed.weaponAssetId; })
-            blocked = blocked || storedInDroppedPack(typed.weaponAssetId);
-        if constexpr (requires { typed.magazineAssetId; })
-            blocked = blocked || storedInDroppedPack(typed.magazineAssetId);
-        if constexpr (requires { typed.ammunitionAssetId; })
-            blocked = blocked || storedInDroppedPack(typed.ammunitionAssetId);
-        if constexpr (requires { typed.destination.kind; })
-            blocked = blocked || usesDestination(typed.destination);
-        if constexpr (requires { typed.destination.container; })
-            blocked = blocked || usesDestination(typed.destination.container);
-        return blocked;
-    }, command);
-}
-
-bool ammunitionCommandTouchesPursuitRecovery(
-    const ProfileState &profile, const WeaponAmmoCommand &command) noexcept
-{
-    if (!profile.pendingRaid || !profile.pendingRaid->selfRecovery)
-        return false;
-    const auto &pursuit = profile.pendingRaid->selfRecovery->pursuit;
-    if (!pursuit)
-        return false;
-
-    const auto isLost = [&](AssetInstanceId id) {
-        return lostRaidRecordForAsset(profile, id).has_value();
-    };
-    const auto usesDestination = [&](ProfileContainerId destination) {
-        return destination.kind == ProfileContainerKind::AssetCompartment &&
-            (destination.ownerAssetId == pursuit->corpseAssetId || isLost(destination.ownerAssetId));
-    };
-    return std::visit([&](const auto &typed) {
-        bool blocked{};
-        if constexpr (requires { typed.weaponAssetId; })
-            blocked = blocked || isLost(typed.weaponAssetId);
-        if constexpr (requires { typed.magazineAssetId; })
-            blocked = blocked || isLost(typed.magazineAssetId);
-        if constexpr (requires { typed.ammunitionAssetId; })
-            blocked = blocked || isLost(typed.ammunitionAssetId);
-        if constexpr (requires { typed.destination.kind; })
-            blocked = blocked || usesDestination(typed.destination);
-        if constexpr (requires { typed.destination.container; })
-            blocked = blocked || usesDestination(typed.destination.container);
-        return blocked;
+    return std::visit([&](const auto &value) -> const char * {
+        if constexpr (requires { value.weaponAssetId; })
+            if (const auto *error = ammoAccessError(profile, value.weaponAssetId)) return error;
+        if constexpr (requires { value.magazineAssetId; })
+            if (const auto *error = ammoAccessError(profile, value.magazineAssetId)) return error;
+        if constexpr (requires { value.ammunitionAssetId; })
+            if (const auto *error = ammoAccessError(profile, value.ammunitionAssetId)) return error;
+        if constexpr (requires { value.destination.kind; })
+            return destinationError(value.destination);
+        if constexpr (requires { value.destination.container; })
+            return destinationError(value.destination.container);
+        return nullptr;
     }, command);
 }
 
@@ -817,12 +787,8 @@ WeaponAmmoPlan queryWeaponAmmo(
     const ContentRegistry &content,
     const WeaponAmmoCommand &command)
 {
-    if (ammunitionCommandUsesDroppedBackpack(profile, command))
-        return {false, DomainErrorCode::IllegalDestination, "PICK UP BACKPACK FIRST",
-                profile.revision, WeaponAmmoResult::Dry};
-    if (ammunitionCommandTouchesPursuitRecovery(profile, command))
-        return {false, DomainErrorCode::IllegalDestination,
-            "lost Raid assets require a recovery transaction", profile.revision, WeaponAmmoResult::Dry};
+    if (const auto *error = ammoAccessError(profile, command))
+        return {false, DomainErrorCode::IllegalDestination, error, profile.revision, WeaponAmmoResult::Dry};
     if (const auto *mode = std::get_if<SetWeaponFireModeCommand>(&command))
     {
         const auto receipt = inspectSetMode(profile, content, *mode);
@@ -869,11 +835,8 @@ WeaponAmmoReceipt executeWeaponAmmo(
                        "profile revision cannot advance", profile.revision);
     }
 
-    if (ammunitionCommandUsesDroppedBackpack(profile, command))
-        return failure(DomainErrorCode::IllegalDestination, "PICK UP BACKPACK FIRST", profile.revision);
-    if (ammunitionCommandTouchesPursuitRecovery(profile, command))
-        return failure(DomainErrorCode::IllegalDestination,
-            "lost Raid assets require a recovery transaction", profile.revision);
+    if (const auto *error = ammoAccessError(profile, command))
+        return failure(DomainErrorCode::IllegalDestination, error, profile.revision);
     if (const auto *mode = std::get_if<SetWeaponFireModeCommand>(&command))
     {
         auto receipt = inspectSetMode(profile, content, *mode);

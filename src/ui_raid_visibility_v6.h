@@ -11,10 +11,12 @@
 #include <string_view>
 #include <optional>
 #include <map>
+#include <memory>
 
 // All visibility here is presentation. The current simulation still decides
 // what an interaction can target and which actors are observable.
 struct HomeTownRoom;
+class RaidIlluminatedObservation;
 class UiRaidVisibilityV6
 {
 public:
@@ -22,7 +24,8 @@ public:
 
     void prepare(const UiVisibilityField &, const RaidSpaceBlockerIndex &, RaidSmokeSight,
                  float brightness, Rect visible, std::uint64_t revision, std::string_view space,
-                 const HomeTownRoom *townRoom = nullptr);
+                 const HomeTownRoom *townRoom = nullptr,
+                 std::shared_ptr<const RaidIlluminatedObservation> illumination = {});
     // Supply front-to-back ownership in painting order, once per prepare().
     void receiver(std::size_t wall,std::span<const SDL_Rect> runs);
     void drawVeil(SDL_Renderer *);
@@ -43,6 +46,7 @@ public:
 
 private:
     [[nodiscard]] bool rayClear(Vec2 from, Vec2 to) const noexcept;
+    [[nodiscard]] UiItemExposure lightExposure(Vec2 point) const noexcept;
     void rebuildOutline();
 
     // Hard occluders stay in the ray index. Each exposed far edge of a
@@ -64,6 +68,7 @@ private:
     UiVisibilityField field_{};
     const RaidSpaceBlockerIndex *blockers_{};
     RaidSmokeSight smoke_{};
+    std::shared_ptr<const RaidIlluminatedObservation> illumination_;
     Rect visible_{};
     float shade_{};
     std::uint64_t revision_{};

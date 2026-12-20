@@ -1,39 +1,16 @@
 #pragma once
 
+#include "base_emergency_power_contract.h"
 #include "base_morale_domain.h"
 
 inline constexpr std::uint32_t kBaseEmergencyPowerBatchMinutes = 180U;
 inline constexpr std::uint32_t kBaseEmergencyPowerThreatPeriodMinutes = 60U;
-
-struct StartBaseEmergencyPowerCommand
-{
-    BaseEmergencyPowerTarget target{};
-    AssetInstanceId fuelAssetId{};
-    BaseServiceJobId jobId{};
-};
-
-struct PauseBaseEmergencyPowerCommand {};
-struct ResumeBaseEmergencyPowerCommand { BaseServiceJobId jobId{}; };
-
-using BaseEmergencyPowerCommand = std::variant<
-    StartBaseEmergencyPowerCommand,
-    PauseBaseEmergencyPowerCommand,
-    ResumeBaseEmergencyPowerCommand>;
 
 struct BaseEmergencyPowerPlan
 {
     bool canCommit{};
     DomainErrorCode error{DomainErrorCode::None};
     std::string message;
-};
-
-struct BaseEmergencyPowerReceipt
-{
-    bool succeeded{};
-    bool alreadyCommitted{};
-    DomainErrorCode error{DomainErrorCode::None};
-    std::string message;
-    ProfileRevision revision{};
 };
 
 [[nodiscard]] BaseEmergencyPowerPlan queryBaseEmergencyPower(
@@ -60,6 +37,7 @@ struct BaseWorldWorkAdvanceResult
     BaseConstructionAdvanceResult construction;
     BaseManufacturingAdvanceResult manufacturing;
     ResidentTreatmentAdvanceResult residentTreatment;
+    bool recoveryBecameReady{};
 };
 
 // Called after the owned world clock advances. The original construction and

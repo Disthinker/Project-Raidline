@@ -8,6 +8,11 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <fstream>
+#include <cstring>
+
+namespace {
+Vec2 streetOrigin(Vec2 door) { return {door.x,door.y-58}; }
+}
 
 bool TownSurvivalArt::load(SDL_Renderer *renderer,const std::filesystem::path &root)
 {
@@ -19,9 +24,20 @@ bool TownSurvivalArt::load(SDL_Renderer *renderer,const std::filesystem::path &r
         if (!raw || raw->w*2!=layer.bounds.w || raw->h*2!=layer.bounds.h) return false;
         layer.image=Image(SDL_CreateTextureFromSurface(renderer,raw.get()),SDL_DestroyTexture);
         if (!layer.image || !SDL_SetTextureScaleMode(layer.image.get(),SDL_SCALEMODE_NEAREST)) return false;
-        if (!layer.depth) return true;
+        if (!layer.depth && !layer.cutout) return true;
         Surface surface{SDL_ConvertSurface(raw.get(),SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface};
         if (!surface) return false;
+        if (layer.cutout) {
+            auto &cut=*layer.cutout;
+            cut.texture=Image(SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA32,
+                SDL_TEXTUREACCESS_STREAMING,surface->w,surface->h),SDL_DestroyTexture);
+            if (!cut.texture || !SDL_SetTextureScaleMode(cut.texture.get(),SDL_SCALEMODE_NEAREST) ||
+                !SDL_SetTextureBlendMode(cut.texture.get(),SDL_BLENDMODE_BLEND)) return false;
+            cut.pixels.resize(surface->w*surface->h);
+            for(int y=0;y<surface->h;++y)
+                std::memcpy(cut.pixels.data()+y*surface->w,
+                    static_cast<const Uint8 *>(surface->pixels)+y*surface->pitch,surface->w*4);
+        }
         for (int y=0; y<surface->h; ++y) {
             const auto row=static_cast<const Uint8 *>(surface->pixels)+y*surface->pitch;
             for (int x=0;x<surface->w;) {
@@ -67,6 +83,30 @@ bool TownSurvivalArt::load(SDL_Renderer *renderer,const std::filesystem::path &r
                 if(b.position.x!=2*foot[0] || b.position.y!=2*foot[1] ||
                    b.size.x!=2*foot[2] || b.size.y!=2*foot[3]) return false;
             }
+            const auto addStreetLayer=[&](const Json &detail,const std::filesystem::path &folder,int anchorX) {
+                auto &layer=record.apron.emplace_back();
+                const auto b=detail.at("draw").get<std::array<int,4>>();
+                layer.bounds={2.F*(b[0]-anchorX),2.F*(b[1]-214),2.F*b[2],2.F*b[3]};
+                const int sortY=detail.value("sortY",0);
+                if(sortY) {
+                    layer.depth=2*(sortY-214);
+                    layer.cutout=std::make_shared<StreetCutout>();
+                }
+                if(!texture(detail,layer,folder)) return false;
+                if(!sortY) return true;
+                // Store in world coordinates once. All sublayers (including
+                // decals and lights) use the contact row of the same object.
+                const auto origin=streetOrigin(room->doors.front().outdoorPoint);
+                auto bounds=layer.bounds;
+                bounds.x+=origin.x;
+                bounds.y+=origin.y;
+                for(auto &run:layer.mask) {
+                    run.x+=int(origin.x);
+                    run.y+=int(origin.y);
+                }
+                staged.streetMasks_.push_back({bounds,origin.y+layer.depth,std::move(layer.mask)});
+                return true;
+            };
             for (const auto &spec:entry.at("layers")) {
                 auto &layer=record.layers.emplace_back();
                 const auto b=spec.at("draw").get<std::array<int,4>>();
@@ -107,12 +147,8 @@ bool TownSurvivalArt::load(SDL_Renderer *renderer,const std::filesystem::path &r
                 closed.receiver=cabinet.receiver;
                 if (closed.receiver<0 || !texture(locked,closed,base)) return false;
                 std::swap(cabinet,closed); // Default to one closed and five open.
-                for(const auto &detail:entry.at("street")) {
-                    auto &layer=record.apron.emplace_back();
-                    const auto d=detail.at("draw").get<std::array<int,4>>();
-                    layer.bounds={2.F*(d[0]-350),2.F*(d[1]-214),2.F*d[2],2.F*d[3]};
-                    if(!texture(detail,layer,base)) return false;
-                }
+                for(const auto &detail:entry.at("street"))
+                    if(!addStreetLayer(detail,base,350)) return false;
                 continue;
             }
             const auto &front=entry.at("facade");
@@ -120,12 +156,8 @@ bool TownSurvivalArt::load(SDL_Renderer *renderer,const std::filesystem::path &r
             const auto dims=front.at("size").get<std::array<int,2>>();
             record.outside.bounds={-2.F*anchor[0],-2.F*anchor[1],2.F*dims[0],2.F*dims[1]};
             if (!texture(front,record.outside,root)) return false;
-            for (const auto &detail:street.at(id)) {
-                auto &layer=record.apron.emplace_back();
-                const auto b=detail.at("draw").get<std::array<int,4>>();
-                layer.bounds={2.F*(b[0]-320),2.F*(b[1]-214),2.F*b[2],2.F*b[3]};
-                if (!texture(detail,layer,root.parent_path()/"apron")) return false;
-            }
+            for (const auto &detail:street.at(id))
+                if (!addStreetLayer(detail,root.parent_path()/"apron",320)) return false;
         }
         for (const auto &entry:index.at("items")) {
             Layer l;
@@ -141,8 +173,61 @@ bool TownSurvivalArt::load(SDL_Renderer *renderer,const std::filesystem::path &r
     return true;
 }
 
-bool TownSurvivalArt::street(SDL_Renderer *renderer,std::string_view id,Vec2 door) const
+bool TownSurvivalArt::StreetMask::nearPlayer(Vec2 center) const
 {
+    return depth>center.y+kTownSoleY && center.x+192>=bounds.x && center.y+192>=bounds.y &&
+        center.x-192<bounds.x+bounds.w && center.y-192<bounds.y+bounds.h;
+}
+
+bool TownSurvivalArt::nearStreetForeground(Vec2 center) const
+{
+    return std::any_of(streetMasks_.begin(),streetMasks_.end(),
+        [&](const StreetMask &mask){return mask.nearPlayer(center);});
+}
+
+bool TownSurvivalArt::clipStreet(SDL_Renderer *renderer,Vec2 center,
+    const std::function<void()> &sprite,const TownReveal &pose) const
+{
+    return drawTownClipped(renderer,center,sprite,[&](const auto &subtract) {
+        for(const auto &layer:streetMasks_) if(layer.nearPlayer(center))
+            for(const auto &run:layer.runs) subtract(run);
+    },true,&pose);
+}
+
+SDL_Texture *TownSurvivalArt::StreetCutout::apply(const SDL_FRect &dest,const TownFade &fade) const
+{
+    // Every opening is a horizontal run of 2x2 world cells. Apply the
+    // exact same runs as the avatar clip before lighting, never on the HUD.
+    const int width=int(dest.w)/2, height=int(dest.h)/2;
+    const SDL_Rect rect{int(dest.x),int(dest.y),int(dest.w),int(dest.h)};
+    if(std::none_of(fade.holes.begin(),fade.holes.end(),
+                    [&](const SDL_Rect &h){return SDL_HasRectIntersection(&h,&rect);})) return nullptr;
+    void *data{};
+    int pitch{};
+    if(!SDL_LockTexture(texture.get(),nullptr,&data,&pitch)) return nullptr;
+    auto *base=static_cast<Uint8 *>(data);
+    for(int y=0;y<height;++y)
+        std::memcpy(base+y*pitch,pixels.data()+y*width,width*4);
+    for(const auto &h:fade.holes) {
+        const int y=(h.y-int(dest.y))/2;
+        if(y<0 || y>=height) continue;
+        const int x=(h.x-int(dest.x))/2;
+        const int left=std::max(0,x), right=std::min(width,x+h.w/2);
+        if(left<right) std::memset(base+y*pitch+left*4,0,(right-left)*4);
+    }
+    SDL_UnlockTexture(texture.get());
+    return texture.get();
+}
+
+bool TownSurvivalArt::street(SDL_Renderer *renderer,std::string_view id,Vec2 door,const TownFade *fade,float actorY) const
+{
+    const auto origin=streetOrigin(door);
+    const auto image=[&](const Layer &layer,const SDL_FRect &dest) {
+        if(layer.cutout && fade && origin.y+layer.depth>actorY+kTownSoleY) {
+            if(auto *tex=layer.cutout->apply(dest,*fade)) return tex;
+        }
+        return layer.image.get();
+    };
     const bool shop=id=="food";
     auto it=rooms_.find(shop?"tools":id);
     if (it==rooms_.end()) return false;
@@ -151,8 +236,8 @@ bool TownSurvivalArt::street(SDL_Renderer *renderer,std::string_view id,Vec2 doo
         // strip comes from the staged street background, at native scale.
         for(const auto &layer:it->second.apron) {
             auto dest=layer.bounds;
-            dest.x+=door.x;
-            dest.y+=door.y-58;
+            dest.x+=origin.x;
+            dest.y+=origin.y;
             if (&layer==&it->second.apron.front()) {
                 const SDL_FRect src{0,216,640,83};
                 dest.y+=2*src.y;
@@ -163,14 +248,14 @@ bool TownSurvivalArt::street(SDL_Renderer *renderer,std::string_view id,Vec2 doo
                 const SDL_FRect paving{0,240,640,30};
                 const SDL_FRect apron{dest.x,dest.y+dest.h,dest.w,60};
                 if (!SDL_RenderTexture(renderer,layer.image.get(),&paving,&apron)) return false;
-            } else if(!SDL_RenderTexture(renderer,layer.image.get(),nullptr,&dest)) return false;
+            } else if(!SDL_RenderTexture(renderer,image(layer,dest),nullptr,&dest)) return false;
         }
         return true;
     }
     const auto &front=it->second.outside;
     auto rect=front.bounds;
-    rect.x+=door.x;
-    rect.y+=door.y-58;
+    rect.x+=origin.x;
+    rect.y+=origin.y;
     for (const auto &layer:it->second.apron) {
         if (&layer==&it->second.apron.front()) {
             const float width=shop ? 240.F : std::min(344.F,rect.w*.5F+16);
@@ -181,9 +266,9 @@ bool TownSurvivalArt::street(SDL_Renderer *renderer,std::string_view id,Vec2 doo
             if (shop) return false;
         } else {
             auto dest=layer.bounds;
-            dest.x+=door.x;
-            dest.y+=door.y-58;
-            SDL_RenderTexture(renderer,layer.image.get(),nullptr,&dest);
+            dest.x+=origin.x;
+            dest.y+=origin.y;
+            SDL_RenderTexture(renderer,image(layer,dest),nullptr,&dest);
         }
     }
     return SDL_RenderTexture(renderer,front.image.get(),nullptr,&rect);

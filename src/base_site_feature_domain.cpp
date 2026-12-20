@@ -3,7 +3,6 @@
 #include "base_emergency_power_domain.h"
 #include "base_resource_domain.h"
 #include "base_workforce_domain.h"
-#include "recovery_task_domain.h"
 
 #include <algorithm>
 #include <limits>
@@ -202,7 +201,6 @@ BaseSiteFeatureRepairReceipt executeBaseSiteFeatureRepair(
                 profile.revision, plan.siteDefinitionId};
     }
     static_cast<void>(synchronizeBaseWorkThrough(candidate, content, advanced.minutesApplied));
-    static_cast<void>(applyRecoveryTaskThrough(candidate));
     candidate.regionalOperations.baseSites.at(plan.siteDefinitionId)
         .uniqueFeatureRepaired = true;
     candidate.committedTransactions.insert(context.transactionId);

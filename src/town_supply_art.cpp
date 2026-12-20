@@ -549,7 +549,7 @@ bool drawTownClipped(SDL_Renderer *renderer,Vec2 center,const std::function<void
             const bool open=i<cols && blocked[j*cols+i] &&
                 // Keep the contact strip at a planted base only. A lintel
                 // above the actor's center has no ground-contact edge.
-                (posed ? (bottom[i]<=cy*2 || y*2<bottom[i]-6)
+                (posed ? (!avatar->keepContactEdge || bottom[i]<=cy*2 || y*2<bottom[i]-6)
                        : std::abs(x-cx)<16 && std::abs(y-cy)<17) &&
                 vision::reveal(x-cx,y-cy,x,y,posed?35./26.:.8,amount);
             const bool hide=!preparing && posed && !open && i<cols && blocked[j*cols+i];

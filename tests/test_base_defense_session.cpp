@@ -1,4 +1,5 @@
 #include "alpha_content_ids.h"
+#include "game_session_event.h"
 #include "base_siege_domain.h"
 #include "game_flow.h"
 #include "home_founding_domain.h"
@@ -416,6 +417,72 @@ TEST(BaseDefenseSessionTest,
   EXPECT_EQ(flow.baseWorld().playerPosition().y,
             flow.gameSession().profile().activeBaseDefense->playerPosition.y);
   EXPECT_FALSE(flow.gameSession().profile().pendingRaid);
+}
+
+TEST(BaseDefenseSessionTest, LiveOverlaysForwardThrowableAudioExactlyOnce) {
+  enum class View { World, Inventory, Facility };
+  for (const auto view : {View::World, View::Inventory, View::Facility}) {
+    for (const bool grenade : {false, true}) {
+      SCOPED_TRACE(::testing::Message() << "view=" << static_cast<int>(view)
+                                      << " grenade=" << grenade);
+      GameFlow flow;
+      begin(flow);
+      auto &world = flow.baseWorld();
+      auto &session = flow.gameSession();
+      ASSERT_TRUE(world.baseDefenseState());
+      const auto &space = world.activeSpaceId();
+      const auto position = world.playerPosition();
+      const Vec2 origin{position.x + world.playerSize().x * .5F,
+                        position.y + world.playerSize().y * .5F};
+      const Vec2 point{origin.x + (origin.x > world.worldSize().x * .5F ? -300.F : 300.F),
+                       origin.y};
+      // Install an already committed throw 50 ms before its first audible
+      // event. The defense update, including explosion resolution, runs live.
+      const auto &content = publishedContentRegistry();
+      if (grenade) {
+        const auto &use = *content.item(ItemDefinitionId{"item.throwable.frag_grenade_basic"}).grenadeUse;
+        RaidGrenadeRuntime runtime;
+        ASSERT_TRUE(runtime.start({origin, point, space, use, "defense-audio-frag"}));
+        runtime.advance(space, use.flightSeconds + use.fuseSeconds - .05F);
+        ASSERT_TRUE(runtime.fuse());
+        world.commitGrenade(std::move(runtime));
+      } else {
+        const auto &use = *content.item(alpha_content::noiseDecoy).noiseDecoyUse;
+        RaidNoiseDecoyRuntime runtime;
+        ASSERT_TRUE(runtime.start({origin, point, space, use, "defense-audio-decoy"}));
+        runtime.advance(space, use.flightSeconds - .05F);
+        ASSERT_TRUE(runtime.flight());
+        world.commitNoiseDecoy(std::move(runtime));
+      }
+      if (view == View::Facility) {
+        ASSERT_TRUE(flow.openBaseFacilityForManagement(BaseFacilityKind::Supply));
+      }
+      BaseInput input{};
+      input.inventoryOpen = view != View::World;
+      static_cast<void>(session.takePresentationEvents());
+      flow.updateBase(input, .1F);
+      ASSERT_EQ(world.grenadeExplodedLastUpdate(), grenade);
+      ASSERT_EQ(world.noiseDecoy().pulsesLastUpdate(), grenade ? 0U : 1U);
+      const auto events = session.takePresentationEvents();
+      if (view == View::World) {
+        // The normal client path plays the two world facts directly.
+        EXPECT_TRUE(events.empty());
+      } else {
+        EXPECT_EQ(events, std::vector{grenade ? GameSessionPresentationEvent::DefenseGrenadeExplosion
+                                             : GameSessionPresentationEvent::DefenseDecoyPulse});
+      }
+      EXPECT_TRUE(session.takePresentationEvents().empty());
+      // A zero step may leave last-update facts intact. It is never a new pulse.
+      input.inventoryOpen = true;
+      flow.updateBase(input, 0.F);
+      EXPECT_TRUE(session.takePresentationEvents().empty());
+      flow.closeBaseFacility();
+      flow.updateBase({}, .01F);
+      EXPECT_FALSE(world.grenadeExplodedLastUpdate());
+      EXPECT_EQ(world.noiseDecoy().pulsesLastUpdate(), 0U);
+      EXPECT_TRUE(session.takePresentationEvents().empty());
+    }
+  }
 }
 
 TEST(BaseDefenseSessionTest, OpeningFacilityDoesNotFreezeAttack) {

@@ -1,4 +1,5 @@
 #include "home_perimeter_domain.h"
+#include "game_session_event.h"
 #include "game_session.h"
 #include "home_town_progress.h"
 #include "base_world.h"
@@ -52,7 +53,6 @@ bool GameSession::prepareDailyOutingEndCandidate(ProfileState &candidate,BaseWor
         if(candidate.basePlayerEffects)candidate.basePlayerEffects->medical.reset();
     }
     static_cast<void>(synchronizeBaseWorkThrough(candidate, content, result.minutesApplied));
-    static_cast<void>(applyRecoveryTaskThrough(candidate));
     if(!captureBasePlayerEffects(candidate))return false;
     if(rescued && candidate.basePlayerEffects) {
         auto &effects=*candidate.basePlayerEffects;

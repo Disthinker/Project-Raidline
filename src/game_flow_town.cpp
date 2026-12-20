@@ -145,32 +145,31 @@ void GameFlow::switchTownDoor()
         townNotice_=gameSession_.persistenceMessage();
         return;
     }
-    auto old=gameSession_.profile().homeFounding.town;
+    auto target=gameSession_.profile().homeFounding.town;
     const auto *current=baseWorld_.townRoom();
-    old.roomEnemies[current ? std::string(current->id) : "street"]=baseWorld_.townRoomEnemySnapshots();
-    auto target=old;
+    target.roomEnemies[current ? std::string(current->id) : "street"]=baseWorld_.townRoomEnemySnapshots();
     const std::string doorId=std::string(owner->id)+"/"+std::string(door->id);
     target.openedDoors.insert(doorId);
     target.roomId=current ? "" : std::string(owner->id);
     target.playerPosition=current ? door->outdoorPoint : door->insidePoint;
     target.hasPlayerPosition=true;
-    Vec2 previous=centerOf(baseWorld_);
-    const auto previousId=current ? std::string(current->id) : std::string{};
+    // Stage the destination independently. Re-entering the old room on
+    // failed persistence would discard live projectiles, light and AI state.
+    auto staged=baseWorld_;
     const auto nextKey=target.roomId.empty() ? std::string("street") : target.roomId;
     const auto found=target.roomEnemies.find(nextKey);
-    if (target.roomId=="food") baseWorld_.setTownSupplyDoor(target.supply.doorOpen);
+    if (target.roomId=="food") staged.setTownSupplyDoor(target.supply.doorOpen);
     const bool entered=found!=target.roomEnemies.end()
-        ? baseWorld_.setTownRoom(target.roomId,target.playerPosition,found->second,true)
-        : baseWorld_.setTownRoom(target.roomId,target.playerPosition);
+        ? staged.setTownRoom(target.roomId,target.playerPosition,found->second,true)
+        : staged.setTownRoom(target.roomId,target.playerPosition);
     if (!entered) {townNotice_="门口被挡住了";return;}
-    target.roomEnemies[nextKey]=baseWorld_.townRoomEnemySnapshots();
+    target.roomEnemies[nextKey]=staged.townRoomEnemySnapshots();
     const auto saved=gameSession_.saveHomeTownProgress(target);
     if (!saved.succeeded) {
-        if (current) static_cast<void>(baseWorld_.setTownRoom(previousId,previous,old.roomEnemies.at(previousId),true));
-        else static_cast<void>(baseWorld_.setTownRoom({},previous,old.roomEnemies.at("street"),true));
         townNotice_=saved.message;
         return;
     }
+    baseWorld_=std::move(staged);
     cancelTownSupply();
     supplyResolvedShots_.clear();
     townHoldTarget_.clear();townHoldSeconds_=0;

@@ -21,6 +21,109 @@ namespace
     }
 }
 
+// Check the entire dense field against an exhaustive scan of the input
+// rectangles. No spatial index or projection of rectangles onto grid ranges.
+struct RaidSpaceNavigationFieldTestAccess
+{
+    static void compare(Vec2 actor, Vec2 size, float clearance,
+                        const std::vector<BallisticBlocker> &walls)
+    {
+        const auto field = RaidSpaceNavigationField::build(actor, size, walls, clearance);
+        ASSERT_TRUE(field);
+        ASSERT_TRUE(field->usesDenseGrid_);
+        const auto columns = static_cast<std::size_t>(std::floor((size.x - actor.x) / 48.F)) + 1;
+        const auto rows = static_cast<std::size_t>(std::floor((size.y - actor.y) / 48.F)) + 1;
+        ASSERT_EQ(field->denseGridColumns_, columns);
+        ASSERT_EQ(field->denseGridRows_, rows);
+        ASSERT_EQ(field->portalChunkSizeCells_, 16U);
+        ASSERT_EQ(field->portalChunkColumns_, (columns + 15) / 16);
+        ASSERT_EQ(field->portalChunkRows_, (rows + 15) / 16);
+        const auto at = [&](std::size_t i) {
+            return Vec2{actor.x * .5F + float(i % columns) * 48.F,
+                        actor.y * .5F + float(i / columns) * 48.F};
+        };
+        auto expanded = walls;
+        const float dx = actor.x * .5F + clearance, dy = actor.y * .5F + clearance;
+        for (auto &wall : expanded) {
+            wall.bounds.position.x -= dx;
+            wall.bounds.position.y -= dy;
+            wall.bounds.size.x += 2.F * dx;
+            wall.bounds.size.y += 2.F * dy;
+        }
+        std::vector<std::uint8_t> cells(columns * rows, 1), links(cells.size());
+        std::vector<std::uint8_t> portals(((columns + 15) / 16) * ((rows + 15) / 16));
+        for (std::size_t i = 0; i < cells.size(); ++i) {
+            const auto p = at(i);
+            for (const auto &wall : expanded) {
+                const auto &r = wall.bounds;
+                if (p.x > r.position.x + .001F && p.x < r.position.x + r.size.x - .001F &&
+                    p.y > r.position.y + .001F && p.y < r.position.y + r.size.y - .001F) {
+                    cells[i] = 0;
+                    break;
+                }
+            }
+        }
+        const auto chunk = [&](std::size_t i) {
+            return (i / columns / 16) * ((columns + 15) / 16) + (i % columns) / 16;
+        };
+        const auto connect = [&](std::size_t i, std::size_t j, std::uint8_t bit) {
+            if (!cells[i] || !cells[j] || !raidSpaceHasLineOfSight(at(i), at(j), expanded))
+                return;
+            links[i] |= bit;
+            if (chunk(i) != chunk(j)) portals[chunk(i)] |= bit;
+        };
+        for (std::size_t i = 0; i < cells.size(); ++i) {
+            if (i >= columns) connect(i, i - columns, 1);
+            if (i % columns) connect(i, i - 1, 2);
+            if (i % columns + 1 < columns) connect(i, i + 1, 4);
+            if (i + columns < cells.size()) connect(i, i + columns, 8);
+        }
+        EXPECT_EQ(field->denseGridWalkable_, cells);
+        EXPECT_EQ(field->denseGridConnections_, links);
+        EXPECT_EQ(field->portalChunkConnections_, portals);
+    }
+};
+
+TEST(RaidSpaceQueryTest, DenseGridMatchesExhaustiveScanAtOpenFacesAndThinChunkSeams)
+{
+    for (const float offset : {-.002F, -.001F, 0.F, .001F, .002F}) {
+        SCOPED_TRACE(offset);
+        const Vec2 actor{10.5F, 13.25F};
+        // At x=96 the right face expands exactly to the third column.
+        std::vector<BallisticBlocker> walls{
+            {1, {{64.F, 55.F}, {32.F + offset, 164.5F}}},
+            {2, {{202.5F + offset, 40.F}, {1.F, 60.F}}},
+            {3, {{749.75F, -40.F}, {.125F, 980.F}}},
+            {4, {{-40.F, 750.25F}, {980.F, .25F}}},
+            {5, {{30.F, 30.F}, {34.5F, 64.F}}},
+            {6, {{-50.F, -30.F}, {54.5F, 34.25F}}},
+        };
+        // Enter the dense path at exactly 48 obstacles, with overlaps and
+        // off-map geometry that must not affect the rightmost column.
+        for (unsigned i = 6; i < 48; ++i)
+            walls.push_back({i + 1, {{950.F + float(i), 145.F}, {3.F, 900.F}}});
+        RaidSpaceNavigationFieldTestAccess::compare(actor, {829.75F, 849.5F}, 0.F, walls);
+        walls.push_back({49, {{300.F, 405.F}, {257.25F, 35.5F}}});
+        RaidSpaceNavigationFieldTestAccess::compare(actor, {829.75F, 849.5F}, 2.125F, walls);
+    }
+}
+
+TEST(RaidSpaceQueryTest, DenseGridMatchesExhaustiveScanWithOneCellAndPartialLastCells)
+{
+    const Vec2 actor{20.25F, 9.75F};
+    std::vector<BallisticBlocker> walls;
+    for (unsigned i = 0; i < 65; ++i) {
+        walls.push_back({i + 1, {{float(i % 9) * 63.75F + 26.F, float(i % 7) * 87.F + 16.F},
+                                 {.25F, .125F}}});
+    }
+    for (const auto size : {actor, Vec2{68.249F, 560.F}, Vec2{68.25F, 57.75F},
+                            Vec2{600.25F, 9.75F}, Vec2{525.125F, 560.75F}}) {
+        SCOPED_TRACE(size.x);
+        RaidSpaceNavigationFieldTestAccess::compare(actor, size, 2.25F, walls);
+    }
+    EXPECT_FALSE(RaidSpaceNavigationField::build(actor, {20.F, 10.F}, walls));
+}
+
 TEST(RaidSpaceQueryTest, LineOfSightUsesPublishedBlockerInterior)
 {
     const std::vector<BallisticBlocker> blockers{

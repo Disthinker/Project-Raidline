@@ -107,7 +107,7 @@ endfunction()
 
 # A production implementation belongs to exactly one module. Tests link the
 # production modules and never compile a second copy of business source.
-function(raidline_assert_unique_compiled_sources)
+function(raidline_assert_unique_compiled_sources folder)
     set(seen_sources)
     set(seen_owners)
 
@@ -136,7 +136,7 @@ function(raidline_assert_unique_compiled_sources)
                 list(GET seen_owners ${existing_index} existing_owner)
                 message(
                     FATAL_ERROR
-                    "Production source ${source} belongs to both "
+                    "Source ${source} belongs to both "
                     "${existing_owner} and ${target}.")
             endif()
 
@@ -145,46 +145,35 @@ function(raidline_assert_unique_compiled_sources)
         endforeach()
     endforeach()
 
-    file(
-        GLOB absolute_business_sources
-        CONFIGURE_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
-
-    set(all_business_sources)
-    foreach(source IN LISTS absolute_business_sources)
-        file(
-            RELATIVE_PATH
-            source_key
-            "${CMAKE_CURRENT_SOURCE_DIR}"
-            "${source}")
-        string(REPLACE "\\" "/" source_key "${source_key}")
-        list(APPEND all_business_sources "${source_key}")
-    endforeach()
-
-    list(
-        REMOVE_ITEM
-        all_business_sources
-        "src/main.cpp")
+    # Globs are an independent census only. Source membership stays explicit.
+    if(folder STREQUAL "tests")
+        file(GLOB_RECURSE expected_sources RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+            CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp")
+    else()
+        file(GLOB expected_sources RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+            CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+        list(REMOVE_ITEM expected_sources "src/main.cpp")
+    endif()
 
     set(owned_sources ${seen_sources})
-    list(SORT all_business_sources)
+    list(SORT expected_sources)
     list(SORT owned_sources)
 
-    if(NOT all_business_sources STREQUAL owned_sources)
-        set(missing_sources ${all_business_sources})
+    if(NOT expected_sources STREQUAL owned_sources)
+        set(missing_sources ${expected_sources})
         set(unexpected_sources ${owned_sources})
 
         foreach(source IN LISTS owned_sources)
             list(REMOVE_ITEM missing_sources "${source}")
         endforeach()
-        foreach(source IN LISTS all_business_sources)
+        foreach(source IN LISTS expected_sources)
             list(REMOVE_ITEM unexpected_sources "${source}")
         endforeach()
 
         message(
             FATAL_ERROR
-            "Every non-main src/*.cpp must belong to exactly one production "
-            "module. Missing: ${missing_sources}; unexpected: "
+            "Each checked ${folder} source must belong to exactly one target. "
+            "Missing: ${missing_sources}; unexpected: "
             "${unexpected_sources}.")
     endif()
 endfunction()
@@ -275,6 +264,7 @@ add_library(raidline_domain STATIC
     src/base_manufacturing_domain.cpp
     src/base_engineering_training_domain.cpp
     src/base_emergency_power_domain.cpp
+    src/base_emergency_power_contract.h
     src/base_morale_domain.cpp
     src/base_morale_domain.h
     src/base_resident_medical_domain.h
@@ -307,6 +297,7 @@ add_library(raidline_domain STATIC
     src/economy_domain.h
     src/inventory_domain.cpp
     src/inventory_domain.h
+    src/inventory_ownership.h
     src/item_definition.cpp
     src/item_definition.h
     src/item_instance.cpp
@@ -532,6 +523,8 @@ add_library(raidline_services STATIC
     src/game_flow_supply.cpp
     src/game_flow.h
     src/game_session.cpp
+    src/equipment_access.h
+    src/game_session_event.h
     src/game_session_raid_interactions.cpp
     src/raid_search.h
     src/raid_search.cpp
@@ -781,7 +774,7 @@ set(RAIDLINE_PRODUCTION_TARGETS
     raidline_services
     raidline_sdl_client)
 
-raidline_assert_unique_compiled_sources(${RAIDLINE_PRODUCTION_TARGETS})
+raidline_assert_unique_compiled_sources(src ${RAIDLINE_PRODUCTION_TARGETS})
 raidline_assert_no_sdl_includes(raidline_domain)
 raidline_assert_no_sdl_includes(raidline_simulation)
 
@@ -793,7 +786,13 @@ target_link_libraries(Project_Raidline PRIVATE raidline::sdl_client)
 # imported art whose modification time may predate the current executable.
 set(sync_playtest_assets "${CMAKE_CURRENT_BINARY_DIR}/sync-playtest-assets-$<CONFIG>.cmake")
 file(GENERATE OUTPUT "${sync_playtest_assets}" CONTENT
-    "file(GLOB_RECURSE assets LIST_DIRECTORIES false RELATIVE \"${CMAKE_CURRENT_SOURCE_DIR}/assets\" \"${CMAKE_CURRENT_SOURCE_DIR}/assets/*\")
+    "if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
+    execute_process(COMMAND \"${CMAKE_COMMAND}\" -E copy_directory_if_different
+        \"${CMAKE_CURRENT_SOURCE_DIR}/assets\" \"$<TARGET_FILE_DIR:Project_Raidline>/assets\"
+        COMMAND_ERROR_IS_FATAL ANY)
+    return()
+endif()
+file(GLOB_RECURSE assets LIST_DIRECTORIES false RELATIVE \"${CMAKE_CURRENT_SOURCE_DIR}/assets\" \"${CMAKE_CURRENT_SOURCE_DIR}/assets/*\")
 foreach(asset IN LISTS assets)
     configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/assets/\${asset}\" \"$<TARGET_FILE_DIR:Project_Raidline>/assets/\${asset}\" COPYONLY)
 endforeach()
@@ -815,6 +814,7 @@ include(GoogleTest)
 if(MSVC)
     set_property(SOURCE src/save_profile_reader.cpp src/save_profile_writer.cpp APPEND PROPERTY COMPILE_OPTIONS /bigobj)
 endif()
+include(cmake/RaidlineBuildSpeed.cmake)
 include(cmake/RaidlineTests.cmake)
 target_sources(ClientUiTests PRIVATE tests/test_app_home_supply.cpp)
 target_sources(ClientUiTests PRIVATE tests/test_town_armament_search.cpp)
@@ -825,3 +825,7 @@ target_sources(GameAudioTest PRIVATE tests/test_town_supply_sound.cpp)
 target_sources(BaseServiceTests PRIVATE tests/test_home_town_first_supply.cpp tests/test_player_survival.cpp)
 target_sources(BaseSimulationTests PRIVATE tests/test_home_town_supply_space.cpp)
 target_sources(SessionServiceTests PRIVATE tests/test_home_town_supply_flow.cpp)
+
+# Include late additions as well as each group's initial discovery sources.
+get_property(raidline_test_targets DIRECTORY PROPERTY RAIDLINE_TEST_TARGETS)
+raidline_assert_unique_compiled_sources(tests ${raidline_test_targets})

@@ -106,6 +106,29 @@ TEST(UiMerchantProjectionTest, MissingPackThenEquippedPackUsesSourcePositionsAnd
     EXPECT_EQ(stash.items[0].price, c.item(cell).marketRecyclePrice);
 }
 
+TEST(UiMerchantProjectionTest, StoredRoundsBlockQuotesInBothPockets) {
+    const auto &c = publishedContentRegistry();
+    ProfileState p;
+    const auto pack = p.assets.create(c.item(alpha_content::backpack), EquippedAssetLocation{EquipmentSlotKind::Backpack});
+    for (const auto container : {ProfileContainerId::stash(), ProfileContainerId::compartment(pack, 0)}) {
+        const auto mag = p.assets.create(c.item(alpha_content::magazine), StoredAssetLocation{container, {0, 0}});
+        const auto gun = p.assets.create(c.item(alpha_content::pistol), StoredAssetLocation{container, {1, 0}});
+        p.assets.findMutable(mag)->magazineRounds.push_back({alpha_content::ammunition, "aid-ammo"});
+        p.assets.findMutable(gun)->chamberedRound = MagazineRoundRecord{alpha_content::ammunition};
+        const auto before = profileStateFingerprint(p);
+        for (auto lang : {zh, UiLanguage::English}) {
+            const auto view = projectUiMerchant(p, c, lang);
+            for (const auto id : {mag, gun}) {
+                const auto *row = findRow(view.pockets[container.ownerAssetId ? 0 : 1], id);
+                ASSERT_NE(row, nullptr);
+                EXPECT_FALSE(row->price);
+                EXPECT_FALSE(row->blocked.empty());
+            }
+        }
+        EXPECT_EQ(profileStateFingerprint(p), before);
+    }
+}
+
 TEST(UiMerchantProjectionTest, ProtectedAndNestedAssetsDoNotOfferASecondSale) {
     const auto &c = publishedContentRegistry();
     ProfileState p;

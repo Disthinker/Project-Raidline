@@ -1,4 +1,5 @@
 #include "gameplay_world.h"
+#include "observable_hit_feedback.h"
 #include "gameplay_world_geometry.h"
 #include "profile_state.h"
 #include "enemy_attack_contact.h"
@@ -306,26 +307,9 @@ HitFeedbackPresentationSnapshot GameplayWorld::observableHitFeedback() const
     auto feedback = hitFeedbackPresentation();
     if (!isAlphaRaidWorld() || !lightConeObservationEnabled())
         return feedback;
-    const auto visible = [&](const std::optional<HitFeedbackSource> &source)
-    {
-        if (!source || source->targetId == kInvalidCombatTargetId ||
-            !raidObservation().pointVisible(source->position))
-            return false;
-        // Removed targets retain the actual impact fact; living targets must
-        // still be observable at their current position. Never infer a hit.
-        return source->targetKilled || raidEnemyObservable(source->targetId);
-    };
-    if (!visible(feedback.semanticSource))
-    {
-        feedback.remainingSeconds = 0;
-        feedback.semantic = HitSemantic::Normal;
-    }
-    if (!visible(feedback.armorSource))
-    {
-        feedback.armorFeedbackSeconds = 0;
-        feedback.armorBroken = false;
-    }
-    return feedback;
+    return observableFeedbackFor(feedback,
+        [&](Vec2 p) { return raidObservation().pointVisible(p); },
+        [&](CombatTargetId id) { return raidEnemyObservable(id); });
 }
 
 bool GameplayWorld::raidEnemyObservable(CombatTargetId id) const
