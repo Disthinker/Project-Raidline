@@ -251,6 +251,35 @@ TEST_F(UiItemDetailsTest, BatteryPagingCommitsOnlyMatchingReleaseAndCancelsMoveO
     EXPECT_EQ(before, profileStateFingerprint(profile()));
 }
 
+TEST_F(UiItemDetailsTest, GearScopeDetailsNeverOfferStashBatteriesOutsideTheParcel) {
+    ASSERT_TRUE(executeInventory(profile(),content,InventoryEquipCommand{weapon,EquipmentSlotKind::PrimaryWeapon},
+                                  {profile().revision,"equip-field-gun"}).succeeded);
+    A::open(*app,weapon);
+    const auto before = profileStateFingerprint(profile());
+    down(uiItemDetailsBattery(0));
+    ASSERT_TRUE(A::dragging(*app));
+    up(uiItemDetailsBack());
+    auto &world = A::flow(*app).baseWorld();
+    const auto parcel = world.baseParcel();
+    const auto home = world.playerPosition();
+    ASSERT_TRUE(world.canAccessStash());
+    bool away = false;
+    for (const float x : {parcel.position.x-96, parcel.position.x+parcel.size.x+96}) {
+        if (world.restorePlayerBody({x,parcel.position.y+parcel.size.y*.5F},{1,0},0,0) &&
+            !world.canAccessStash()) { away=true; break; }
+    }
+    ASSERT_TRUE(away);
+    ASSERT_FALSE(A::session(*app).playerGameplayContext().stashAccessible);
+    down(uiItemDetailsBattery(0));
+    EXPECT_FALSE(A::dragging(*app));
+    up(uiItemDetailsBack());
+    ASSERT_TRUE(world.restorePlayerBody(home,{1,0},0,0));
+    ASSERT_TRUE(world.canAccessStash());
+    down(uiItemDetailsBattery(0));
+    EXPECT_TRUE(A::dragging(*app));
+    EXPECT_EQ(profileStateFingerprint(profile()),before);
+}
+
 TEST_F(UiItemDetailsTest, RemoveBatteryRequiresReleaseAndDuplicateReleaseCannotMutateAgain) {
     const auto before = profileStateFingerprint(profile());
     const auto installed = findWeaponLight(profile(), content, weapon).batteryAssetId;

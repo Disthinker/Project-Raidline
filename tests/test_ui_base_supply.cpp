@@ -332,6 +332,19 @@ TEST_F(UiBaseSupplyTest, RenderingAllSizesAndLanguagesDoesNotMutateOrGrowTextCac
     }
     EXPECT_EQ(profileStateFingerprint(profile()),before);
 }
+TEST(UiBaseSupplyProjectionTest, StoredRoundsHaveNoLegacyRecycleQuote) {
+    const auto &content = publishedContentRegistry();
+    ProfileState p;
+    const auto stash = ProfileContainerId::stash();
+    const auto mag = p.assets.create(content.item(alpha_content::magazine), StoredAssetLocation{stash, {0, 0}});
+    const auto gun = p.assets.create(content.item(alpha_content::pistol), StoredAssetLocation{stash, {1, 0}});
+    p.assets.findMutable(mag)->magazineRounds.push_back({alpha_content::ammunition});
+    p.assets.findMutable(gun)->chamberedRound = MagazineRoundRecord{alpha_content::ammunition, "aid-ammo"};
+    const auto rows = projectUiBaseSupplyRows(p, content, Tab::Recycle, UiLanguage::SimplifiedChinese);
+    ASSERT_EQ(rows.size(), 2U);
+    for (const auto &row : rows) EXPECT_FALSE(row.quote);
+}
+
 TEST(UiBaseSupplyProjectionTest, EmptyPagesClampAndEveryControlFitsPanel) {
     EXPECT_EQ(uiBaseSupplyPageCount(0),1);EXPECT_EQ(uiBaseSupplyPageCount(27),4);
     UiBaseSupplyState state;state.pages[0]=20;state.reconcile({});EXPECT_EQ(state.currentPage(),0);

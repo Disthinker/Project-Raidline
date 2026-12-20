@@ -1,4 +1,5 @@
 #include "profile_combat_domain.h"
+#include "game_session_event.h"
 #include "home_perimeter_domain.h"
 #include "game_session.h"
 
@@ -355,6 +356,16 @@ std::optional<BaseFacilityKind> GameSession::updateBaseWorld(
 
     if (baseDefenseActive())
     {
+        // The two live overlays drain presentation events and return before
+        // the normal client's direct world audio pass. Forward only their steps.
+        if (rawInput.inventoryOpen && deltaTime > 0.0F)
+        {
+            const auto pulses = baseWorld.noiseDecoy().pulsesLastUpdate();
+            for (unsigned i = 0; i < pulses; ++i)
+                presentationEvents_.push_back(GameSessionPresentationEvent::DefenseDecoyPulse);
+            if (baseWorld.grenadeExplodedLastUpdate())
+                presentationEvents_.push_back(GameSessionPresentationEvent::DefenseGrenadeExplosion);
+        }
         finishBaseDefenseFrame(baseWorld, deltaTime);
         if(baseDefenseActive())finishBasePlayerFrame(input,deltaTime,weaponActionDelta);
         return facility;

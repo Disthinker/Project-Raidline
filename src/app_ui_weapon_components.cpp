@@ -1,4 +1,5 @@
 #include "app.h"
+#include "equipment_access.h"
 
 #include <algorithm>
 #include <cmath>
@@ -49,8 +50,9 @@ bool App::openWeaponComponentsUi(AssetInstanceId id) {
 }
 void App::refreshWeaponComponents(bool force) {
     const auto &p = gameSession_.profile();
+    const bool carriedOnly = carriedGearOnly(&gameFlow_.baseWorld(), gameSession_.alphaRaidActive());
     const bool changed = componentRowsRevision_ &&
-        (*componentRowsRevision_ != p.revision || componentRowsProfile_ != p.profileId);
+        (componentRows_.carriedOnly != carriedOnly || *componentRowsRevision_ != p.revision || componentRowsProfile_ != p.profileId);
     if (changed) {
         if (componentActionSelected_) uiMessage_ = "COMPONENT STATE CHANGED - SELECT AGAIN";
         clearWeaponComponentAction();
@@ -59,7 +61,7 @@ void App::refreshWeaponComponents(bool force) {
     if (!force && !changed && componentRowsRevision_ && componentRowsWeapon_ == componentWeapon_ &&
         componentRowsSlot_ == componentSlot_ && componentRowsLanguage_ == uiTextRenderer_.language()) return;
     const auto project = [&] {
-        auto rows = projectUiWeaponComponents(p, publishedContentRegistry(), componentWeapon_, componentSlot_, uiTextRenderer_.language());
+        auto rows = projectUiWeaponComponents(p, publishedContentRegistry(), componentWeapon_, componentSlot_, uiTextRenderer_.language(), carriedOnly);
         if (const auto* gun = rows.current ? p.assets.find(componentWeapon_) : nullptr) {
             rows.powerDevices = findWeaponPowerDevices(p, publishedContentRegistry(), componentWeapon_);
             std::vector<UiGunsmithMountedPart> installed;
@@ -126,7 +128,7 @@ WeaponComponentCommand App::weaponComponentCommand(AssetInstanceId choice) const
 {
     const auto installed = componentRows_.installed[static_cast<std::size_t>(componentSlot_)];
     return {componentWeapon_, componentSlot_, choice == installed ? AssetInstanceId{} : choice,
-            gameSession_.developerLightingPreset().has_value()};
+            carriedGearOnly(&gameFlow_.baseWorld(), gameSession_.alphaRaidActive())};
 }
 const WeaponComponentPlan &App::weaponComponentPreview() {
     const auto &p = gameSession_.profile();

@@ -11,12 +11,25 @@ function(raidline_add_tests target module)
         endif()
     endforeach()
 
+    if(TARGET raidline_test_runtime)
+        set(VCPKG_APPLOCAL_DEPS OFF)
+    endif()
     add_executable(${target} ${TEST_SOURCES})
+    if(TARGET raidline_test_runtime)
+        add_dependencies(${target} raidline_test_runtime)
+    endif()
     raidline_configure_executable(${target})
-    target_link_libraries(${target} PRIVATE GTest::gtest_main ${module})
+    raidline_test_compile_setup(${target})
+    # Individual fixtures read JSON directly, including independent domain
+    # binaries. Do not rely on unrelated vcpkg packages sharing an include path.
+    target_link_libraries(${target} PRIVATE GTest::gtest_main ${module} nlohmann_json::nlohmann_json)
     # Windows runners can spend >5s starting a freshly linked binary for listing.
     # This timeout applies only to --gtest_list_tests, never to a test or its budget.
-    gtest_discover_tests(${target} DISCOVERY_TIMEOUT 30)
+    # A stale filter can produce a successful process with no test executed.
+    # Use CTest's property in POST_BUILD and PRE_TEST, leaving argv intact.
+    gtest_discover_tests(${target} DISCOVERY_TIMEOUT 30
+        PROPERTIES FAIL_REGULAR_EXPRESSION "Running 0 tests from 0 test suites")
+    set_property(DIRECTORY APPEND PROPERTY RAIDLINE_TEST_TARGETS "${target}")
     set_property(DIRECTORY APPEND PROPERTY RAIDLINE_ALL_LISTS "${target}_TESTS")
     if(TEST_TIMED)
         set_property(DIRECTORY APPEND PROPERTY RAIDLINE_TIMED_LISTS "${target}_TESTS")
@@ -98,7 +111,6 @@ raidline_add_tests(BaseUiTests raidline::sdl_client SOURCES
     tests/test_ui_base_allocation.cpp
     tests/test_ui_regional_operations.cpp
     tests/test_ui_base_management.cpp)
-add_dependencies(BaseUiTests raidline_player_motion_assets)
 
 raidline_add_tests(ClientUiTests raidline::sdl_client SOURCES
     tests/test_input_system.cpp
@@ -329,14 +341,16 @@ raidline_add_tests(WeaponLightTest raidline::services TIMED SOURCES tests/test_w
 
 # Keep fixture-specific options on their original targets.
 target_link_libraries(TemporaryDirectoryTest PRIVATE Threads::Threads)
-target_link_libraries(PlayerMotionAtlasTest PRIVATE nlohmann_json::nlohmann_json)
-target_link_libraries(AuthoredWeaponLayerTest PRIVATE nlohmann_json::nlohmann_json)
 file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/assets" RAIDLINE_SOURCE_ASSET_DIR)
 foreach(target IN ITEMS ContentRegistryTest GameAudioTest RaidUrbanWildlifeArtTest)
     target_compile_definitions(${target} PRIVATE "RAIDLINE_SOURCE_ASSET_DIR=\"${RAIDLINE_SOURCE_ASSET_DIR}\"")
 endforeach()
-add_dependencies(ContinuousPlaytestAssetsTest Project_Raidline)
-add_dependencies(UiWeaponComponentsTest Project_Raidline)
+# These clients read their assets relative to the test executable. A targeted
+# test build needs the same runtime inputs as the game, without a game link.
+foreach(target IN ITEMS AuthoredWeaponLayerTest BaseUiTests ClientUiTests ContinuousPlaytestAssetsTest
+                        InventoryUiTests RaidUiTests UiWeaponComponentsTest)
+    add_dependencies(${target} raidline_player_motion_assets)
+endforeach()
 if(MSVC)
     target_compile_options(SaveRepositoryTest PRIVATE /bigobj)
     target_compile_options(UiBaseDeploymentTest PRIVATE /bigobj)

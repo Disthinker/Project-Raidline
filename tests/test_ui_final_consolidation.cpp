@@ -122,6 +122,35 @@ protected:
   }
   void frame() { A::frame(*app); }
   void base() { ASSERT_TRUE(A::flow(*app).startNewGame("final-all-isolated",false)); frame(); }
+  // Each size and each scenario starts with a new software renderer and
+  // the complete production art set. Only the paired language reuses it.
+  void prepareArt(UiWindowSize size, UiLanguage language) {
+    if (language == UiLanguage::SimplifiedChinese) {
+      detach();
+      ASSERT_NO_FATAL_FAILURE(attach(size.width,size.height));
+      ASSERT_NO_FATAL_FAILURE(A::loadArt(*app));
+    } else {
+      ASSERT_EQ(A::text(*app).language(),UiLanguage::SimplifiedChinese);
+      ASSERT_NE(renderer,nullptr);
+      ASSERT_NE(surface,nullptr);
+      ASSERT_EQ(surface->w,size.width);
+      ASSERT_EQ(surface->h,size.height);
+      ASSERT_EQ(SDL_GetRenderTarget(renderer),nullptr);
+      ASSERT_TRUE(SDL_SetRenderLogicalPresentation(renderer,1280,720,SDL_LOGICAL_PRESENTATION_LETTERBOX));
+      ASSERT_TRUE(SDL_SetRenderScale(renderer,1.F,1.F));
+      ASSERT_TRUE(SDL_SetRenderViewport(renderer,nullptr));
+      ASSERT_TRUE(SDL_SetRenderClipRect(renderer,nullptr));
+      ASSERT_TRUE(SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_NONE));
+      ASSERT_TRUE(SDL_SetRenderDrawColor(renderer,0,0,0,0));
+      ASSERT_TRUE(SDL_RenderClear(renderer));
+    }
+    // Language changes invalidate the real text cache. Do not reset the
+    // profile, camera, input, timers or simulation between checks.
+    A::text(*app).setPixelStyle(false);
+    A::text(*app).setRasterScale(size.width/1280.0F);
+    A::text(*app).setLanguage(language);
+    ASSERT_EQ(A::text(*app).language(),language);
+  }
   void establishedBase() {
     const auto &content=publishedContentRegistry();
     auto profile=makeNewAlphaProfile("final-declutter-isolated",content);
@@ -348,7 +377,7 @@ TEST_F(UiFinalConsolidationTest, ActualBaseCompositionUsesShortFacilityNamesAndO
   const auto before=profileStateFingerprint(A::session(*app).profile());
   for(const auto size:kUiWindowSizes)for(const auto language:{UiLanguage::SimplifiedChinese,UiLanguage::English}) {
     SCOPED_TRACE(std::to_string(size.width)+" "+uiLanguageCode(language));
-    detach();attach(size.width,size.height);A::loadArt(*app);A::text(*app).setLanguage(language);
+    ASSERT_NO_FATAL_FAILURE(prepareArt(size,language));
     const float scale=size.width/1280.0F;const auto prefix="declutter-"+std::to_string(size.width)+"-"+uiLanguageCode(language);
     EnemyLifecycleTestAccess::place(world,*quietPoint);ASSERT_FALSE(world.interactableFacility());
     clear();A::drawFullBase(*app);save(prefix+"-safe");
@@ -423,7 +452,7 @@ TEST_F(UiFinalConsolidationTest, ActualBaseNoticeFadesAfterThreeVisibleSecondsWh
   const auto before=profileStateFingerprint(initialized);
   for(const auto size:kUiWindowSizes)for(const auto language:{UiLanguage::SimplifiedChinese,UiLanguage::English}) {
     SCOPED_TRACE(std::to_string(size.width)+" "+uiLanguageCode(language));
-    detach();attach(size.width,size.height);A::loadArt(*app);A::text(*app).setLanguage(language);
+    ASSERT_NO_FATAL_FAILURE(prepareArt(size,language));
     const float scale=size.width/1280.0F;const auto prefix="declutter-notice-"+std::to_string(size.width)+"-"+uiLanguageCode(language);
     const auto noticeLayout=layoutUiCompactFeedback(renderer,A::text(*app),"PROFILE LOADED",{24,674});
     const auto notice=noticeLayout.panel;
@@ -509,7 +538,7 @@ TEST_F(UiFinalConsolidationTest, ActualBaseGroundTargetKeepsPriorityOverTheNearb
   ASSERT_TRUE(validateProfileState(profile,publishedContentRegistry()).valid);
   const auto before=profileStateFingerprint(profile);
   for(const auto size:kUiWindowSizes)for(const auto language:{UiLanguage::SimplifiedChinese,UiLanguage::English}) {
-    detach();attach(size.width,size.height);A::loadArt(*app);A::text(*app).setLanguage(language);
+    ASSERT_NO_FATAL_FAILURE(prepareArt(size,language));
     const auto target=A::flow(*app).nearestBaseGroundAsset();ASSERT_TRUE(target);ASSERT_EQ(target->assetId,id);
     ASSERT_EQ(world.interactableFacility(),BaseFacilityKind::Dormitory);
     clear();A::drawFullBase(*app);save("declutter-ground-"+std::to_string(size.width)+"-"+uiLanguageCode(language));
@@ -528,7 +557,7 @@ TEST_F(UiFinalConsolidationTest, ActualBaseInjuryPerimeterAndDefenseKeepCompactV
   EXPECT_FALSE(A::baseCombatStatusVisible(*app));profile.currentHealth=86;
   for(const auto size:kUiWindowSizes)for(const auto language:{UiLanguage::SimplifiedChinese,UiLanguage::English}) {
     SCOPED_TRACE(std::to_string(size.width)+" "+uiLanguageCode(language));
-    detach();attach(size.width,size.height);A::loadArt(*app);A::text(*app).setLanguage(language);
+    ASSERT_NO_FATAL_FAILURE(prepareArt(size,language));
     const float scale=size.width/1280.0F;const auto prefix="declutter-danger-"+std::to_string(size.width)+"-"+uiLanguageCode(language);
     EnemyLifecycleTestAccess::place(world,safe);const auto before=profileStateFingerprint(profile);
     ASSERT_TRUE(A::baseCombatStatusVisible(*app));clear();A::drawFullBase(*app);save(prefix+"-injured");
@@ -547,7 +576,7 @@ TEST_F(UiFinalConsolidationTest, ActualBaseInjuryPerimeterAndDefenseKeepCompactV
   ASSERT_TRUE(A::session(*app).triggerDeveloperBaseSiegeWarning());
   ASSERT_TRUE(A::session(*app).startBaseRealtimeDefense(world));const auto defense=profileStateFingerprint(profile);
   for(const auto size:kUiWindowSizes)for(const auto language:{UiLanguage::SimplifiedChinese,UiLanguage::English}) {
-    detach();attach(size.width,size.height);A::loadArt(*app);A::text(*app).setLanguage(language);
+    ASSERT_NO_FATAL_FAILURE(prepareArt(size,language));
     EXPECT_TRUE(A::baseCombatStatusVisible(*app));clear();A::drawFullBase(*app);
     save("declutter-danger-"+std::to_string(size.width)+"-"+uiLanguageCode(language)+"-defense");
     expectNoOldBasePanels(size.width/1280.0F);
@@ -643,7 +672,7 @@ TEST_F(UiFinalConsolidationTest, ActualCorpseLabelUsesObservedSideAndSurvivesThe
   static_cast<void>(session.world().raidObservation());const auto builds=session.world().indoorObservationBuildCount();
   for(const auto size:kUiWindowSizes)for(const auto language:{UiLanguage::SimplifiedChinese,UiLanguage::English}) {
     SCOPED_TRACE(std::to_string(size.width)+" "+uiLanguageCode(language));
-    detach();attach(size.width,size.height);A::loadArt(*app);A::text(*app).setLanguage(language);
+    ASSERT_NO_FATAL_FAILURE(prepareArt(size,language));
     const auto expected=language==UiLanguage::SimplifiedChinese?"F：搜索尸体":"F: SEARCH CORPSE";
     const float width=std::clamp(A::text(*app).measure(expected,12),24.0F,280.0F);
     const SDL_FRect original{death->x-26,death->y-30,width,18};

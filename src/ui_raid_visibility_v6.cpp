@@ -1,5 +1,7 @@
 #include "ui_raid_visibility_v6.h"
 #include "home_town_spatial.h"
+#include "raid_visibility.h"
+#include <utility>
 
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -88,7 +90,8 @@ bool clearItemTarget(SDL_Renderer *renderer, SDL_Texture *texture)
 }
 
 void UiRaidVisibilityV6::prepare(const UiVisibilityField &field, const RaidSpaceBlockerIndex &walls,
-    RaidSmokeSight smoke, float brightness, Rect visible, std::uint64_t revision, std::string_view space, const HomeTownRoom *room)
+    RaidSmokeSight smoke, float brightness, Rect visible, std::uint64_t revision, std::string_view space,
+    const HomeTownRoom *room, std::shared_ptr<const RaidIlluminatedObservation> illumination)
 {
     if (room && !furnishedTownRoom(room->id)) room=nullptr;
     const bool changed=townRoom_!=room || blockers_!=&walls || revision!=revision_ || space!=space_;
@@ -110,7 +113,7 @@ void UiRaidVisibilityV6::prepare(const UiVisibilityField &field, const RaidSpace
             if (matches) shell_=RaidSpaceBlockerIndex::build(room->size,structural);
         }
     }
-    outlineDirty_ |= changed;
+    outlineDirty_ |= changed || smoke_ != smoke;
     townRoom_ = room;
     outlineDirty_ |= !equal(field.observer,field_.observer) || !equal(field.forward,field_.forward) ||
         !equal(field.lamp,field_.lamp) || field.radius != field_.radius ||
@@ -125,6 +128,7 @@ void UiRaidVisibilityV6::prepare(const UiVisibilityField &field, const RaidSpace
     field_ = field;
     if (changed || crossed) projectFurniture();
     smoke_ = smoke;
+    illumination_ = std::move(illumination);
     visible_ = visible;
     shade_ = 0.044F * std::pow(1.0F-std::clamp(brightness,0.0F,1.0F),2.35F);
 }
@@ -326,7 +330,7 @@ bool UiRaidVisibilityV6::actorSampleVisible(Vec2 p,float height) const noexcept 
     if(townRoom_ && !townRoomVisible(townRoom_->id,field_.observer,p)) return false;
     if(!shell_)return visiblePoint(p);
     return shell_->hasLineOfSight(field_.observer,p) && coveredHeight(p)<height &&
-        uiVisibilityItemExposure(field_,p,true,blockers_->hasLineOfSight(field_.lamp,p)).coverage>0;
+        lightExposure(p).coverage>0;
 }
 
 bool UiRaidVisibilityV6::rayClear(Vec2 origin, Vec2 point) const noexcept
@@ -363,16 +367,35 @@ bool UiRaidVisibilityV6::drawRemains(SDL_Renderer *r,std::string id,Rect body,co
     return observed && full;
 }
 
+// The caller has established line of sight at the sample height. A flare
+// extends it only at a point witnessed by both the eye and the light. Do
+// not widen the entire view radius or reuse the last frame's light disk.
+UiItemExposure UiRaidVisibilityV6::lightExposure(Vec2 point) const noexcept
+{
+    const auto delta = from(field_.observer, point);
+    const bool lampClear = field_.beamExtension > 0.0F && dot(delta, field_.forward) > 0.0F &&
+        !smoke_.blocks(field_.lamp, point) && blockers_->hasLineOfSight(field_.lamp, point);
+    const auto local = uiVisibilityItemExposure(field_, point, true, lampClear);
+    if (!illumination_ || local.coverage >= 1.0F || !illumination_->pointVisible(point))
+        return local;
+    const auto &light = illumination_->source->fans.front();
+    if (smoke_.blocks(light.observer, point))
+        return local;
+    const auto offset = from(light.observer, point);
+    const auto margin = std::min(light.maximumDistance - std::hypot(offset.x, offset.y),
+        illumination_->observer.maximumDistance - std::hypot(delta.x, delta.y));
+    const float coverage = std::clamp(margin / field_.bufferWidth, 0.0F, 1.0F);
+    return coverage > local.coverage ? UiItemExposure{coverage, smooth(2.0F * coverage)} : local;
+}
+
 UiItemExposure UiRaidVisibilityV6::exposure(Vec2 point) const noexcept
 {
-    const auto delta = from(field_.observer,point);
+    const auto delta = from(field_.observer, point);
     const float maximum = forwardRadius();
-    if (dot(delta,delta) >= maximum*maximum ||
-        !uiVisibilityOutsideBlindSpot(field_,point) || !rayClear(field_.observer,point))
+    if ((!illumination_ && dot(delta, delta) >= maximum * maximum) ||
+        !uiVisibilityOutsideBlindSpot(field_, point) || !rayClear(field_.observer, point))
         return {};
-    const bool lampClear = dot(delta,field_.forward) > 0.0F && field_.beamExtension > 0.0F &&
-        !smoke_.blocks(field_.lamp,point) && blockers_->hasLineOfSight(field_.lamp,point);
-    return uiVisibilityItemExposure(field_,point,true,lampClear);
+    return lightExposure(point);
 }
 
 bool UiRaidVisibilityV6::visiblePoint(Vec2 point) const noexcept
@@ -387,7 +410,7 @@ bool UiRaidVisibilityV6::visibleLandmarkFace(Rect bounds) const noexcept
     const float top = bounds.position.y, bottom = top + bounds.size.y;
     const Vec2 nearest{std::clamp(eye.x, left, right), std::clamp(eye.y, top, bottom)};
     const auto delta = from(eye, nearest);
-    if (dot(delta, delta) >= forwardRadius() * forwardRadius())
+    if (!illumination_ && dot(delta, delta) >= forwardRadius() * forwardRadius())
         return false;
 
     // Facility footprints are solid. End the sight ray just outside the visible
@@ -541,6 +564,9 @@ bool UiRaidVisibilityV6::drawItem(SDL_Renderer *renderer, Rect body, const ItemP
     const SDL_FRect visible{visible_.position.x,visible_.position.y,visible_.size.x,visible_.size.y};
     if (!SDL_HasRectIntersectionFloat(&rect,&visible) || rect.w <= 0 || rect.h <= 0) return false;
     const Vec2 center{rect.x+rect.w*0.5F,rect.y+rect.h*0.5F};
+    // A room threshold owns a whole drop, including its halo. Only after
+    // this check may furniture uncover part of a same-room sprite.
+    if (townRoom_ && !townRoomVisible(townRoom_->id,field_.observer,center)) return false;
     // A dropped item must not be painted through the furniture itself.
     if (shell_) {
         for (const auto &box:townRoom_->walls)
@@ -646,6 +672,7 @@ void UiRaidVisibilityV6::reset() noexcept
 {
     remains_.clear();
     blockers_ = nullptr;
+    illumination_.reset();
     townRoom_ = nullptr;
     shell_.reset();
     surfaces_.clear();

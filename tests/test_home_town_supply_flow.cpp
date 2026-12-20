@@ -329,6 +329,65 @@ TEST_F(HomeTownSupplyFlowTest, CommittedMeleeRequiresAContactArcAndSavesDoorAndW
     EXPECT_EQ(durability(),original-2*use->wearPerHitCenti);
 }
 
+TEST_F(HomeTownSupplyFlowTest, FailedRoomCommitKeepsActiveLightAndDoesNotSpendItTwice)
+{
+    const auto &content = publishedContentRegistry();
+    auto profile = makeNewHomeProfile("town-door-rollback",content,kFixedHomeTownLayout);
+    auto &town = profile.homeFounding.town;
+    const auto door = shop.doors.front().outdoorPoint;
+    town.hasPlayerPosition = true;
+    town.playerPosition = door;
+    const auto &flare = content.item(kThrownIlluminationItemId);
+    AssetInstanceId id{};
+    for (const auto &[assetId, asset] : profile.assets.records()) {
+        if (asset.definitionId != alpha_content::chestRig) continue;
+        const auto &pockets = content.item(asset.definitionId).containerCompartments;
+        for (std::uint32_t i = 0; i < pockets.size(); ++i) {
+            if (pockets[i].pocketKind != ContainerPocketKind::General) continue;
+            const auto slot = ProfileContainerId::compartment(assetId,i);
+            if (const auto fit = findFirstProfileFit(profile,content,slot,flare,ItemOrientation::Degrees0)) {
+                id = profile.assets.create(flare,StoredAssetLocation{slot,*fit},2);
+                break;
+            }
+        }
+        break;
+    }
+    ASSERT_NE(id,0U);
+    const auto saved=SaveRepository{dir.path()}.save(profile,content.contentVersion());
+    ASSERT_TRUE(saved.succeeded) << saved.message;
+    flow.configurePersistence(dir.path());
+    ASSERT_TRUE(flow.continueGame()) << flow.gameSession().persistenceMessage();
+    auto &session = flow.gameSession();
+    const auto &world = flow.baseWorld();
+    ASSERT_TRUE(world.nearbyTownDoor());
+    const CommandContext command{session.profile().revision,"street-flare"};
+    const auto thrown = session.throwThrowable(id,{door.x,door.y+100},command);
+    ASSERT_TRUE(thrown.succeeded) << thrown.message;
+    for (int i=0; i<12; ++i) release();
+    ASSERT_TRUE(world.thrownIllumination().source());
+    ASSERT_TRUE(session.checkpointWorldClock());
+    ASSERT_FALSE(session.baseDailyCheckpointStatus().outstanding());
+    const auto blocked = dir.path()/"profile.tmp.json";
+    static_cast<void>(flow.takeTownNotice());
+    ASSERT_TRUE(std::filesystem::create_directory(blocked));
+    hold(1);
+    ASSERT_TRUE(std::filesystem::remove(blocked));
+    EXPECT_FALSE(flow.takeTownNotice().empty());
+    EXPECT_FALSE(world.townRoom());
+    EXPECT_TRUE(session.profile().homeFounding.town.roomId.empty());
+    ASSERT_TRUE(world.thrownIllumination().source());
+    EXPECT_EQ(world.thrownIllumination().source()->landing.effectIdentity,command.transactionId);
+    ASSERT_TRUE(session.profile().assets.find(id));
+    EXPECT_EQ(session.profile().assets.find(id)->quantity,1U);
+    if (session.baseDailySaveBlocked()) ASSERT_TRUE(session.retryBaseDailySave());
+    release();
+    hold(1);
+    EXPECT_EQ(world.townRoom(),&shop) << flow.takeTownNotice();
+    EXPECT_FALSE(world.thrownIllumination().active());
+    ASSERT_TRUE(session.profile().assets.find(id));
+    EXPECT_EQ(session.profile().assets.find(id)->quantity,1U);
+}
+
 TEST_F(HomeTownSupplyFlowTest, RealWeaponMissLeavesDoorIntactAndOnlyActualImpactBreaksIt)
 {
     // A legal in-memory profile with the last point of door durability left.

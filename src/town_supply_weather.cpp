@@ -465,6 +465,18 @@ bool TownSupplyWeather::load(SDL_Renderer *renderer,const std::filesystem::path 
     return true;
 }
 
+void TownSupplyWeather::resetTimeline() noexcept
+{
+    if (!state_) return;
+    // Keep the atlas and glass target. The next positive tick seeks the
+    // restored minute even if the previous survey stopped at that minute.
+    auto &s = *state_;
+    s.started = s.hall = false;
+    s.pose = -1;
+    s.wet = 0.F;
+    s.runoff = 0;
+    s.transmission = {1.F, 1.F};
+}
 void TownSupplyWeather::clear() { state_.reset(); }
 float TownSupplyWeather::rain() const { return state_ ? state_->wet : 0.F; }
 float TownSupplyWeather::glassTransmission(int window) const

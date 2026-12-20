@@ -1,4 +1,5 @@
 #include "profile_combat_domain.h"
+#include "game_session_event.h"
 #include "self_recovery_domain.h"
 #include "base_corpse_domain.h"
 #include "game_session.h"

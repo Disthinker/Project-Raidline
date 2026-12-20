@@ -846,6 +846,7 @@ bool BaseWorld::setTownRoom(std::string_view id, Vec2 center,
     grenadeExplodedLastUpdate_ = false;
     grenadeFlashSeconds_ = 0;
     melee_.cancelPrepared();
+    melee_.clearSwingPresentation();
     melee_.cancelHeavyCharge();
     return restorePlayerBody(body.position,playerFacingDirection_,0,0);
 }

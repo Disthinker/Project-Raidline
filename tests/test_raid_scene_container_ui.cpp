@@ -20,6 +20,10 @@ struct RaidSceneContainerUiTestAccess {
         a.worldAimPointerAnchor_ = raidWorldToScreen(
             a.gameSession_.world().weaponAimWorldPosition(), a.raidWorldCameraOffset());
     }
+    static bool promptVisible(App &a, Vec2 center) {
+        a.prepareRaidVisibilityV6({a.raidWorldCameraOffset(), {1280,720}});
+        return a.raidVisibilityV6_.exposure(center).coverage > 0.F;
+    }
     static bool capture(App &a) { return a.shouldCaptureWorldPointer(); }
     static bool open(App &a) { return a.inventoryOverlayState_.isOpen(); }
     static auto external(App &a) { return a.openedRaidSceneContainerId_; }
@@ -311,6 +315,74 @@ protected:
         A::frame(*app);
     }
 };
+
+TEST_F(RaidSceneLockUiTest, BlindSpotCannotRedirectTheVisibleLockPromptOrItsWheelSelection) {
+    ASSERT_TRUE(session().profile().pendingRaid->pickBox);
+    const auto lock = session().profile().pendingRaid->pickBox->containerAssetId;
+    const auto at = [&](AssetInstanceId id) {
+        return std::get<RaidSceneContainerAssetLocation>(session().profile().assets.find(id)->location).position;
+    };
+    auto &world = const_cast<GameplayWorld &>(session().world());
+    for (const auto &enemy : world.enemies())
+        static_cast<void>(const_cast<Enemy &>(enemy).takeDamage(enemy.maxHealth()));
+    A::frame(*app, .01F);
+    const auto look = [&](Vec2 from, Vec2 target) {
+        position(from);
+        GameplayInput aim;
+        aim.aimWorldBounds = Rect{{},world.raidSpaceWorldSize()};
+        aim.aimWorldPosition = target;
+        world.update(aim,0);
+        const auto previous = world.weaponAimWorldPosition();
+        aim.aimMotionDelta = Vec2{target.x-previous.x,target.y-previous.y};
+        world.update(aim,0);
+        A::anchor(*app);
+        A::frame(*app);
+    };
+    const auto desk = at(box);
+    look({desk.x,desk.y-17.F}, at(lock));
+    ASSERT_EQ(session().raidSearchTargets(), (std::vector<AssetInstanceId>{box, lock}));
+    ASSERT_FALSE(A::promptVisible(*app,desk));
+    ASSERT_TRUE(A::promptVisible(*app,at(lock)));
+    interact(true);
+    A::frame(*app,.1F);
+    ASSERT_FALSE(A::open(*app));
+    ASSERT_TRUE(session().raidFreightUnlock());
+    EXPECT_EQ(session().raidFreightUnlock()->containerAssetId,lock);
+    EXPECT_GT(session().raidFreightUnlock()->progress,0.F);
+    interact(false);
+    wheel(1);
+    EXPECT_EQ(session().raidSearchFocus(), lock);
+    wheel(-1);
+    EXPECT_EQ(session().raidSearchFocus(), lock);
+
+    // Hold F while turning the lock into the rear blind strip. No retry,
+    // retargeting or retroactive completion until another key-down.
+    const auto target = at(lock);
+    look({target.x,target.y-12.F}, {target.x,target.y+90.F});
+    interact(true);
+    A::frame(*app,.12F);
+    ASSERT_TRUE(session().raidFreightUnlock());
+    ASSERT_GT(session().raidFreightUnlock()->progress,0.F);
+    look({target.x,target.y-12.F}, {target.x,target.y-90.F});
+    ASSERT_FALSE(A::promptVisible(*app,target));
+    A::frame(*app,.1F);
+    look({target.x,target.y-12.F}, {target.x,target.y+90.F});
+    ASSERT_TRUE(session().raidFreightUnlock());
+    EXPECT_FLOAT_EQ(session().raidFreightUnlock()->progress,0.F);
+    interact(false);
+
+    // With only the hidden desk in reach the old focus cannot reopen it.
+    look({desk.x,desk.y+12.F},{desk.x,desk.y+90.F});
+    ASSERT_EQ(session().raidSearchTargets(), (std::vector<AssetInstanceId>{box}));
+    ASSERT_FALSE(A::promptVisible(*app,desk));
+    interact(true);
+    EXPECT_FALSE(A::open(*app));
+    interact(false);
+    EXPECT_FALSE(session().raidSearchOpened(box));
+    look({desk.x,desk.y+12.F},desk);
+    ASSERT_TRUE(A::promptVisible(*app,desk));
+    ASSERT_NO_FATAL_FAILURE(open());
+}
 
 TEST_F(RaidSceneLockUiTest, WorldWheelRoutesTapAndHoldToSeparateOfficeContainers) {
     ASSERT_EQ(session().world().activeRaidSpaceId(), kRaidPickBoxOffice);

@@ -1072,6 +1072,7 @@ private:
     void renderBase();
     void renderBaseWorld();
     void renderBaseOutdoorGeometry(Rect visible, bool terrainOnly);
+    TownReveal townPlayerPose(Vec2 position, Vec2 size, PlayerMotionFrame frame);
     void renderHomeTownStreetDetails(Rect visible);
     void renderHomeTownInterior(const HomeTownRoom &room);
     void renderHomeTownSigns(Rect visible, bool useVisibility);

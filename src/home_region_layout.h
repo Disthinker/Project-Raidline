@@ -69,6 +69,7 @@ struct HomeRegionLayout
 [[nodiscard]] HomeRegionLayout generateFoundingHomeRegionLayout(
     std::string_view siteDefinitionId, std::string_view plotId, std::uint32_t layoutVersion = 2U);
 void updateTownCulvertGeometry(HomeRegionLayout &, unsigned clearedStages);
+[[nodiscard]] bool isStationPatrolCar(const RaidOutdoorPropSnapshot &prop) noexcept;
 
 [[nodiscard]] std::uint64_t homeRegionLayoutHash(
     const HomeRegionLayout &layout) noexcept;

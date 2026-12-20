@@ -4,6 +4,14 @@
 #include "home_town_rooms.h"
 #include "town_supply_art.h"
 #include "town_reveal.h"
+#include "collision.h"
+#include "home_town_spatial.h"
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <set>
+#include <stdexcept>
+#include <nlohmann/json.hpp>
 #include "town_survival_art.h"
 
 #include <SDL3/SDL.h>
@@ -350,6 +358,202 @@ TEST_F(TownSupplyArtPackTest, SpriteClipKeepsLitShelfAndExtendedGunInsideTheOrig
         }
     }
 }
+// Read the same packages as the public loaders, including an external
+// packaged root. A synthetic ink probe checks registration, not pathfinding.
+using TownJson=nlohmann::json;
+using ArtRect=std::array<int,4>;
+
+TownJson townIndex(const std::filesystem::path &dir) {
+    std::ifstream in(dir/"index.json",std::ios::binary);
+    if (!in) throw std::runtime_error("Missing index in "+dir.string());
+    return TownJson::parse(in);
+}
+
+TEST_F(TownSupplyArtPackTest, ForegroundRegistryMatchesPhysicalFixturesAndLoadedMasks)
+{
+    const auto maps=root.parent_path().parent_path().parent_path();
+    const auto modular=maps/"town_survival/v1/art";
+    TownSurvivalArt pack;
+    ASSERT_TRUE(pack.load(renderer.get(),modular)) << "Modular art load failed at " << modular;
+    const auto probe=[&](const HomeTownRoom &room,ArtRect bounds,int row) {
+        const auto [x,y,w,h]=bounds;
+        const Vec2 eye{float(2*x+w),2.F*row-kTownSoleY-1.F};
+        TownFade fade;
+        TownReveal pose;
+        pose.prepare=true;
+        pose.fade=&fade;
+        pose.ink={{2*x,2*y,2*w,2*h}};
+        const bool loaded=survivalInterior(room.id)
+            ? pack.clipAvatar(renderer.get(),room.id,eye,[]{},&pose)
+            : art.clipAvatar(renderer.get(),{},eye,[]{},true,&pose);
+        EXPECT_TRUE(loaded && fade.touching) << "No loaded foreground at contact row " << row;
+    };
+    std::set<std::string> registered;
+    for (const auto &dir:{modular,maps/"town_armament/v1/art"}) {
+        const auto index=townIndex(dir);
+        for (const auto &entry:index.at("rooms")) {
+            const auto id=entry.at("id").get<std::string>();
+            SCOPED_TRACE(id);
+            const auto *room=findHomeTownRoom(id);
+            ASSERT_TRUE(room && survivalInterior(id) && registered.insert(id).second)
+                << "Unknown or duplicate modular scene";
+            const auto &layers=entry.at("layers");
+            std::set<std::string> keys;
+            for (const auto &part:entry.at("furniture")) {
+                const auto key=part.at("key").get<std::string>();
+                SCOPED_TRACE(key);
+                ASSERT_TRUE(keys.insert(key).second);
+                ASSERT_LT(townFurnitureIndex(*room,key),room->walls.size());
+                const auto [x,y,w,h]=part.at("foot").get<ArtRect>();
+                bool bound=false;
+                for (const auto &layer:layers) {
+                    const auto file=std::filesystem::path(layer.at("file").get<std::string>());
+                    const auto depth=layer.at("sortY").get<int>();
+                    if (layer.value("receiver",file.stem().string())==key) {
+                        ASSERT_EQ(depth,y+h) << file << " lost its contact row";
+                        probe(*room,layer.at("draw").get<ArtRect>(),depth);
+                        bound=true;
+                    } else if (layer.contains("receiver") && depth==y) {
+                        // Projecting cabinet leaves have their own solid foot but
+                        // share one open sprite with the host at its contact row.
+                        const auto [l,t,sw,sh]=layer.at("draw").get<ArtRect>();
+                        bound=bound || (l<=x && x+w<=l+sw && t<=y && y+h<=t+sh);
+                    }
+                }
+                EXPECT_TRUE(bound) << "No depth-bearing sprite for registered foot";
+            }
+            for (const auto &prop:room->furniture)
+                EXPECT_TRUE(keys.contains(std::string(prop.key))) << "Missing footprint: " << prop.key;
+            for (const auto &layer:layers) if (layer.contains("receiver"))
+                EXPECT_TRUE(keys.contains(layer.at("receiver").get<std::string>()))
+                    << "Unknown sprite receiver in " << layer.at("file");
+        }
+    }
+
+    const auto shop=townIndex(root);
+    const auto &fronts=shop.at("foreground");
+    const auto &faces=shop.at("fronts");
+    ASSERT_TRUE(std::ranges::any_of(townScenes,[](const auto &s){return s.art==TownArt::Supply;}))
+        << "Supply pack has no registered scene";
+    for (const auto &scene:townScenes) {
+        SCOPED_TRACE(scene.id);
+        EXPECT_EQ(registered.contains(std::string(scene.id)),scene.art==TownArt::Modular);
+        if (scene.art!=TownArt::Supply) continue;
+        const auto *room=findHomeTownRoom(scene.id);
+        ASSERT_TRUE(room);
+        std::set<ArtRect> feet;
+        for (const auto &[name,front]:fronts.items()) {
+            SCOPED_TRACE(name);
+            const auto foot=front.at("collisionRef").get<ArtRect>();
+            ASSERT_TRUE(feet.insert(foot).second) << "Duplicate front for same footprint";
+            // A wide blocker can host multiple separate cabinet sprites.
+            const Vec2 mid{float(2*foot[0]+foot[2]),float(2*foot[1]+foot[3])};
+            const auto owner=std::ranges::find_if(room->furniture,[&](const TownFixture &f) {
+                return isCollision({mid,{1,1}},f.bounds);
+            });
+            ASSERT_NE(owner,room->furniture.end()) << "No physical host for front";
+            ASSERT_TRUE(faces.contains(name)) << "No front texture set";
+            const auto depth=front.at("sortY").get<int>();
+            ASSERT_GT(depth,0);
+            if (!front.at("key").is_null()) {
+                const auto key=front.at("key").get<std::string>();
+                ASSERT_TRUE(shop.at("states").contains(key) && shop.at("search").contains(key))
+                    << "Unknown container " << key;
+            }
+            // Stock furniture backs directly onto the wall. Its contact rows
+            // precede the first legal stockroom sole, so no rear probe applies.
+            if (front.at("room")=="hall") probe(*room,front.at("visual").get<ArtRect>(),depth);
+            else EXPECT_EQ(front.at("room"),"stock");
+        }
+        for (const auto &fixture:room->furniture)
+            EXPECT_TRUE(fronts.contains(std::string(fixture.key))) << "Uncovered fixture " << fixture.key;
+        for (const auto &[name,face]:faces.items())
+            EXPECT_TRUE(fronts.contains(name) && !face.empty()) << "Unregistered or empty texture set " << name;
+    }
+}
+
+template<class Pack>
+void verifyStreetMasks(Pack &pack,SDL_Renderer *r,const TownJson &rooms) {
+    const auto layout=generateFoundingHomeRegionLayout(kFoundingRegion.value(),"survey",kFixedHomeTownLayout);
+    ASSERT_FALSE(rooms.empty());
+    for (const auto &entry:rooms) {
+        const auto id=entry.at("id").get<std::string>();
+        SCOPED_TRACE(id);
+        const auto *room=findHomeTownRoom(id);
+        ASSERT_TRUE(room && !room->doors.empty());
+        const auto &street=entry.at("street");
+        const bool declared=std::any_of(street.begin(),street.end(),[](const TownJson &s){return s.contains("sortY");});
+        if constexpr (!requires { pack.nearStreetForeground(Vec2{}); }) {
+            if (declared) FAIL() << "Street depth metadata has no runtime consumer";
+            // This checkout has the pre-street API. Keep that absence observable
+            // in reports, and reject any metadata with no working consumer.
+            testing::Test::RecordProperty("street_api","unavailable");
+        } else {
+            ASSERT_TRUE(declared) << "No foreground registered on the street pack";
+            testing::Test::RecordProperty("street_api","active");
+            for (const auto &layer:street) if (layer.contains("sortY")) {
+                const auto [x,y,w,h]=layer.at("draw").get<ArtRect>();
+                const int depth=layer.at("sortY").get<int>();
+                ASSERT_GT(depth,0) << layer.at("file");
+                // Nested decals must disappear with their parent, even if
+                // their own opaque pixels never reach its ground row.
+                for (const auto &detail:street) {
+                    const auto [l,t,dw,dh]=detail.at("draw").get<ArtRect>();
+                    if (x<=l && y<=t && l+dw<=x+w && t+dh<=y+h)
+                        EXPECT_EQ(detail.value("sortY",0),depth)
+                            << detail.at("file") << " detached from " << layer.at("file");
+                }
+            }
+            const auto anchor=room->doors.front().outdoorPoint;
+            const auto canvas=street.front().at("draw").get<ArtRect>();
+            bool probed=false;
+            for (const auto &object:layout.props) {
+                if (!object.collidable) continue;
+                const auto &b=object.bounds;
+                const Vec2 eye{b.position.x+b.size.x*.5F,b.position.y-kHomePlayerSize.y*.5F};
+                // The fixed town suppresses every car placeholder. Independently
+                // include freestanding detail blockers within the authored apron.
+                if (object.kind!=RaidOutdoorPropKind::Car &&
+                    (object.kind!=RaidOutdoorPropKind::Debris ||
+                     std::abs(eye.x-anchor.x)>canvas[2] || std::abs(eye.y-anchor.y)>canvas[3])) continue;
+                const Rect body{{eye.x-kHomePlayerSize.x*.5F,eye.y-kHomePlayerSize.y*.5F},kHomePlayerSize};
+                if (std::ranges::any_of(layout.movementBlockers,[&](const ContentRect &wall) {
+                    return isCollision(body,{wall.position,wall.size});
+                })) continue; // No legal standing space behind the fixture.
+                SCOPED_TRACE(::testing::Message()<<"prop "<<object.instanceId<<" at "<<eye.x<<","<<eye.y);
+                probed=true;
+                TownFade fade;
+                TownReveal pose;
+                pose.prepare=true;
+                pose.fade=&fade;
+                pose.ink={{int(eye.x)-12,int(eye.y)-35,24,70}};
+                EXPECT_TRUE(pack.nearStreetForeground(eye));
+                ASSERT_TRUE(pack.clipStreet(r,eye,[]{},pose));
+                EXPECT_TRUE(fade.touching && !fade.holes.empty()) << "Walkable rear has no foreground mask";
+            }
+            EXPECT_TRUE(probed) << "No matching walkable rear in the fixed layout";
+        }
+    }
+}
+
+TEST(TownStreetTest, OnlyTheAuthoredCarIsReplacedByStationArt)
+{
+    const auto layout=generateFoundingHomeRegionLayout(kFoundingRegion.value(),"survey",kFixedHomeTownLayout);
+    ASSERT_EQ(std::ranges::count_if(layout.props,isStationPatrolCar),1);
+    auto unrelated=*std::ranges::find_if(layout.props,isStationPatrolCar);
+    unrelated.bounds.position.x+=unrelated.bounds.size.x;
+    EXPECT_FALSE(isStationPatrolCar(unrelated));
+}
+
+TEST_F(TownSupplyArtPackTest, StreetMetadataMatchesConsumerAndWalkableBacks)
+{
+    const auto maps=root.parent_path().parent_path().parent_path();
+    TownSurvivalArt pack;
+    ASSERT_TRUE(pack.load(renderer.get(),maps/"town_survival/v1/art"));
+    const auto station=townIndex(maps/"town_armament/v1/art");
+    verifyStreetMasks(pack,renderer.get(),station.at("rooms"));
+}
+
 TEST_F(TownSupplyArtPackTest, PartitionDitherActuallyReplacesWallInkAndPreservesOtherRooms)
 {
     auto *r=renderer.get();

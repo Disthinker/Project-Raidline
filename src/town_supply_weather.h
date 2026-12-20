@@ -21,6 +21,7 @@ public:
     TownSupplyWeather();
     ~TownSupplyWeather();
     bool load(SDL_Renderer *, const std::filesystem::path &root);
+    void resetTimeline() noexcept;
     void clear();
     TownSupplyWeatherEvents advance(float dt, std::uint64_t worldMinutes, bool inHall);
     [[nodiscard]] float rain() const;

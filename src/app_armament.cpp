@@ -35,10 +35,10 @@ bool App::routeTownRadio(const SDL_Event &event)
             if (event.type==SDL_EVENT_MOUSE_BUTTON_DOWN) radioPress_=pressed;
             else if (std::exchange(radioPress_,0)==pressed && pressed) radioIntent_=pressed;
         }
-        if (event.type==SDL_EVENT_MOUSE_BUTTON_UP) input_.handleEvent(event);
+        input_.releaseForUi(event);
         return true;
     case SDL_EVENT_KEY_UP:
-        input_.handleEvent(event);
+        input_.releaseForUi(event);
         return true;
     default:
         return event.type==SDL_EVENT_MOUSE_WHEEL || event.type==SDL_EVENT_MOUSE_MOTION;

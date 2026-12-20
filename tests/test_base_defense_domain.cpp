@@ -3,6 +3,11 @@
 #include "base_emergency_power_domain.h"
 #include "base_facility_layout_domain.h"
 #include "base_population_domain.h"
+#include "alpha_content_ids.h"
+#include "inventory_domain.h"
+#include "raid_lifecycle.h"
+#include "recovery_task_domain.h"
+#include "world_clock.h"
 #include "base_siege_domain.h"
 #include "base_site_feature_domain.h"
 #include "home_perimeter_domain.h"
@@ -234,6 +239,55 @@ TEST(BaseDefenseDomainTest, BreachSoftFailureOnlyUsesExistingPublicLossClasses)
     EXPECT_TRUE(p.lostRaidRecords.empty());
     EXPECT_EQ(p.worldClock.elapsedWorldMinutes, time);
     EXPECT_EQ(p.baseSiege.safeUntilWorldMinute, time + 12 * kWorldMinutesPerDay);
+}
+
+TEST(BaseDefenseDomainTest, TripRecoveryReadyDuringPlayerDownRescueBeforeSettlementValidation)
+{
+    const auto &content = publishedContentRegistry();
+    auto p = makeNewAlphaProfile("defense-paid-recovery", content);
+    AssetInstanceId gun{};
+    for (const auto &[id, item] : p.assets.records())
+        if (item.definitionId == alpha_content::rifle) { gun = id; break; }
+    ASSERT_NE(gun, 0U);
+    const auto equip = executeInventory(p, content,
+        InventoryEquipCommand{gun, EquipmentSlotKind::PrimaryWeapon}, {p.revision, "paid-equip"});
+    ASSERT_TRUE(equip.succeeded) << equip.message;
+    const auto deployed = executeDeploy(p, content, DeployCommand{
+        "paid-loss", "paid-lost", 8100U, MapDefinitionId{"map.v0.test"}, {}},
+        {p.revision, "paid-deploy"});
+    ASSERT_TRUE(deployed.succeeded) << deployed.message;
+    const auto death = settlePendingRaid(p, content, "paid-lost", RaidResultOutcome::PlayerDead);
+    ASSERT_TRUE(death.succeeded) << death.message;
+    const auto paid = executeStartRecoveryTask(p, content, "paid-lost", {p.revision, "paid-start"});
+    ASSERT_TRUE(paid.succeeded) << paid.message;
+    ASSERT_TRUE(p.recoveryTask);
+    auto expected = *p.recoveryTask;
+    const auto duration = expected.completionWorldMinute - p.worldClock.elapsedWorldMinutes;
+    ASSERT_GT(duration, kHomePerimeterRescueMinutes);
+    const auto wait = duration - kHomePerimeterRescueMinutes;
+    ASSERT_EQ(advanceWorldClock(p.worldClock, wait).minutesApplied, wait);
+    static_cast<void>(synchronizeBaseWorkThrough(p, content, wait));
+    p.baseSiege.raidThreatUnits = 100;
+    p.baseSiege.safeUntilWorldMinute = p.worldClock.elapsedWorldMinutes;
+    ASSERT_TRUE(activateBaseSiegeWarningIfEligible(p));
+    ASSERT_NO_FATAL_FAILURE(start(p));
+    p.currentHealth = 0;
+    const auto event = p.activeBaseDefense->eventId;
+    ASSERT_TRUE(validateProfileState(p, content).valid);
+    ASSERT_EQ(p.recoveryTask, std::optional<RecoveryTask>{expected});
+    const auto result = executeBaseRealtimeDefenseSettlement(
+        p, content, event, BaseDefenseEndReason::PlayerDown, {p.revision, "paid-down"});
+    ASSERT_TRUE(result.succeeded) << result.message;
+    expected.readyForCollection = true;
+    EXPECT_EQ(p.recoveryTask, std::optional<RecoveryTask>{expected});
+    EXPECT_EQ(p.worldClock.elapsedWorldMinutes, expected.completionWorldMinute);
+    EXPECT_EQ(p.currentHealth, kHomePerimeterRescueHealth);
+    EXPECT_FALSE(p.activeBaseDefense);
+    EXPECT_TRUE(validateProfileState(p, content).valid);
+    const auto frozen = profileStateFingerprint(p);
+    EXPECT_TRUE(executeBaseRealtimeDefenseSettlement(
+        p, content, event, BaseDefenseEndReason::PlayerDown, {p.revision, "paid-retry"}).alreadyCommitted);
+    EXPECT_EQ(profileStateFingerprint(p), frozen);
 }
 
 TEST(BaseDefenseDomainTest, PlayerDownRescueAndTimeApplyExactlyOnce)

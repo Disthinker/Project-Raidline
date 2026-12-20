@@ -502,6 +502,7 @@ void App::handleMainMenuCommand(MainMenuCommand command)
             uiMessage_ = gameSession_.persistenceMessage();
             return;
         }
+        townSupplyWeather_.resetTimeline();
         uiMessage_ = gameSession_.recoveredAbandonedRaid()
             ? "UNFINISHED RAID RESTORED TO BASE"
             : gameSession_.lastSaveLoadStatus() ==
@@ -527,6 +528,7 @@ void App::handleMainMenuCommand(MainMenuCommand command)
             uiMessage_ = gameSession_.persistenceMessage();
             return;
         }
+        townSupplyWeather_.resetTimeline();
         newGameOverwriteArmed_ = false;
         weaponSupplyCacheProfileId_.clear();
         firstRaidHintsHiddenForRun_ = false;

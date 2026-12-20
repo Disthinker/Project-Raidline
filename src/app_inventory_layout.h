@@ -90,7 +90,7 @@ void renderItemQuantityBadge(
     std::uint32_t quantity,
     bool showSingle = false);
 std::optional<WeaponComponentCommand> dragMountCommand(const ProfileState &profile,
-                                                       AssetInstanceId gun, AssetInstanceId part);
+                                                       AssetInstanceId gun, AssetInstanceId part, bool carriedOnly);
 bool sameItemContextView(const ProfileInventoryPresentation &a,
                          const ProfileInventoryPresentation &b);
 } // namespace raidline::view

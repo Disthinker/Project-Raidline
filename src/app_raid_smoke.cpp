@@ -124,6 +124,11 @@ void App::advanceRaidSmokePresentation(float seconds)
         smokeScreenVfx_.clear();
         if (!smokeScreenSpace_.empty()) developerSmokeSeconds_.reset();
         smokeScreenSpace_ = space.value();
+        for (const auto &cloud : world.smoke().clouds())
+            if (cloud.space == space)
+                smokeScreenVfx_.restoreSource(cloud.point,
+                    static_cast<float>(cloud.use.durationSeconds - cloud.remainingSeconds),
+                    cloud.radius, world.raidPresentationBlockers());
     }
     if (!(seconds > 0.F) || !std::isfinite(seconds)) return;
 

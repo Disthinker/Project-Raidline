@@ -116,33 +116,7 @@ enum class DeveloperWeaponParameter
 
 // Client-facing semantic facts. These do not name audio files and are not
 // persisted; the SDL client decides how to present them.
-enum class GameSessionPresentationEvent
-{
-    WeaponDryFire,
-    WeaponChambered,
-    ReloadStarted,
-    ReloadCompleted,
-    MagazineLoaded,
-    MagazineUnloaded,
-    MedicalStarted,
-    MedicalCompleted,
-    MedicalInterrupted,
-    WeaponEquipped,
-    MalfunctionCleared,
-    LootPickedUp,
-    RescueSecured,
-    BaseDormitoryUpgradeCompleted,
-    BaseKitchenWaterUpgradeCompleted,
-    BaseWorkshopUpgradeCompleted,
-    BaseMedicalUpgradeCompleted,
-    BaseManufacturingCompleted,
-    BaseResidentTreatmentCompleted,
-    PlayerHurtLight,
-    PlayerHurtHeavy,
-    WeaponMagazineRemoved,
-    WeaponMagazineInserted,
-    BaseArmorRepairResearchCompleted,
-};
+enum class GameSessionPresentationEvent;
 
 struct DeveloperWeaponTuningSnapshot
 {

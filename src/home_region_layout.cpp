@@ -520,6 +520,11 @@ void updateTownCulvertGeometry(HomeRegionLayout &layout,unsigned clearedStages)
     }
 }
 
+bool isStationPatrolCar(const RaidOutdoorPropSnapshot &prop) noexcept
+{
+    return prop.kind == RaidOutdoorPropKind::Car && prop.bounds == stationCar;
+}
+
 HomeRegionLayout generateFoundingHomeRegionLayout(
     std::string_view siteDefinitionId, std::string_view plotId, std::uint32_t layoutVersion)
 {

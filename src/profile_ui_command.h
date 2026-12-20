@@ -1,7 +1,7 @@
 #pragma once
 
 #include "base_construction_domain.h"
-#include "base_emergency_power_domain.h"
+#include "base_emergency_power_contract.h"
 #include "base_facility_layout_domain.h"
 #include "base_ground_domain.h"
 #include "base_manufacturing_domain.h"

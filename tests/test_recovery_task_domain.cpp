@@ -7,7 +7,11 @@
 #include <vector>
 
 #include "alpha_content_ids.h"
+#include "economy_domain.h"
+#include "weapon_ammo_domain.h"
 #include "inventory_domain.h"
+#include "base_emergency_power_domain.h"
+#include "world_clock.h"
 #include "raid_lifecycle.h"
 #include "recovery_task_domain.h"
 
@@ -81,6 +85,263 @@ std::string createLostRecord(ProfileState &profile, std::string suffix)
     }
     return settlement;
 }
+}
+
+namespace
+{
+const MapDefinitionId recoveryTripMap{"map.v0.test"};
+
+void prepareRecoveryTrip(ProfileState &profile, std::uint64_t remaining)
+{
+    const auto &content = publishedContentRegistry();
+    const auto lost = createLostRecord(profile, "trip");
+    ASSERT_FALSE(lost.empty());
+    const auto started = executeStartRecoveryTask(
+        profile, content, lost, {profile.revision, "paid-trip-recovery"});
+    ASSERT_TRUE(started.succeeded) << started.message;
+    ASSERT_TRUE(profile.recoveryTask);
+    const auto duration = profile.recoveryTask->completionWorldMinute -
+                          profile.worldClock.elapsedWorldMinutes;
+    ASSERT_LT(remaining, duration);
+    const auto elapsed = advanceWorldClock(profile.worldClock, duration - remaining);
+    ASSERT_EQ(elapsed.minutesApplied, duration - remaining);
+    static_cast<void>(synchronizeBaseWorkThrough(profile, content, elapsed.minutesApplied));
+    static_cast<void>(applyRecoveryTaskThrough(profile));
+    ASSERT_EQ(profile.recoveryTask->readyForCollection, remaining == 0U);
+    const auto valid = validateProfileState(profile, content);
+    ASSERT_TRUE(valid.valid) << valid.message;
+}
+
+void deployRecoveryTrip(ProfileState &profile)
+{
+    const auto deployed = executeDeploy(
+        profile, publishedContentRegistry(),
+        DeployCommand{"paid-return", "paid-settle", 8111U, recoveryTripMap, {}},
+        {profile.revision, "paid-deploy"});
+    ASSERT_TRUE(deployed.succeeded) << deployed.message;
+    ASSERT_TRUE(profile.pendingRaid);
+}
+
+void settleRecoveryOnReturn(RaidResultOutcome outcome)
+{
+    const auto &content = publishedContentRegistry();
+    auto p = makeNewAlphaProfile("recovery-on-return", content);
+    const auto route = queryRaidTravel(p, content, content.map(recoveryTripMap));
+    ASSERT_TRUE(route.reachable);
+    ASSERT_GT(route.failureRegroupMinutes, route.returnMinutes);
+    const auto back = outcome == RaidResultOutcome::PlayerDead
+        ? route.failureRegroupMinutes : route.returnMinutes;
+    ASSERT_NO_FATAL_FAILURE(prepareRecoveryTrip(p, route.outboundMinutes + back));
+    auto expected = *p.recoveryTask;
+    const auto paidBalance = p.currency;
+    ASSERT_NO_FATAL_FAILURE(deployRecoveryTrip(p));
+    ASSERT_EQ(p.recoveryTask, std::optional<RecoveryTask>{expected});
+    ASSERT_EQ(p.worldClock.elapsedWorldMinutes + back, expected.completionWorldMinute);
+    const auto result = settlePendingRaid(p, content, "paid-settle", outcome);
+    ASSERT_TRUE(result.succeeded) << result.message;
+    EXPECT_FALSE(result.alreadyCommitted);
+    expected.readyForCollection = true;
+    EXPECT_EQ(p.recoveryTask, std::optional<RecoveryTask>{expected});
+    EXPECT_EQ(p.worldClock.elapsedWorldMinutes, expected.completionWorldMinute);
+    EXPECT_EQ(p.currency, paidBalance);
+    EXPECT_TRUE(validateProfileState(p, content).valid);
+    const auto frozen = profileStateFingerprint(p);
+    EXPECT_TRUE(settlePendingRaid(p, content, "paid-settle", outcome).alreadyCommitted);
+    EXPECT_EQ(profileStateFingerprint(p), frozen);
+}
+} // namespace
+
+TEST(RecoveryTaskDomainTest, TripRecoveryOutboundAndRollbackRespectTheDepartureMinute)
+{
+    const auto &content = publishedContentRegistry();
+    for (unsigned remaining : {1U, 0U})
+    {
+        SCOPED_TRACE(remaining);
+        auto p = makeNewAlphaProfile("recovery-outbound", content);
+        ASSERT_NO_FATAL_FAILURE(prepareRecoveryTrip(p, remaining));
+        const auto departure = p.worldClock;
+        const auto paidTask = *p.recoveryTask;
+        const auto balance = p.currency;
+        ASSERT_NO_FATAL_FAILURE(deployRecoveryTrip(p));
+        ASSERT_TRUE(p.recoveryTask);
+        EXPECT_TRUE(p.recoveryTask->readyForCollection);
+        const auto rollback = rollbackPendingRaidToBase(p, content);
+        ASSERT_TRUE(rollback.succeeded) << rollback.message;
+        EXPECT_EQ(p.worldClock, departure);
+        EXPECT_EQ(p.recoveryTask, std::optional<RecoveryTask>{paidTask});
+        EXPECT_EQ(p.currency, balance);
+        EXPECT_TRUE(validateProfileState(p, content).valid);
+    }
+}
+
+TEST(RecoveryTaskDomainTest, TripRecoverySimulationCompletionRewindsOnAbnormalExit)
+{
+    const auto &content = publishedContentRegistry();
+    auto p = makeNewAlphaProfile("recovery-in-raid", content);
+    const auto route = queryRaidTravel(p, content, content.map(recoveryTripMap));
+    ASSERT_TRUE(route.reachable);
+    ASSERT_NO_FATAL_FAILURE(prepareRecoveryTrip(p, route.outboundMinutes + 1U));
+    const auto departure = p.worldClock;
+    const auto paidTask = *p.recoveryTask;
+    ASSERT_NO_FATAL_FAILURE(deployRecoveryTrip(p));
+    ASSERT_TRUE(p.recoveryTask);
+    ASSERT_FALSE(p.recoveryTask->readyForCollection);
+    ASSERT_EQ(advanceWorldClock(p.worldClock, 1U).minutesApplied, 1U);
+    static_cast<void>(synchronizeBaseWorkThrough(p, content, 1U));
+    // Mirror active gameplay on the original build as well as the unified clock path.
+    static_cast<void>(applyRecoveryTaskThrough(p));
+    ASSERT_TRUE(p.recoveryTask->readyForCollection);
+    ASSERT_TRUE(validateProfileState(p, content).valid);
+    const auto rollback = rollbackPendingRaidToBase(p, content);
+    ASSERT_TRUE(rollback.succeeded) << rollback.message;
+    EXPECT_EQ(p.worldClock, departure);
+    EXPECT_EQ(p.recoveryTask, std::optional<RecoveryTask>{paidTask});
+    EXPECT_TRUE(validateProfileState(p, content).valid);
+}
+
+TEST(RecoveryTaskDomainTest, TripRecoveryReadyAtExactExtractionReturn)
+{
+    settleRecoveryOnReturn(RaidResultOutcome::Extracted);
+}
+
+TEST(RecoveryTaskDomainTest, TripRecoveryReadyAtExactDeathRegroup)
+{
+    settleRecoveryOnReturn(RaidResultOutcome::PlayerDead);
+}
+
+namespace
+{
+void loseOnlyLoadedKit(ProfileState &p, AssetInstanceId &weapon, AssetInstanceId &mag)
+{
+    const auto &c = publishedContentRegistry();
+    const MapDefinitionId map{"map.v0.test"};
+    p.assets = AssetRegistry{};
+    p.currency = c.map(map).recovery.serviceFee;
+    weapon = p.assets.create(c.item(alpha_content::rifle),
+        EquippedAssetLocation{EquipmentSlotKind::PrimaryWeapon});
+    mag = p.assets.create(c.item(alpha_content::magazine), InstalledMagazineLocation{weapon});
+    const auto ammo = p.assets.create(c.item(alpha_content::ammunition),
+        StoredAssetLocation{ProfileContainerId::stash(), {0, 0}}, 30U);
+    const auto loaded = executeWeaponAmmo(p, c, LoadMagazineCommand{mag, ammo, 30U},
+        {p.revision, "stock-load"});
+    ASSERT_TRUE(loaded.succeeded) << loaded.message;
+    ASSERT_TRUE(executeWeaponAmmo(p, c, ChamberWeaponCommand{weapon},
+        {p.revision, "stock-chamber"}).succeeded);
+    ASSERT_EQ(magazineRoundCount(p, mag), 29U);
+    ASSERT_TRUE(hasMinimumRaidCapability(p, c));
+    const auto deployed = executeDeploy(p, c, DeployCommand{
+        "stock-loss", "stock-lost", 8100U, map, {}}, {p.revision, "stock-deploy"});
+    ASSERT_TRUE(deployed.succeeded) << deployed.message;
+    const auto death = settlePendingRaid(p, c, "stock-lost", RaidResultOutcome::PlayerDead);
+    ASSERT_TRUE(death.succeeded) << death.message;
+    ASSERT_TRUE(p.lostRaidRecords.contains("stock-lost"));
+    ASSERT_FALSE(hasMinimumRaidCapability(p, c));
+}
+} // namespace
+
+TEST(RecoveryTaskDomainTest, CustodyInventoryCannotWithdrawFromOrDepositIntoUncollectedGear)
+{
+    const auto &c = publishedContentRegistry();
+    auto weaponOnly = makeNewAlphaProfile("inventory-custody", c);
+    AssetInstanceId weapon{}, mag{};
+    ASSERT_NO_FATAL_FAILURE(loseOnlyLoadedKit(weaponOnly, weapon, mag));
+    auto loadout = makeNewAlphaProfile("pack-custody", c);
+    const auto lost = createLostRecord(loadout, "pack-custody");
+    const auto pack = firstAsset(loadout, alpha_content::backpack);
+    ASSERT_NE(pack, 0U);
+    const auto ammo = loadout.assets.create(c.item(alpha_content::ammunition),
+        StoredAssetLocation{ProfileContainerId::stash(),{23,15}}, 1U);
+    const auto rejected = [&](const ProfileState &p, const InventoryCommand &command) {
+        auto copy = p;
+        ASSERT_TRUE(validateProfileState(copy,c).valid);
+        const auto before = profileStateFingerprint(copy);
+        EXPECT_FALSE(queryInventory(copy,c,command).canCommit);
+        EXPECT_FALSE(executeInventory(copy,c,command,{copy.revision,"inventory-custody"}).succeeded);
+        EXPECT_EQ(before,profileStateFingerprint(copy));
+        EXPECT_TRUE(validateProfileState(copy,c).valid);
+    };
+    for (int phase=0;phase<3;++phase) {
+        SCOPED_TRACE(phase);
+        if (phase==1) {
+            ASSERT_TRUE(executeStartRecoveryTask(weaponOnly,c,"stock-lost",{weaponOnly.revision,"hire"}).succeeded);
+            ASSERT_TRUE(executeStartRecoveryTask(loadout,c,lost,{loadout.revision,"hire"}).succeeded);
+        }
+        if (phase==2) {
+            for (auto *p : {&weaponOnly,&loadout}) {
+                ASSERT_TRUE(p->recoveryTask);
+                p->worldClock.elapsedWorldMinutes=p->recoveryTask->completionWorldMinute;
+                ASSERT_TRUE(applyRecoveryTaskThrough(*p).becameReady);
+            }
+        }
+        rejected(weaponOnly,InventoryEquipCommand{weapon,EquipmentSlotKind::PrimaryWeapon});
+        rejected(weaponOnly,InventoryMoveCommand{weapon,0,{ProfileContainerId::stash(),{0,0}}});
+        rejected(loadout,InventoryMoveCommand{ammo,0,{ProfileContainerId::compartment(pack,0),{0,0}}});
+    }
+}
+
+TEST(RecoveryTaskDomainTest, StockProtectionCommissionDoesNotProvideUsableEquipmentBeforeCollection)
+{
+    const auto &c = publishedContentRegistry();
+    auto p = makeNewAlphaProfile("stock-relief", c);
+    AssetInstanceId weapon{}, mag{};
+    ASSERT_NO_FATAL_FAILURE(loseOnlyLoadedKit(p, weapon, mag));
+    const auto started = executeStartRecoveryTask(p, c, "stock-lost", {p.revision, "stock-hire"});
+    ASSERT_TRUE(started.succeeded) << started.message;
+    ASSERT_TRUE(p.recoveryTask);
+    ASSERT_EQ(p.currency, 0U);
+    ASSERT_EQ(recoveryTaskForAsset(p, mag), p.recoveryTask->taskId);
+    EXPECT_FALSE(hasMinimumRaidCapability(p, c));
+    EXPECT_TRUE(isReliefEligible(p, c));
+    const auto task = *p.recoveryTask;
+    auto relief = p;
+    const CommandContext claim{relief.revision, "stock-aid"};
+    const auto granted = executeEconomy(relief, c, ClaimReliefCommand{"stock-batch"}, claim);
+    EXPECT_TRUE(granted.succeeded) << granted.message;
+    if (granted.succeeded) {
+        EXPECT_EQ(relief.recoveryTask, std::optional<RecoveryTask>{task});
+        EXPECT_TRUE(hasMinimumRaidCapability(relief, c));
+        EXPECT_FALSE(isReliefEligible(relief, c));
+        const auto frozen = profileStateFingerprint(relief);
+        EXPECT_TRUE(executeEconomy(relief, c, ClaimReliefCommand{"stock-batch"}, claim).alreadyCommitted);
+        EXPECT_FALSE(executeEconomy(relief, c, ClaimReliefCommand{"stock-other"},
+            {relief.revision, "stock-duplicate"}).succeeded);
+        EXPECT_EQ(profileStateFingerprint(relief), frozen);
+    }
+    p.worldClock.elapsedWorldMinutes = task.completionWorldMinute;
+    ASSERT_TRUE(applyRecoveryTaskThrough(p).becameReady);
+    ASSERT_TRUE(validateProfileState(p, c).valid);
+    EXPECT_FALSE(hasMinimumRaidCapability(p, c));
+    EXPECT_TRUE(isReliefEligible(p, c));
+}
+
+TEST(RecoveryTaskDomainTest, StockProtectionLostAndCommissionedRoundsCannotBeWithdrawnOrFired)
+{
+    const auto &c = publishedContentRegistry();
+    auto p = makeNewAlphaProfile("stock-ownership", c);
+    AssetInstanceId weapon{}, mag{};
+    ASSERT_NO_FATAL_FAILURE(loseOnlyLoadedKit(p, weapon, mag));
+    for (bool commissioned : {false, true}) {
+        SCOPED_TRACE(commissioned);
+        if (commissioned) {
+            const auto started = executeStartRecoveryTask(p, c, "stock-lost", {p.revision, "stock-hire"});
+            ASSERT_TRUE(started.succeeded) << started.message;
+        }
+        const auto frozen = profileStateFingerprint(p);
+        const auto reject = [&](const WeaponAmmoCommand &command) {
+            auto copy = p;
+            EXPECT_FALSE(queryWeaponAmmo(copy, c, command).canCommit);
+            EXPECT_FALSE(executeWeaponAmmo(copy, c, command, {copy.revision, "unowned"}).succeeded);
+            EXPECT_EQ(profileStateFingerprint(copy), frozen);
+        };
+        reject(UnloadMagazineCommand{mag, ProfileContainerId::stash()});
+        reject(UninstallMagazineCommand{weapon, {ProfileContainerId::stash(), {0, 0}}});
+        reject(FireWeaponCommand{weapon});
+        auto copy = p;
+        EXPECT_FALSE(queryFireWeapon(copy, c, FireWeaponCommand{weapon}).canCommit);
+        EXPECT_FALSE(executeFireWeapon(copy, c, FireWeaponCommand{weapon},
+            {copy.revision, "stock-fire"}).succeeded);
+        EXPECT_EQ(profileStateFingerprint(copy), frozen);
+    }
 }
 
 TEST(RecoveryTaskDomainTest,

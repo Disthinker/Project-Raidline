@@ -1,4 +1,5 @@
 #include "profile_state.h"
+#include "inventory_ownership.h"
 #include "profile_validation.h"
 #include "alpha_content_ids.h"
 #include "base_construction_domain.h"
@@ -741,68 +742,79 @@ std::optional<AssetInstanceId> installedMagazine(
     return std::nullopt;
 }
 
-bool assetIsCarried(
-    const ProfileState &profile,
-    AssetInstanceId instanceId) noexcept
+std::optional<AssetInstanceId> inventoryParentAsset(
+    const AssetRecord &asset) noexcept
 {
-    std::set<AssetInstanceId> visited;
-    AssetInstanceId current = instanceId;
-    while (current != 0 && visited.insert(current).second)
+    if (const auto *stored =
+            std::get_if<StoredAssetLocation>(&asset.location);
+        stored != nullptr && stored->container.kind ==
+            ProfileContainerKind::AssetCompartment)
     {
-        const AssetRecord *asset = profile.assets.find(current);
-        if (asset == nullptr)
-        {
-            return false;
-        }
-        if (std::holds_alternative<EquippedAssetLocation>(asset->location))
-        {
-            return true;
-        }
-        if (const auto *stored =
-                std::get_if<StoredAssetLocation>(&asset->location))
-        {
-            if (stored->container.kind !=
-                ProfileContainerKind::AssetCompartment)
-            {
-                return false;
-            }
-            current = stored->container.ownerAssetId;
-            continue;
-        }
-        if (const auto *installed =
-                std::get_if<InstalledMagazineLocation>(&asset->location))
-        {
-            current = installed->weaponAssetId;
-            continue;
-        }
-        if (const auto *installed =
-                std::get_if<InstalledWeaponComponentLocation>(&asset->location))
-        {
-            current = installed->weaponAssetId;
-            continue;
-        }
-        if(const auto *held=std::get_if<BaseReloadHeldMagazineLocation>(&asset->location))
-        {current=held->weaponAssetId;continue;}
-        if(const auto *held=std::get_if<TrainingHeldMagazineLocation>(&asset->location))
-        {current=held->weaponAssetId;continue;}
-        if (const auto *held = std::get_if<RaidReloadHeldMagazineLocation>(&asset->location))
-        {
-            current = held->weaponAssetId;
-            continue;
-        }
-        if (const auto *battery = std::get_if<InstalledDeviceBatteryLocation>(&asset->location))
-        {
-            current = battery->deviceAssetId;
-            continue;
-        }
-        if (const auto *mount = std::get_if<InstalledHelmetDeviceLocation>(&asset->location))
-        {
-            current = mount->helmetAssetId;
-            continue;
-        }
-        return false;
+        return stored->container.ownerAssetId;
     }
-    return false;
+    if (const auto *installed =
+            std::get_if<InstalledMagazineLocation>(&asset.location))
+    {
+        return installed->weaponAssetId;
+    }
+    if (const auto *retained = std::get_if<RetainedRaidMagazineLocation>(&asset.location))
+        return retained->weaponAssetId;
+    if (const auto *component = std::get_if<InstalledWeaponComponentLocation>(&asset.location))
+        return component->weaponAssetId;
+    if (const auto *battery = std::get_if<InstalledDeviceBatteryLocation>(&asset.location)) return battery->deviceAssetId;
+    if (const auto *mount = std::get_if<InstalledHelmetDeviceLocation>(&asset.location)) return mount->helmetAssetId;
+    return std::nullopt;
+}
+
+namespace {
+enum class OwnershipPath { Structural, Base, Carried };
+
+const AssetRecord *ownershipRoot(const AssetRegistry &assets, AssetInstanceId id, OwnershipPath path) noexcept
+{
+    // Bound the walk even for data with cyclic parents. Never allocate per query.
+    for (std::size_t depth = 0; id && depth < assets.records().size(); ++depth)
+    {
+        const auto *asset = assets.find(id);
+        if (!asset) return nullptr;
+        const auto &location = asset->location;
+        if (path != OwnershipPath::Structural && std::holds_alternative<RetainedRaidMagazineLocation>(location))
+            return nullptr;
+        if (const auto parent = inventoryParentAsset(*asset))
+            id = *parent;
+        else if (path == OwnershipPath::Carried)
+        {
+            if (const auto *held = std::get_if<BaseReloadHeldMagazineLocation>(&location))
+                id = held->weaponAssetId;
+            else if (const auto *training = std::get_if<TrainingHeldMagazineLocation>(&location))
+                id = training->weaponAssetId;
+            else if (const auto *raid = std::get_if<RaidReloadHeldMagazineLocation>(&location))
+                id = raid->weaponAssetId;
+            else
+                return asset;
+        }
+        else
+            return asset;
+    }
+    return nullptr;
+}
+}
+
+const AssetRecord *inventoryOwnershipRoot(const AssetRegistry &assets, AssetInstanceId id) noexcept
+{
+    return ownershipRoot(assets, id, OwnershipPath::Structural);
+}
+
+bool assetAwaitingRecovery(const ProfileState &profile, AssetInstanceId id) noexcept
+{
+    const auto *root = inventoryOwnershipRoot(profile.assets, id);
+    return root && (std::holds_alternative<LostRaidAssetLocation>(root->location) ||
+                    std::holds_alternative<RecoveryTaskAssetLocation>(root->location));
+}
+
+bool assetIsCarried(const ProfileState &profile, AssetInstanceId id) noexcept
+{
+    const auto *root = ownershipRoot(profile.assets, id, OwnershipPath::Carried);
+    return root && std::holds_alternative<EquippedAssetLocation>(root->location);
 }
 
 bool profile_validation::publishedBaseFacilityLevel(
@@ -836,96 +848,14 @@ bool profile_validation::publishedBaseFacilityLevel(
         });
 }
 
-bool assetIsBaseAccessible(
-    const ProfileState &profile,
-    AssetInstanceId instanceId) noexcept
+bool assetIsBaseAccessible(const ProfileState &profile, AssetInstanceId id) noexcept
 {
-    std::set<AssetInstanceId> visited;
-    AssetInstanceId current = instanceId;
-    while (current != 0 && visited.insert(current).second)
-    {
-        const AssetRecord *asset = profile.assets.find(current);
-        if (asset == nullptr)
-        {
-            return false;
-        }
-        if (std::holds_alternative<EquippedAssetLocation>(asset->location))
-        {
-            return true;
-        }
-        if (const auto *stored =
-                std::get_if<StoredAssetLocation>(&asset->location))
-        {
-            if (stored->container.kind == ProfileContainerKind::Stash ||
-                stored->container.kind == ProfileContainerKind::BaseIntake)
-            {
-                return true;
-            }
-            if (stored->container.kind !=
-                ProfileContainerKind::AssetCompartment)
-            {
-                return false;
-            }
-            current = stored->container.ownerAssetId;
-            continue;
-        }
-        if (const auto *installed =
-                std::get_if<InstalledMagazineLocation>(&asset->location))
-        {
-            current = installed->weaponAssetId;
-            continue;
-        }
-        if (const auto *installed =
-                std::get_if<InstalledWeaponComponentLocation>(&asset->location))
-        {
-            current = installed->weaponAssetId;
-            continue;
-        }
-        if (const auto *battery = std::get_if<InstalledDeviceBatteryLocation>(&asset->location))
-        {
-            current = battery->deviceAssetId;
-            continue;
-        }
-        if (const auto *mount = std::get_if<InstalledHelmetDeviceLocation>(&asset->location))
-        {
-            current = mount->helmetAssetId;
-            continue;
-        }
-        return false;
-    }
-    return false;
-}
-
-namespace
-{
-const AssetRecord *inventoryOwnershipRoot(
-    const AssetRegistry &assets, AssetInstanceId id) noexcept
-{
-    // A bounded walk fails closed on malformed ownership cycles.
-    for (std::size_t depth = 0; depth < assets.records().size(); ++depth)
-    {
-        const auto *asset = assets.find(id);
-        if (!asset)
-            return nullptr;
-        const auto &location = asset->location;
-        if (const auto *stored = std::get_if<StoredAssetLocation>(&location);
-            stored && stored->container.kind == ProfileContainerKind::AssetCompartment)
-            id = stored->container.ownerAssetId;
-        else if (const auto *magazine = std::get_if<InstalledMagazineLocation>(&location))
-            id = magazine->weaponAssetId;
-        else if (const auto *component = std::get_if<InstalledWeaponComponentLocation>(&location))
-            id = component->weaponAssetId;
-        else if (const auto *retained = std::get_if<RetainedRaidMagazineLocation>(&location))
-            id = retained->weaponAssetId;
-        else if (const auto *device = std::get_if<InstalledHelmetDeviceLocation>(&location))
-            id = device->helmetAssetId;
-        else if (const auto *battery = std::get_if<InstalledDeviceBatteryLocation>(&location))
-            id = battery->deviceAssetId;
-        else
-            return asset;
-    }
-    return nullptr;
-}
+    const auto *root = ownershipRoot(profile.assets, id, OwnershipPath::Base);
+    if (!root) return false;
+    const auto *stored = std::get_if<StoredAssetLocation>(&root->location);
+    return std::holds_alternative<EquippedAssetLocation>(root->location) ||
+        (stored && (stored->container.kind == ProfileContainerKind::Stash ||
+                    stored->container.kind == ProfileContainerKind::BaseIntake));
 }
 
 bool assetIsInStashOrEquipped(const ProfileState &profile, AssetInstanceId id) noexcept
@@ -1072,31 +1002,11 @@ bool stashFootprintFitsPage(GridPosition origin, InventoryFootprint footprint) n
         footprint.height <= 8 - origin.y % 8;
 }
 
-bool assetIsLegacyOverflowAsset(
-    const ProfileState &profile, AssetInstanceId instanceId) noexcept
+bool assetIsLegacyOverflowAsset(const ProfileState &profile, AssetInstanceId id) noexcept
 {
-    // Bound the walk without allocating from this noexcept query.
-    for (std::size_t depth = 0; depth <= profile.assets.records().size(); ++depth)
-    {
-        const auto *asset = profile.assets.find(instanceId);
-        if (!asset) return false;
-        if (const auto *stored = std::get_if<StoredAssetLocation>(&asset->location))
-        {
-            if (stored->container.kind == ProfileContainerKind::LegacyOverflow) return true;
-            if (stored->container.kind != ProfileContainerKind::AssetCompartment) return false;
-            instanceId = stored->container.ownerAssetId;
-        }
-        else if (const auto *installed = std::get_if<InstalledMagazineLocation>(&asset->location))
-            instanceId = installed->weaponAssetId;
-        else if (const auto *component = std::get_if<InstalledWeaponComponentLocation>(&asset->location))
-            instanceId = component->weaponAssetId;
-        else if (const auto *battery = std::get_if<InstalledDeviceBatteryLocation>(&asset->location))
-            instanceId = battery->deviceAssetId;
-        else if (const auto *mount = std::get_if<InstalledHelmetDeviceLocation>(&asset->location))
-            instanceId = mount->helmetAssetId;
-        else return false;
-    }
-    return false;
+    const auto *root = ownershipRoot(profile.assets, id, OwnershipPath::Base);
+    const auto *stored = root ? std::get_if<StoredAssetLocation>(&root->location) : nullptr;
+    return stored && stored->container.kind == ProfileContainerKind::LegacyOverflow;
 }
 
 ProfileValidationResult migrateLegacyStashPages(

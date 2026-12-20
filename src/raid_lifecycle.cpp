@@ -9,6 +9,7 @@
 #include "base_construction_domain.h"
 #include "base_engineering_training_domain.h"
 #include "base_emergency_power_domain.h"
+#include "recovery_task_domain.h"
 #include "base_manufacturing_domain.h"
 #include "base_morale_domain.h"
 #include "base_siege_domain.h"
@@ -3230,6 +3231,7 @@ RaidRollbackReceipt rollbackPendingRaidToBase(
     candidate.currentHealth = startingHealth;
     candidate.medicalStatus = startingMedicalStatus;
     candidate.worldClock = startingWorldClock;
+    static_cast<void>(applyRecoveryTaskThrough(candidate));
     candidate.baseResources = startingBaseResources;
     candidate.basePriority = startingBasePriority;
     candidate.baseMorale = startingBaseMorale;

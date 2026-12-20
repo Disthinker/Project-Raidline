@@ -4,6 +4,7 @@
 #include "ui_app_persistence_wait.h"
 #include "test_temp_directory.h"
 #include "alpha_content_ids.h"
+#include "base_emergency_power_domain.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>

@@ -23,10 +23,11 @@ struct UiWeaponComponentsProjection {
     std::array<SDL_FRect, kUiComponentSlotCount> slotBoxes{};
     std::vector<WeaponLightBinding> powerDevices;
     std::optional<WeaponUseDefinition> current;
+    bool carriedOnly{};
 };
 [[nodiscard]] UiWeaponComponentsProjection projectUiWeaponComponents(
     const ProfileState &, const ContentRegistry &, AssetInstanceId,
-    WeaponComponentSlot, UiLanguage);
+    WeaponComponentSlot, UiLanguage, bool carriedOnly = false);
 [[nodiscard]] std::string uiComponentStashDestination(
     const ProfileState &, const ContentRegistry &, GridPosition);
 inline constexpr std::size_t kUiComponentPageSize = 6;

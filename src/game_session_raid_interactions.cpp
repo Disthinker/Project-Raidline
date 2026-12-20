@@ -1,4 +1,5 @@
 #include "game_session.h"
+#include "game_session_event.h"
 #include "stable_random.h"
 
 #include <algorithm>

@@ -1,4 +1,5 @@
 #include "app.h"
+#include "equipment_access.h"
 #include "app_view_support.h"
 #include "first_raid_guidance.h"
 #include "content_registry.h"
@@ -14,12 +15,12 @@ using namespace raidline::view;
 
 namespace
 {
-std::vector<AssetInstanceId> detailBatteries(const ProfileState &profile, bool inRaid)
+std::vector<AssetInstanceId> detailBatteries(const ProfileState &profile, bool carriedOnly)
 {
     std::vector<AssetInstanceId> result;
     for (const auto &[id, asset] : profile.assets.records())
         if (std::holds_alternative<StoredAssetLocation>(asset.location) && publishedContentRegistry().item(asset.definitionId).battery &&
-            (inRaid ? assetIsCarried(profile,id) : assetIsBaseAccessible(profile,id))) result.push_back(id);
+            (carriedOnly ? assetIsCarried(profile,id) : assetIsBaseAccessible(profile,id))) result.push_back(id);
     return result;
 }
 
@@ -113,15 +114,16 @@ void App::handleProfileDetailsPointer(const InventoryPointerEvent &event, bool i
         gameFlow_.baseWorld().canAccessStash();
     const auto fitting = canFit
         ? detailHelmetFitting(profile, content, *asset, device.device) : std::nullopt;
-    const bool accessible = inRaid ? assetIsCarried(profile, asset->instanceId)
+    const bool carriedOnly = carriedGearOnly(&gameFlow_.baseWorld(), inRaid);
+    const bool accessible = carriedOnly ? assetIsCarried(profile, asset->instanceId)
                                    : assetIsBaseAccessible(profile, asset->instanceId);
     const bool hasBatteryTray = (definition.weaponUse && (!diagram || device.device)) ||
         ((helmet || definition.nightVision) && device.device && accessible);
-    const auto batteries = hasBatteryTray ? detailBatteries(profile, inRaid) : std::vector<AssetInstanceId>{};
+    const auto batteries = hasBatteryTray ? detailBatteries(profile, carriedOnly) : std::vector<AssetInstanceId>{};
     if (deviceBatteryPage_ * kUiDetailsBatteryPageSize >= batteries.size()) deviceBatteryPage_ = 0;
     const bool hadDrag = deviceBatteryDrag_.has_value();
     const bool changed = itemDetailsInteraction_.synchronize({asset->instanceId, device.device,
-        profile.revision, deviceBatteryPage_, uiTextRenderer_.language(), inRaid,
+        profile.revision, deviceBatteryPage_, uiTextRenderer_.language(), carriedOnly,
         fitting ? std::optional{fitting->deviceAssetId} : std::nullopt});
     if (changed) deviceBatteryDrag_.reset();
     deviceBatteryDragPosition_ = event.position;
@@ -220,20 +222,20 @@ bool App::drawCurrentWeaponDiagram(const ProfileState &profile, const AssetRecor
 {
     const auto &content = publishedContentRegistry();
     const auto language = uiTextRenderer_.language();
-    const bool raid = gameSession_.alphaRaidActive();
+    const bool carriedOnly = carriedGearOnly(&gameFlow_.baseWorld(), gameSession_.alphaRaidActive());
     auto &cache = weaponDetailsCache_;
     if (!cache.model || !itemDetailsInteraction_.identity || cache.profile != &profile ||
         cache.profileId != profile.profileId || cache.revision != profile.revision ||
-        cache.model->instanceId != asset.instanceId || cache.language != language || cache.inRaid != raid) {
+        cache.model->instanceId != asset.instanceId || cache.language != language || cache.inRaid != carriedOnly) {
         cache.profile = &profile;
         cache.profileId = profile.profileId;
         cache.revision = profile.revision;
         cache.language = language;
-        cache.inRaid = raid;
+        cache.inRaid = carriedOnly;
         cache.model = projectUiItemDetails(profile, content, asset.instanceId, language);
         cache.slots = weaponDiagramSlots(profile,asset);
         cache.devices = findWeaponPowerDevices(profile, content, asset.instanceId);
-        cache.batteries = detailBatteries(profile, raid);
+        cache.batteries = detailBatteries(profile, carriedOnly);
         cache.ammo = projectUiAmmoInspectionLines(profile, content, asset, language);
     }
     if (!cache.model || !fieldKit_->draw(language == UiLanguage::SimplifiedChinese, true)) return false;
@@ -246,7 +248,7 @@ bool App::drawCurrentWeaponDiagram(const ProfileState &profile, const AssetRecor
     }
     if (deviceBatteryPage_ * kUiDetailsBatteryPageSize >= cache.batteries.size()) deviceBatteryPage_ = 0;
     if (itemDetailsInteraction_.synchronize({asset.instanceId, device.device, profile.revision, deviceBatteryPage_,
-                                              language, raid, std::nullopt})) deviceBatteryDrag_.reset();
+                                              language, carriedOnly, std::nullopt})) deviceBatteryDrag_.reset();
     renderWeaponDiagram(profile, asset, *cache.model, device, cache.batteries);
     return true;
 }
@@ -288,13 +290,14 @@ void App::renderProfileWeaponDetails()
         gameFlow_.baseWorld().canAccessStash();
     const auto fitting = canFit
         ? detailHelmetFitting(profile, content, asset, device.device) : std::nullopt;
-    const bool accessible = inRaid ? assetIsCarried(profile, asset.instanceId)
+    const bool carriedOnly = carriedGearOnly(&gameFlow_.baseWorld(), inRaid);
+    const bool accessible = carriedOnly ? assetIsCarried(profile, asset.instanceId)
                                    : assetIsBaseAccessible(profile, asset.instanceId);
     const bool hasBatteryTray = weapon || (device.device && accessible);
-    const auto batteries = hasBatteryTray ? detailBatteries(profile, inRaid) : std::vector<AssetInstanceId>{};
+    const auto batteries = hasBatteryTray ? detailBatteries(profile, carriedOnly) : std::vector<AssetInstanceId>{};
     if (deviceBatteryPage_ * kUiDetailsBatteryPageSize >= batteries.size()) deviceBatteryPage_ = 0;
     if (itemDetailsInteraction_.synchronize({asset.instanceId, device.device, profile.revision,
-        deviceBatteryPage_, uiTextRenderer_.language(), inRaid,
+        deviceBatteryPage_, uiTextRenderer_.language(), carriedOnly,
         fitting ? std::optional{fitting->deviceAssetId} : std::nullopt})) deviceBatteryDrag_.reset();
     uiFinalPanel(renderer_, uiItemDetailsPanel());
     uiFinalTextAt(renderer_, uiTextRenderer_, 70, 96, model->title, 600, 22);

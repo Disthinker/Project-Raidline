@@ -4,6 +4,9 @@
 #include "base_workforce_domain.h"
 #include "raid_lifecycle.h"
 #include "raid_squad_domain.h"
+#include "weapon_ammo_domain.h"
+#include "lost_raid_domain.h"
+#include "raid_visibility_fixture.h"
 #include "save_repository.h"
 
 namespace
@@ -170,6 +173,198 @@ TEST_F(RaidSquadDomainTest, NamedMedicalPatientReservesOneBedAndRecoversAfterThe
     EXPECT_FALSE(queryRaidSquadLoadout(profile,content,kRaidFireSupportMapId,RaidSquadRole::Support).residentAvailable);
     EXPECT_EQ(profile.basePopulation.injuredByProfession[baseProfessionIndex(BaseResidentProfession::Combat)],1U);
     ASSERT_TRUE(validateProfileState(profile,content).valid);
+}
+
+RaidSceneContainerAccess squadCorpseAccess(const ProfileState &state, AssetInstanceId box)
+{
+    const auto point = state.pendingRaid->playerSpawn;
+    RaidSceneContainerAccess access{box, outdoorRaidSpaceId(), point};
+    access.observation = observeAssetContractPoint(state, access.spaceId, point);
+    access.currentObservation = access.observation->key();
+    EXPECT_TRUE(raidSceneContainerAccessible(state, access));
+    return access;
+}
+
+void roundTripSquadInventory(ProfileState &state, const ContentRegistry &content)
+{
+    const auto check = validateProfileState(state, content);
+    ASSERT_TRUE(check.valid) << check.message;
+    auto loaded = deserializeProfileEnvelope(serializeProfileEnvelope(state, content.contentVersion()), content);
+    ASSERT_TRUE(loaded.profile) << loaded.message;
+    ASSERT_EQ(profileStateFingerprint(*loaded.profile), profileStateFingerprint(state));
+    state = std::move(*loaded.profile);
+}
+
+void expectSquadTransferDenied(const ProfileState &state, const ContentRegistry &content,
+                               const RaidSceneContainerAccess &access, const InventoryCommand &command)
+{
+    auto attempt = state;
+    const auto before = profileStateFingerprint(attempt);
+    EXPECT_FALSE(queryInventory(attempt, content, command, &access).canCommit);
+    const auto result = executeInventory(attempt, content, command, {attempt.revision, "denied-loan"}, &access);
+    EXPECT_FALSE(result.succeeded);
+    EXPECT_EQ(profileStateFingerprint(attempt), before);
+    const auto check = validateProfileState(attempt, content);
+    EXPECT_TRUE(check.valid) << check.message;
+}
+
+TEST_F(RaidSquadDomainTest, SquadCorpseSpecialistsRejectDepositsAndSwapsBeforeSettlement)
+{
+    ASSERT_NO_FATAL_FAILURE(recruit(RaidSquadRole::Support, "medic"));
+    ASSERT_NO_FATAL_FAILURE(recruit(RaidSquadRole::Sniper, "scout"));
+    const auto pistol = add(kRaidSquadSupportWeaponId);
+    const auto rifle = add(kRaidSquadSniperWeaponId);
+    const auto kit = add(ItemDefinitionId{"item.medical.medkit_alpha"});
+    add(kRaidSquadSupportAmmoId, 30U);
+    add(kRaidSquadSniperAmmoId, 20U);
+    const auto pack = profile.assets.create(content.item(ItemDefinitionId{"item.container.backpack_expedition"}),
+        EquippedAssetLocation{EquipmentSlotKind::Backpack});
+    const auto bag = ProfileContainerId::compartment(pack, 0U);
+    const auto own = profile.assets.create(content.item(kRaidSquadSupportAmmoId), StoredAssetLocation{bag, {0, 0}});
+    const auto sidearm = profile.assets.create(content.item(kRaidSquadSupportWeaponId),
+        EquippedAssetLocation{EquipmentSlotKind::Sidearm});
+    const auto primary = profile.assets.create(content.item(kRaidSquadSniperWeaponId),
+        EquippedAssetLocation{EquipmentSlotKind::PrimaryWeapon});
+    DeployCommand deploy{"specialist-corpses", "specialist-result", 8847U, kRaidFireSupportMapId};
+    deploy.squad = {{RaidSquadRole::Support, pistol, {kit}}, {RaidSquadRole::Sniper, rifle, {}}};
+    const auto start = executeDeploy(profile, content, deploy, {profile.revision, "specialist-deploy"});
+    ASSERT_TRUE(start.succeeded) << start.message;
+    for (const auto role : {RaidSquadRole::Support, RaidSquadRole::Sniper})
+        ASSERT_TRUE(revealRaidSquadCorpseInSimulation(profile, content, role, outdoorRaidSpaceId(),
+            profile.pendingRaid->playerSpawn));
+    ASSERT_NO_FATAL_FAILURE(roundTripSquadInventory(profile, content));
+    for (const auto &member : profile.pendingRaid->squadMembers)
+    {
+        const auto access = squadCorpseAccess(profile, member.containerAssetId);
+        const auto body = ProfileContainerId::compartment(member.containerAssetId, 0U);
+        const auto fit = findFirstProfileFit(profile, content, body, content.item(kRaidSquadSupportAmmoId),
+                                             ItemOrientation::Degrees0);
+        ASSERT_TRUE(fit);
+        expectSquadTransferDenied(profile, content, access, InventoryMoveCommand{own, 0U, {body, *fit}});
+        const auto slot = member.role == RaidSquadRole::Support
+            ? EquipmentSlotKind::Sidearm : EquipmentSlotKind::PrimaryWeapon;
+        expectSquadTransferDenied(profile, content, access, InventoryEquipCommand{member.weapon.assetId, slot});
+        expectSquadTransferDenied(profile, content, access,
+            InventoryMoveCommand{member.weapon.assetId, 0U, {bag, {0, 0}}});
+        if (member.role == RaidSquadRole::Sniper)
+        {
+            auto equip = profile;
+            const InventoryEquipCommand claim{rifle, EquipmentSlotKind::SecondaryWeapon};
+            ASSERT_TRUE(queryInventory(equip, content, claim, &access).canCommit);
+            const auto taken = executeInventory(equip, content, claim, {equip.revision, "take-rifle"}, &access);
+            ASSERT_TRUE(taken.succeeded) << taken.message;
+            ASSERT_NO_FATAL_FAILURE(roundTripSquadInventory(equip, content));
+            EXPECT_EQ(equippedAsset(equip, EquipmentSlotKind::SecondaryWeapon), rifle);
+        }
+        if (member.role == RaidSquadRole::Support)
+        {
+            const auto destination = findFirstProfileFit(profile, content, bag,
+                content.item(profile.assets.find(kit)->definitionId), ItemOrientation::Degrees0);
+            ASSERT_TRUE(destination);
+            const InventoryMoveCommand claim{kit, 0U, {bag, *destination}};
+            ASSERT_TRUE(queryInventory(profile, content, claim, &access).canCommit);
+            const auto taken = executeInventory(profile, content, claim, {profile.revision, "take-kit"}, &access);
+            ASSERT_TRUE(taken.succeeded) << taken.message;
+        }
+    }
+    ASSERT_NO_FATAL_FAILURE(roundTripSquadInventory(profile, content));
+    const auto done = settlePendingRaid(profile, content, deploy.settlementId, RaidResultOutcome::Extracted);
+    ASSERT_TRUE(done.succeeded) << done.message;
+    ASSERT_NO_FATAL_FAILURE(roundTripSquadInventory(profile, content));
+    for (auto id : {kit, own, primary, sidearm}) EXPECT_TRUE(assetIsCarried(profile, id));
+    const auto &results = profile.lastRaidResult->squadResults;
+    ASSERT_TRUE(results.at(RaidSquadRole::Support).lostRecordId);
+    ASSERT_TRUE(results.at(RaidSquadRole::Sniper).lostRecordId);
+    EXPECT_EQ(lostRaidRecordForAsset(profile, pistol), results.at(RaidSquadRole::Support).lostRecordId);
+    EXPECT_EQ(lostRaidRecordForAsset(profile, rifle), results.at(RaidSquadRole::Sniper).lostRecordId);
+}
+
+TEST_F(RaidSquadDomainTest, SquadCorpseFireCargoClaimsWholeLoansAndKeepsLossOwnersSeparate)
+{
+    ++profile.basePopulation.ordinaryResidents;
+    ++profile.basePopulation.professionResidents[baseProfessionIndex(BaseResidentProfession::Combat)];
+    profile.committedRescues.insert(kRaidFireSupportReplacementRescueId);
+    const auto pack = profile.assets.create(content.item(ItemDefinitionId{"item.container.backpack_expedition"}),
+        EquippedAssetLocation{EquipmentSlotKind::Backpack});
+    const auto bag = ProfileContainerId::compartment(pack, 0U);
+    const auto rifle = add(kRaidFireSupportRifleId);
+    const auto magazine = add(ItemDefinitionId{"item.magazine.5_45x39_30"});
+    profile.assets.findMutable(magazine)->magazineRounds.assign(5U, {kRaidFireSupportAmmunitionId, std::nullopt});
+    const auto rounds = profile.assets.find(magazine)->magazineRounds;
+    const auto ammo = add(kRaidSquadSupportAmmoId, 3U);
+    add(kRaidFireSupportAmmunitionId, 30U);
+    DeployCommand deploy{"fire-cargo", "fire-cargo-result", 8847U, kRaidFireSupportMapId};
+    deploy.squad = {{RaidSquadRole::Fire, rifle, {magazine, ammo}}};
+    const auto start = executeDeploy(profile, content, deploy, {profile.revision, "fire-cargo-deploy"});
+    ASSERT_TRUE(start.succeeded) << start.message;
+    ASSERT_TRUE(revealRaidSquadCorpseInSimulation(profile, content, RaidSquadRole::Fire,
+        outdoorRaidSpaceId(), profile.pendingRaid->playerSpawn));
+    ASSERT_NO_FATAL_FAILURE(roundTripSquadInventory(profile, content));
+    const auto access = squadCorpseAccess(profile, profile.pendingRaid->fireSupport->containerAssetId);
+    const auto beforeClaim = profileStateFingerprint(profile);
+    // The ammo API carries no container access token. It must never serve
+    // as a back door into the corpse, even when the magazine fits a rifle.
+    const auto inaccessible = [&](const WeaponAmmoCommand &command) {
+        auto copy = profile;
+        EXPECT_FALSE(queryWeaponAmmo(copy,content,command).canCommit);
+        EXPECT_FALSE(executeWeaponAmmo(copy,content,command,
+            {copy.revision,"no-remote-weapon-use"}).succeeded);
+        EXPECT_EQ(profileStateFingerprint(copy), beforeClaim);
+    };
+    inaccessible(InstallMagazineCommand{rifle,magazine});
+    inaccessible(UnloadMagazineCommand{magazine,bag});
+    auto attempt=profile;
+    EXPECT_FALSE(queryFireWeapon(attempt,content,FireWeaponCommand{rifle}).canCommit);
+    EXPECT_FALSE(executeFireWeapon(attempt,content,FireWeaponCommand{rifle},
+        {attempt.revision,"remote-fire"}).succeeded);
+    EXPECT_EQ(profileStateFingerprint(attempt), beforeClaim);
+
+    EXPECT_FALSE(takeRaidSquadCargo(profile, content, RaidSquadRole::Fire, ammo,
+        {profile.revision, "no-posthumous-resupply"}).succeeded);
+    EXPECT_FALSE(executeInventory(profile, content, InventoryMoveCommand{ammo, 0U, {bag, {0, 0}}},
+        {profile.revision, "no-remote-claim"}).succeeded);
+    EXPECT_EQ(profileStateFingerprint(profile), beforeClaim);
+    for (auto quantity : {1U, 4U})
+        expectSquadTransferDenied(profile, content, access, InventoryMoveCommand{ammo, quantity, {bag, {0, 0}}});
+    for (auto id : {magazine, ammo})
+    {
+        auto claimed = profile;
+        const InventoryMoveCommand move{id, id == ammo ? 3U : 0U, {bag, {0, 0}}};
+        ASSERT_TRUE(queryInventory(claimed, content, move, &access).canCommit);
+        const CommandContext tx{claimed.revision, "take-fire-cargo"};
+        const auto taken = executeInventory(claimed, content, move, tx, &access);
+        ASSERT_TRUE(taken.succeeded) << taken.message;
+        ASSERT_NO_FATAL_FAILURE(roundTripSquadInventory(claimed, content));
+        const auto before = profileStateFingerprint(claimed);
+        EXPECT_TRUE(executeInventory(claimed, content, move, tx, &access).alreadyCommitted);
+        EXPECT_EQ(profileStateFingerprint(claimed), before);
+        for (auto outcome : {RaidResultOutcome::Extracted, RaidResultOutcome::PlayerDead, RaidResultOutcome::ActiveQuit})
+        {
+            auto result = claimed;
+            const auto settled = settlePendingRaid(result, content, deploy.settlementId, outcome);
+            ASSERT_TRUE(settled.succeeded) << settled.message;
+            ASSERT_NO_FATAL_FAILURE(roundTripSquadInventory(result, content));
+            ASSERT_TRUE(result.lastRaidResult->fireSupport);
+            const auto loss = result.lastRaidResult->fireSupport->lostRecordId;
+            ASSERT_TRUE(loss);
+            EXPECT_EQ(lostRaidRecordForAsset(result, rifle), loss);
+            EXPECT_EQ(lostRaidRecordForAsset(result, id == ammo ? magazine : ammo), loss);
+            if (outcome == RaidResultOutcome::Extracted)
+            {
+                EXPECT_TRUE(assetIsCarried(result, id));
+            }
+            else
+            {
+                ASSERT_TRUE(result.lastRaidResult->lostRaidRecordId);
+                EXPECT_NE(result.lastRaidResult->lostRaidRecordId, loss);
+                EXPECT_EQ(lostRaidRecordForAsset(result, id), result.lastRaidResult->lostRaidRecordId);
+            }
+            ASSERT_NE(result.assets.find(magazine), nullptr);
+            ASSERT_NE(result.assets.find(ammo), nullptr);
+            EXPECT_EQ(result.assets.find(magazine)->magazineRounds, rounds);
+            EXPECT_EQ(result.assets.find(ammo)->quantity, 3U);
+        }
+    }
 }
 
 TEST_F(RaidSquadDomainTest, ClaimedCargoFollowsPlayerAndUnclaimedCargoKeepsIndividualLossOwner)

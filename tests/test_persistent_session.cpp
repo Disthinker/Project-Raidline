@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "alpha_content_ids.h"
+#include "game_session_event.h"
 #include "base_resource_domain.h"
 #include "base_world.h"
 #include "game_session.h"

@@ -1,6 +1,7 @@
 #include "base_emergency_power_domain.h"
 
 #include "base_engineering_training_domain.h"
+#include "recovery_task_domain.h"
 
 #include <algorithm>
 #include <limits>
@@ -263,6 +264,10 @@ BaseWorldWorkAdvanceResult synchronizeBaseWorkThrough(
     ProfileState &profile, const ContentRegistry &content, std::uint64_t minutesAdvanced)
 {
     BaseWorldWorkAdvanceResult result;
+    // Every travel, rescue and elapsed-time path must sync the paid recovery
+    // deadline before the candidate is validated. This only needs the final
+    // minute, independent of any intermediate power or construction ticks.
+    result.recoveryBecameReady = applyRecoveryTaskThrough(profile).becameReady;
     const std::uint64_t through = profile.worldClock.elapsedWorldMinutes;
     const auto &power = profile.emergencyPower;
     const auto &construction = profile.baseConstruction.activeProject;

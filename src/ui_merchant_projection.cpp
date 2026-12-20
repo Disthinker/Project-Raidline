@@ -1,3 +1,4 @@
+#include "economy_domain.h"
 #include "ui_merchant_projection.h"
 
 #include <algorithm>
@@ -138,6 +139,11 @@ void projectPocket(UiMerchantPocket &out, const ProfileState &p, const ContentRe
             item.blocked = zh ? "救济物品不可出售" : "Relief item";
         } else if (!d.marketRecyclePrice || isMedicalReserveAsset(*asset)) {
             item.blocked = zh ? "不可出售" : "Not for sale";
+        } else if (hasStoredAmmunition(*asset)) {
+            if (asset->chamberedRound)
+                item.blocked = zh ? "枪膛有弹，不可出售" : "Round in chamber";
+            else
+                item.blocked = zh ? "请先卸出弹药" : "Unload rounds first";
         } else if (extra.occupied) {
             item.blocked = zh ? "内含物品，不可出售" : "Contains items";
         } else {

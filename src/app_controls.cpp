@@ -1,5 +1,7 @@
 #include "raid_pointer_capture.h"
 #include "app.h"
+#include "observable_hit_feedback.h"
+#include "town_scene.h"
 #include "app_view_support.h"
 #include "ui_field_canvas.h"
 #include "ui_pixel_font.h"
@@ -286,9 +288,18 @@ void App::renderAimCrosshair()
         SDL_SetRenderDrawColor(renderer_, 235, 240, 225, static_cast<Uint8>(235.0F * weight));
         SDL_RenderPoint(renderer_, center.x, center.y);
     }
-    const HitFeedbackPresentationSnapshot hitFeedback = inBaseWorld
-        ? gameFlow_.baseWorld().hitFeedbackPresentation()
-        : gameSession_.world().observableHitFeedback();
+    const auto hitFeedback = [&] {
+        if (!inBaseWorld) return gameSession_.world().observableHitFeedback();
+        const auto &base = gameFlow_.baseWorld();
+        return observableFeedbackFor(base.hitFeedbackPresentation(),
+            [&](Vec2 p) {
+                const auto &observation = base.observation();
+                const auto *room = base.townRoom();
+                return observation.pointVisible(p) &&
+                       (!room || townRoomVisible(room->id, observation.observer, p));
+            },
+            [&](CombatTargetId id) { return base.enemyObservable(id); });
+    }();
     const auto feedbackSourceOnScreen = [&](const std::optional<HitFeedbackSource> &source)
     {
         if (optic)
@@ -301,9 +312,8 @@ void App::renderAimCrosshair()
             const auto &raid = gameSession_.world();
             return !raid.isAlphaRaidWorld() || raid.raidObservation().pointVisible(source->position);
         }
-        if (inBaseWorld || !gameSession_.world().lightConeObservationEnabled()) return true;
+        if (!inBaseWorld && !gameSession_.world().lightConeObservationEnabled()) return true;
         if (!source) return false;
-        const Vec2 camera=raidWorldCameraOffset();
         return source->position.x>=camera.x && source->position.y>=camera.y &&
             source->position.x<camera.x+kWindowWidth && source->position.y<camera.y+kWindowHeight;
     };

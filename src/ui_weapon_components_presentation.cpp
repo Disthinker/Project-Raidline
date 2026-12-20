@@ -33,10 +33,14 @@ std::string source(const ProfileState &p, const ContentRegistry &c, const AssetR
 }
 }
 UiWeaponComponentsProjection projectUiWeaponComponents(const ProfileState &p, const ContentRegistry &c,
-    AssetInstanceId weaponId, WeaponComponentSlot slot, UiLanguage language) {
+    AssetInstanceId weaponId, WeaponComponentSlot slot, UiLanguage language, bool carriedOnly) {
     UiWeaponComponentsProjection result;
+    result.carriedOnly = carriedOnly;
+    const auto accessible = [&](AssetInstanceId id) {
+        return weaponComponentAccessible(p,id) && (!carriedOnly || assetIsCarried(p,id));
+    };
     const auto *weapon = p.assets.find(weaponId);
-    if (weapon && (!weaponComponentAccessible(p, weaponId) || !c.item(weapon->definitionId).weaponUse)) weapon = nullptr;
+    if (weapon && (!accessible(weaponId) || !c.item(weapon->definitionId).weaponUse)) weapon = nullptr;
     std::optional<UiWeaponComponentRow> mountedChoice;
     if (weapon) {
         result.current = effectiveWeaponUse(p, c, weaponId);
@@ -55,7 +59,7 @@ UiWeaponComponentsProjection projectUiWeaponComponents(const ProfileState &p, co
                         mountedChoice = UiWeaponComponentRow{id, a.definitionId, compactUiItemName(d, language), {}};
                 }
         }
-        if (!weaponComponentAccessible(p, id)) continue;
+        if (!accessible(id)) continue;
         if (d.weaponUse)
             result.weapons.push_back({id, a.definitionId, compactUiItemName(d, language), source(p, c, a)});
         if (weapon && d.weaponComponent && weaponComponentSlotFor(d, weapon->definitionId) == slot && std::holds_alternative<StoredAssetLocation>(a.location))

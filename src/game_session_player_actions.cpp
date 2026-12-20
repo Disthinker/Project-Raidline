@@ -1,4 +1,5 @@
 #include "home_perimeter_domain.h"
+#include "game_session_event.h"
 #include "game_session.h"
 #include "base_world.h"
 #include <algorithm>

@@ -1,4 +1,5 @@
 #include "lost_raid_domain.h"
+#include "game_session_event.h"
 #include "home_perimeter_domain.h"
 #include "game_session.h"
 
@@ -237,14 +238,12 @@ void GameSession::advanceWorldClockFromSimulation(
                 return;
             }
             const bool trainingWasActive = profile_.activeEngineeringTraining.has_value();
-            const auto [demand, construction, manufacturing, residentTreatment] =
+            const auto [demand, construction, manufacturing, residentTreatment, recoveryBecameReady] =
                 synchronizeBaseWorkThrough(profile_, publishedContentRegistry(), advanced.minutesApplied);
             const bool trainingCompleted = trainingWasActive && !profile_.activeEngineeringTraining;
-            const RecoveryTaskAdvanceResult recovery =
-                applyRecoveryTaskThrough(profile_);
             const bool revisionRequired =
                 construction.completed || manufacturing.completed ||
-                residentTreatment.completed || recovery.becameReady || trainingCompleted;
+                residentTreatment.completed || recoveryBecameReady || trainingCompleted;
             if (revisionRequired)
             {
                 if (profile_.revision ==
@@ -275,13 +274,11 @@ void GameSession::advanceWorldClockFromSimulation(
         if (advanced.minutesApplied > 0U)
         {
             const bool trainingWasActive = candidate.activeEngineeringTraining.has_value();
-            const auto [demand, construction, manufacturing, residentTreatment] =
+            const auto [demand, construction, manufacturing, residentTreatment, recoveryBecameReady] =
                 synchronizeBaseWorkThrough(candidate, publishedContentRegistry(), advanced.minutesApplied);
             const bool trainingCompleted = trainingWasActive && !candidate.activeEngineeringTraining;
-            const RecoveryTaskAdvanceResult recovery =
-                applyRecoveryTaskThrough(candidate);
             const bool timedCompletion = construction.completed || manufacturing.completed ||
-                residentTreatment.completed || recovery.becameReady || trainingCompleted;
+                residentTreatment.completed || recoveryBecameReady || trainingCompleted;
             if (timedCompletion)
             {
                 if (candidate.revision ==

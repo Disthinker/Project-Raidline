@@ -1,6 +1,7 @@
 #include "alpha_content_ids.h"
 #include "app.h"
 #include <SDL3_image/SDL_image.h>
+#include "weapon_fire.h"
 #include "town_needs.h"
 #include "ui_field_item_info.h"
 #include "weapon_component_domain.h"
@@ -9,6 +10,7 @@
 #include "test_temp_directory.h"
 #include "ui_app_persistence_wait.h"
 
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -37,6 +39,52 @@ struct UiMerchantAppTestAccess {
         }
         a.merchantReady_ = a.merchant_.init(renderer, a.assetRoot_);
         ASSERT_TRUE(a.merchantReady_);
+    }
+    static void verifyInventoryBindings(App &app) {
+        using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+        auto *renderer = app.renderer_;
+        const auto root = app.assetRoot_ / "items/town_economy_v1/inventory_r4";
+        for (const auto &def : publishedContentRegistry().items()) {
+            if (def.category == ItemCategory::Weapon || def.category == ItemCategory::WeaponComponent)
+                continue;
+            const std::string id{def.definitionId.value()};
+            SCOPED_TRACE(id);
+            // Decode by identity independently of the runtime icon table and fallback paths.
+            const auto file = (root / (id + ".png")).u8string();
+            Surface original{IMG_Load(reinterpret_cast<const char *>(file.c_str())), SDL_DestroySurface};
+            ASSERT_TRUE(original) << SDL_GetError();
+            const auto *bound = app.inventoryIconFor(def.definitionId);
+            ASSERT_TRUE(bound && bound->valid());
+            auto *texture = bound->get();
+            ASSERT_EQ(texture->w, original->w);
+            ASSERT_EQ(texture->h, original->h);
+
+            // One texel per output pixel. Copy alpha too, without a background or UI overlays.
+            const SDL_Rect rect{0, 0, original->w, original->h};
+            const SDL_FRect cell{0, 0, float(rect.w), float(rect.h)};
+            ASSERT_TRUE(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0));
+            ASSERT_TRUE(SDL_RenderClear(renderer));
+            SDL_BlendMode previous{};
+            ASSERT_TRUE(SDL_GetTextureBlendMode(texture, &previous));
+            ASSERT_TRUE(SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE));
+            const bool drawn = ui_field_item_info::drawGridIcon(renderer, texture, def, cell, 0);
+            ASSERT_TRUE(SDL_SetTextureBlendMode(texture, previous));
+            ASSERT_TRUE(drawn) << SDL_GetError();
+            Surface rendered{SDL_RenderReadPixels(renderer, &rect), SDL_DestroySurface};
+            ASSERT_TRUE(rendered) << SDL_GetError();
+            ASSERT_EQ(rendered->w, rect.w);
+            ASSERT_EQ(rendered->h, rect.h);
+            for (int y = 0; y < rect.h; ++y) {
+                for (int x = 0; x < rect.w; ++x) {
+                    std::array<Uint8, 4> expected{}, actual{};
+                    ASSERT_TRUE(SDL_ReadSurfacePixel(original.get(), x, y,
+                        &expected[0], &expected[1], &expected[2], &expected[3]));
+                    ASSERT_TRUE(SDL_ReadSurfacePixel(rendered.get(), x, y,
+                        &actual[0], &actual[1], &actual[2], &actual[3]));
+                    ASSERT_EQ(actual, expected) << "native pixel (" << x << ", " << y << ")";
+                }
+            }
+        }
     }
     static void gridProof(App &a) {
         namespace info=ui_field_item_info;
@@ -169,6 +217,10 @@ struct UiMerchantAppTestAccess {
     static bool dialog(App &a) { return a.merchant_.dialogOpen(); }
     static bool services(App &a) { return a.merchantServices_; }
     static void settle(App &a) { a.updateFieldKitMotion(.4F); }
+    static InputSystem &buttons(App &a) { return a.input_; }
+    static GameplayInput controls(App &a) { return a.makeGameplayControls(); }
+    static void poll(App &a) { a.processEvents(); }
+    static bool radio(App &a, const SDL_Event &e) { return a.routeTownRadio(e); }
     static bool needsOpen(App &a) { return a.needsOpen_; }
     static bool editing(App &a) { return a.needsPanel_.editing(); }
     static void render(App &a) {
@@ -294,6 +346,16 @@ protected:
         }
         Access::frame(*app);
     }
+    static SDL_Event modalKey(SDL_Scancode code, bool down, bool repeat=false) {
+        SDL_Event e{};
+        e.type=down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        e.key.scancode=code;
+        e.key.key=SDL_GetKeyFromScancode(code,SDL_KMOD_NONE,false);
+        e.key.down=down;
+        e.key.repeat=repeat;
+        return e;
+    }
+    static void enqueue(SDL_Event e) { ASSERT_TRUE(SDL_PushEvent(&e)); }
     void key(SDL_Scancode code) {
         for (bool down : {true, false}) {
             SDL_Event e{};
@@ -448,7 +510,137 @@ TEST_F(MerchantAppTest, ScaledWarehouseTradeCancellationAndServicesReturn) {
 }
 TEST_F(MerchantAppTest, KnownIconsUseFullCellsAndHiddenItemsNeverResolveArt) {
     ASSERT_NO_FATAL_FAILURE(open(1280,true));
+    ASSERT_NO_FATAL_FAILURE(Access::verifyInventoryBindings(*app));
     Access::gridProof(*app);
+}
+
+TEST_F(MerchantAppTest, ModalReleaseClearsHeldControlsWithoutActingOnTheWorld) {
+    ASSERT_NO_FATAL_FAILURE(open(1280,true));
+    key(SDL_SCANCODE_ESCAPE);
+    ASSERT_TRUE(Access::flow(*app).openBaseFacilityForManagement(BaseFacilityKind::Storage));
+    Access::frame(*app);
+    Access::settle(*app);
+    auto &input=Access::buttons(*app);
+    const auto held={SDL_SCANCODE_W,SDL_SCANCODE_SPACE,SDL_SCANCODE_LSHIFT,SDL_SCANCODE_LCTRL,
+                     SDL_SCANCODE_LALT,SDL_SCANCODE_V,SDL_SCANCODE_R,SDL_SCANCODE_F,SDL_SCANCODE_U};
+    for (auto code:held) enqueue(modalKey(code,true));
+    Access::poll(*app);
+    ASSERT_TRUE(Access::controls(*app).moveUp);
+    ASSERT_TRUE(Access::controls(*app).firePressed);
+    ASSERT_TRUE(Access::controls(*app).meleeHeavyHeld);
+    ASSERT_TRUE(input.supplyKeyHeld());
+    // Prime a previous pointer hold without starting an inventory drag.
+    SDL_Event pointer{};
+    pointer.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
+    for(auto button:{SDL_BUTTON_LEFT,SDL_BUTTON_RIGHT}) {
+        pointer.button.button=static_cast<Uint8>(button);
+        input.handleEvent(pointer);
+    }
+    input.endFrame();
+    key(SDL_SCANCODE_N);
+    ASSERT_TRUE(Access::needsOpen(*app));
+    for (auto code:held) enqueue(modalKey(code,false));
+    pointer.type=SDL_EVENT_MOUSE_BUTTON_UP;
+    for(auto button:{SDL_BUTTON_LEFT,SDL_BUTTON_RIGHT}) {
+        pointer.button.button=static_cast<Uint8>(button);
+        enqueue(pointer);
+    }
+    Access::poll(*app);
+    EXPECT_FALSE(input.isControlPressed() || input.isShiftPressed() || input.supplyKeyHeld());
+    EXPECT_FALSE(input.isPrimaryPointerPhysicallyPressed() || input.isSecondaryPointerPressed());
+    EXPECT_FALSE(input.heavyMeleeHeld());
+    EXPECT_TRUE(input.reloadTransitions().empty());
+    EXPECT_FALSE(input.wasActionJustReleased(GameAction::WeaponLight));
+    EXPECT_FALSE(input.wasActionJustReleased(GameAction::QuickMelee));
+    key(SDL_SCANCODE_ESCAPE);
+    ASSERT_FALSE(Access::needsOpen(*app));
+    key(SDL_SCANCODE_ESCAPE);
+    ASSERT_FALSE(Access::flow(*app).activeBaseFacility());
+    const auto controls=Access::controls(*app);
+    EXPECT_FALSE(controls.moveUp || controls.sprint || controls.aimDownSights);
+    EXPECT_FALSE(controls.interactPressed || controls.meleePressed || controls.lightPressed);
+    EXPECT_FALSE(controls.firePressed || controls.fireJustPressed || controls.firePhysicallyPressed);
+    WeaponTriggerGate trigger;
+    EXPECT_FALSE(trigger.prepare(1,WeaponFireMode::Automatic,3,
+                 controls.firePressed,controls.fireJustPressed,true).pressed);
+    enqueue(modalKey(SDL_SCANCODE_SPACE,true));
+    Access::poll(*app);
+    const auto fresh=Access::controls(*app);
+    EXPECT_TRUE(fresh.firePressed && fresh.fireJustPressed);
+    EXPECT_TRUE(trigger.prepare(1,WeaponFireMode::Automatic,3,
+                fresh.firePressed,fresh.fireJustPressed,true).justPressed);
+    enqueue(modalKey(SDL_SCANCODE_SPACE,false));
+    Access::poll(*app);
+    EXPECT_TRUE(input.wasActionJustReleased(GameAction::Fire));
+}
+
+TEST_F(MerchantAppTest, ModalReleaseMerchantAndRadioDoNotCommitCombatGestures) {
+    ASSERT_NO_FATAL_FAILURE(open(1280,true));
+    auto &input=Access::buttons(*app);
+    for (bool radio:{false,true}) {
+        const auto keys={SDL_SCANCODE_R,SDL_SCANCODE_U,SDL_SCANCODE_4,SDL_SCANCODE_5};
+        for(auto code:keys) input.handleEvent(modalKey(code,true));
+        input.endFrame();
+        for(auto code:keys) {
+            if(radio) {
+                ASSERT_TRUE(Access::radio(*app,modalKey(code,false)));
+            } else enqueue(modalKey(code,false));
+        }
+        if(!radio) Access::poll(*app);
+        EXPECT_TRUE(input.reloadTransitions().empty());
+        for(auto action:{GameAction::Reload,GameAction::WeaponLight,GameAction::SelectThrowable,GameAction::Heal}) {
+            EXPECT_FALSE(input.isActionPressed(action));
+            EXPECT_FALSE(input.wasActionJustReleased(action));
+        }
+        input.endFrame();
+    }
+    // Releasing only one binding cannot release the other held binding.
+    input.handleEvent(modalKey(SDL_SCANCODE_E,true));
+    input.handleEvent(modalKey(SDL_SCANCODE_F,true));
+    input.endFrame();
+    enqueue(modalKey(SDL_SCANCODE_F,false));
+    Access::poll(*app);
+    EXPECT_FALSE(input.supplyKeyHeld());
+    EXPECT_TRUE(input.isActionPressed(GameAction::Interact));
+    enqueue(modalKey(SDL_SCANCODE_E,false));
+    enqueue(modalKey(SDL_SCANCODE_SPACE,true));
+    Access::poll(*app);
+    EXPECT_FALSE(input.isActionPressed(GameAction::Interact));
+    key(SDL_SCANCODE_ESCAPE);
+    ASSERT_FALSE(Access::flow(*app).activeBaseFacility());
+    enqueue(modalKey(SDL_SCANCODE_SPACE,true,true));
+    Access::poll(*app);
+    EXPECT_FALSE(Access::controls(*app).firePressed);
+    enqueue(modalKey(SDL_SCANCODE_SPACE,false));
+    Access::poll(*app);
+}
+
+TEST_F(MerchantAppTest, ModalReleaseFocusLossCannotReplayOrLatchAnUnfocusedPress) {
+    ASSERT_NO_FATAL_FAILURE(open(1280,true));
+    key(SDL_SCANCODE_ESCAPE);
+    ASSERT_TRUE(Access::flow(*app).openBaseFacilityForManagement(BaseFacilityKind::Storage));
+    Access::frame(*app);
+    Access::settle(*app);
+    key(SDL_SCANCODE_N);
+    ASSERT_TRUE(Access::needsOpen(*app));
+    auto &input=Access::buttons(*app);
+    input.handleEvent(modalKey(SDL_SCANCODE_R,true));
+    SDL_Event e{};
+    e.type=SDL_EVENT_WINDOW_FOCUS_LOST;
+    enqueue(e);
+    enqueue(modalKey(SDL_SCANCODE_SPACE,true));
+    e.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
+    e.button.button=SDL_BUTTON_LEFT;
+    enqueue(e);
+    e.type=SDL_EVENT_WINDOW_FOCUS_GAINED;
+    enqueue(e);
+    enqueue(modalKey(SDL_SCANCODE_R,true,true));
+    Access::poll(*app);
+    EXPECT_FALSE(Access::needsOpen(*app));
+    EXPECT_FALSE(input.isPrimaryPointerPhysicallyPressed());
+    EXPECT_FALSE(input.isActionPressed(GameAction::Reload));
+    EXPECT_TRUE(input.reloadTransitions().empty());
+    EXPECT_FALSE(Access::controls(*app).firePhysicallyPressed);
 }
 
 TEST_F(MerchantAppTest, NeedsAcceptsInputOnceAndReturnsToInventory) {

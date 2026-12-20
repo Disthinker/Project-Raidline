@@ -1,4 +1,5 @@
 #include "app.h"
+#include "equipment_access.h"
 #include "app_view_support.h"
 #include "app_inventory_layout.h"
 #include "home_town_supply.h"
@@ -594,13 +595,37 @@ void App::handleProfileInventoryUiEvent(
     }
 }
 
+namespace {
+bool canUnloadStashMagazine(const ProfileState &profile, const AssetRecord &asset,
+                            const PlayerGameplayContext &context, bool warehouseOpen)
+{
+    const auto *slot = std::get_if<StoredAssetLocation>(&asset.location);
+    return warehouseOpen && slot && slot->container == ProfileContainerId::stash() &&
+        context.available && context.activity.activity == WeaponActionActivity::BaseDaily &&
+        context.stashAccessible && !context.dead && !context.controlled &&
+        !profile.pendingRaid && !profile.activeBaseDefense;
+}
+}
+
 std::vector<UiItemActionEntry> App::availableProfileItemActions(AssetInstanceId id, bool inRaid) const
 {
     const auto &profile = gameSession_.profileForInventoryPresentation();
     if (inRaid && !gameSession_.raidSearchKnown(id)) return {};
+    const auto context = gameSession_.playerGameplayContext();
     auto actions = projectUiItemActions(profile, publishedContentRegistry(), id, inRaid,
-        gameSession_.playerGameplayContext().available ? MedicalAccess::CarriedOnly : MedicalAccess::AnyOwned);
+        context.available ? MedicalAccess::CarriedOnly : MedicalAccess::AnyOwned);
     const auto *asset = profile.assets.find(id);
+    if (!inRaid && asset && context.available) {
+        const auto unload = std::find_if(actions.begin(), actions.end(),
+            [](const auto &entry) { return entry.id == UiItemAction::UnloadMagazine; });
+        if (unload != actions.end()) {
+            if (assetIsCarried(profile, id))
+                unload->label = "UNLOAD MAGAZINE (3 SEC)";
+            else if (!canUnloadStashMagazine(profile, *asset, context,
+                         profileStashInteractive() && !openedBaseGroundContainerId_))
+                actions.erase(unload);
+        }
+    }
     if (inRaid && asset && asset->definitionId == kFieldIntelligenceDocumentId &&
         gameSession_.queryFieldCacheClue(id).canCommit)
         actions.push_back({UiItemAction::ReadCacheClue, "DECODE CACHE CLUE"});
@@ -915,7 +940,7 @@ void App::executeProfileDrop(const ProfileDropRequest &request, bool inRaid)
 
     if (const auto *mount = std::get_if<WeaponComponentDropTarget>(&request.target))
     {
-        const auto command = dragMountCommand(profile, mount->weaponAssetId, request.source.instanceId);
+        const auto command = dragMountCommand(profile, mount->weaponAssetId, request.source.instanceId, carriedGearOnly(&gameFlow_.baseWorld(), gameSession_.alphaRaidActive()));
         if (!command) {
             uiMessage_ = "配件与枪械不兼容";
             gameAudio_.play(SoundEventId::UiDeny);
@@ -1137,7 +1162,13 @@ void App::executeProfileContextAction(AssetInstanceId id, bool inRaid)
     }
     const ItemCategory category = publishedContentRegistry()
         .item(asset->definitionId).category;
-    if (gameSession_.playerGameplayContext().available)
+    const auto context = gameSession_.playerGameplayContext();
+    // The existing Base transaction is for a magazine stored in the accessible
+    // warehouse. Carried magazines keep their interruption and timing rules.
+    const bool unloadToStash = !inRaid && category == ItemCategory::Magazine &&
+        !openedBaseGroundContainerId_ && !gameSession_.playerActionState().active() &&
+        canUnloadStashMagazine(gameSession_.profile(), *asset, context, profileStashInteractive());
+    if (context.available && !unloadToStash)
     {
         if (category == ItemCategory::Magazine)
         {

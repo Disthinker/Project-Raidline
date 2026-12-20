@@ -63,21 +63,41 @@ void applyPrompt(Row &row, const frontier::Prompt &prompt)
     case frontier::SearchState::Empty: row.state = SearchState::Empty; break;
     }
 }
+// Keep domain permissions authoritative. Filter the same ordered candidates for
+// the HUD, wheel, and interaction so hiding a closer item cannot redirect F.
+std::vector<Row> searchRows(const GameSession &session, const frontier::SearchTargets &targets,
+                            const UiRaidVisibilityV6 *view, bool zh)
+{
+    std::vector<Row> rows;
+    rows.reserve(targets.ids.size());
+    for (auto id : targets.ids) {
+        auto row = searchRow(session,id,zh);
+        const auto &r = row.bounds;
+        if (view && !view->visiblePoint({r.x+r.w*.5F,r.y+r.h*.5F})) continue;
+        if (const auto prompt = targets.prompt(id,true)) applyPrompt(row,*prompt);
+        rows.push_back(row);
+    }
+    return rows;
+}
 } // namespace
 
 bool App::selectRaidSearchTarget(int steps)
 {
-    const auto focus = gameSession_.raidSearchFocus();
-    if (!steps && !focus) return false;
-    const auto ids = gameSession_.raidSearchTargets();
-    if (!steps) {
-        if (std::ranges::find(ids,focus) == ids.end()) gameSession_.focusRaidSearch(0);
+    const frontier::SearchTargets targets(gameSession_);
+    if (targets.ids.empty()) {
+        gameSession_.focusRaidSearch(0);
         return false;
     }
-    std::vector<ui_raid_search::Row> rows;
-    for (auto id : ids) rows.push_back({actionFor(gameSession_,id),{},{}});
-    const auto next = ui_raid_search::select(rows, actionFor(gameSession_,focus), steps);
-    gameSession_.focusRaidSearch(next ? next->target : 0);
+    // Input can arrive before the next draw, or immediately after a room change.
+    const bool v6 = useRaidVisibilityV6();
+    if (v6) prepareRaidVisibilityV6({raidWorldCameraOffset(), {kWindowWidth,kWindowHeight}});
+    const auto rows = searchRows(gameSession_,targets,v6 ? &raidVisibilityV6_ : nullptr,false);
+    const auto focus = gameSession_.raidSearchFocus();
+    const auto next = ui_raid_search::select(rows,actionFor(gameSession_,focus),steps);
+    // Leave automatic distance ordering active when no override is needed.
+    if (!next) gameSession_.focusRaidSearch(0);
+    else if (steps || next->target != targets.ids.front()) gameSession_.focusRaidSearch(next->target);
+    else if (focus != next->target) gameSession_.focusRaidSearch(0);
     return next.has_value();
 }
 
@@ -89,17 +109,8 @@ void App::renderRaidSearchMenu(bool visibilityPass)
         fireSupportOrdersOpen_ || fieldIntelligenceTradeUi_.open || !windowHasInputFocus_) return;
 
     const bool zh = uiTextRenderer_.language() == UiLanguage::SimplifiedChinese;
-    std::vector<Row> rows;
     const frontier::SearchTargets targets(gameSession_);
-    for (auto id : targets.ids) {
-        auto row = searchRow(gameSession_,id,zh);
-        const auto &r = row.bounds;
-        if (visibilityPass && raidVisibilityV6_.exposure({r.x+r.w*.5F,r.y+r.h*.5F}).coverage <= 0.F)
-            continue;
-        if (const auto prompt = targets.prompt(id, true))
-            applyPrompt(row, *prompt);
-        rows.push_back(row);
-    }
+    const auto rows = searchRows(gameSession_,targets,visibilityPass ? &raidVisibilityV6_ : nullptr,zh);
     const auto selected = select(rows, actionFor(gameSession_,gameSession_.raidSearchFocus()));
     if (!selected) return;
 

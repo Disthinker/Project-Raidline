@@ -76,6 +76,7 @@ public:
     [[nodiscard]] Vec2 worldSize() const noexcept;
 
 private:
+    friend struct RaidSpaceNavigationFieldTestAccess;
     Vec2 actorSize_{};
     Vec2 worldSize_{};
     float clearance_{};

@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include "alpha_content_ids.h"
+#include "content_registry.h"
 #include "base_world.h"
 #include "home_town_spatial.h"
 #include "collision.h"
@@ -45,6 +47,24 @@ protected:
         EXPECT_NEAR(bodyCenter(world).y,target.y,.01F);
     }
 };
+
+TEST_F(HomeTownSupplySpaceTest, RoomTransitionDropsOnlyTheOldSwingPresentation)
+{
+    world.configureMelee(publishedContentRegistry().item(alpha_content::utilityKnife).meleeUse, true, 17);
+    BaseInput attack;
+    attack.meleeJustPressed = true;
+    static_cast<void>(world.update(attack, 1.F / 60.F));
+    ASSERT_TRUE(world.commitPreparedMelee());
+    const auto recovery = world.melee().recoverySeconds();
+    ASSERT_GT(recovery, 0.F);
+    const auto visible = world.melee().swingSeconds();
+    ASSERT_GT(visible, 0.F);
+    ASSERT_FALSE(world.setTownRoom(shop.id, {-1.F, -1.F}));
+    EXPECT_FLOAT_EQ(world.melee().swingSeconds(), visible);
+    ASSERT_TRUE(world.setTownRoom({}, shop.doors.front().outdoorPoint));
+    EXPECT_FLOAT_EQ(world.melee().swingSeconds(), 0.F);
+    EXPECT_FLOAT_EQ(world.melee().recoverySeconds(), recovery);
+}
 
 TEST(TownSceneContract, EveryRoomDeclaresItsCapabilitiesAndWallSafety) {
     EXPECT_EQ(homeTownRooms().size(),std::size(townScenes));

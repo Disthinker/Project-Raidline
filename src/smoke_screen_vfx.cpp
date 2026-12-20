@@ -350,6 +350,39 @@ SmokeScreenVfx::~SmokeScreenVfx()=default;
 void SmokeScreenVfx::clear() {field_.reset();}
 bool SmokeScreenVfx::active() const noexcept {return field_ && !field_->tiles.empty();}
 
+void SmokeScreenVfx::restoreSource(Vec2 point,float age,float radius,const RaidSpaceBlockerIndex& walls) {
+    if (!(age>dt) || !std::isfinite(age) || !(radius>0) || !std::isfinite(radius) ||
+        !std::isfinite(point.x) || !std::isfinite(point.y)) return;
+    if (!field_) field_=std::make_unique<Field>();
+    auto &field=*field_;
+    const float reach=std::min(radius, 12.F+50.F*smooth(age/2.4F));
+    const auto size=walls.worldSize();
+    for(int y=tileIndex(point.y-reach);y<=tileIndex(point.y+reach);++y)
+        for(int x=tileIndex(point.x-reach);x<=tileIndex(point.x+reach);++x)
+            field.ensure(x,y,size);
+    // Only the material is reconstructed. The real source owns supply,
+    // radius and expiry. Previously closed geometry never seeds the far side.
+    field.prepare(walls);
+    ++field.tick;
+    const float gain=smooth(age/.65F);
+    for(auto &[key,tile]:field.tiles) {
+        for(int i=0;i<side*side;++i) {
+            if(tile.solid[i]) continue;
+            const Vec2 p{(key.first*side+i%side+.5F)*cell,(key.second*side+i/side+.5F)*cell};
+            const float dx=p.x-point.x, dy=p.y-point.y;
+            const float falloff=1.F-(dx*dx+dy*dy)/(reach*reach);
+            if(falloff<=0 || !walls.hasLineOfSight(point,p)) continue;
+            const float variation=wave(.105F*dx+.09F*dy+age)+wave(.07F*dx-.13F*dy);
+            const float mass=gain*smooth(falloff)*(.65F+.14F*variation);
+            auto &m=tile.material[i];
+            m.low+=.4F*mass;
+            m.high+=.6F*mass;
+            m.pigment+=mass*(.5F+.1F*variation);
+            tile.occupied |= m.density()>.002F;
+        }
+    }
+}
+
 void SmokeScreenVfx::advance(float seconds,std::span<const Vec2> activeSources,float wind,
                              const RaidSpaceBlockerIndex& walls) {
     if(!std::isfinite(seconds) || seconds<=0) return;
