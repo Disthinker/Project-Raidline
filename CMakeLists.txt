@@ -377,6 +377,9 @@ add_library(raidline_domain STATIC
     src/stash.cpp
     src/stash.h
     src/stable_random.h
+    src/gun_ammo.cpp
+    src/gun_catalog.cpp
+    src/gun_presets.cpp
     src/weapon_ammo_domain.cpp
     src/weapon_ammo_domain.h
     src/world_clock.cpp
@@ -714,6 +717,9 @@ add_library(raidline_sdl_client STATIC
     src/app_ui_base_medical.cpp
     src/ui_base_medical_presentation.cpp
     src/ui_base_medical_presentation.h
+    src/ui_native_gun.cpp
+    src/app_gun_presets.cpp
+    src/ui_gun_presets.cpp
     src/ui_gunsmith_art.cpp
     src/ui_weapon_components_presentation.cpp
     src/ui_weapon_components_presentation.h

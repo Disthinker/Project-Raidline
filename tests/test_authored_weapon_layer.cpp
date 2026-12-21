@@ -482,29 +482,46 @@ TEST_F(AuthoredWeaponLayerTest, VisualMuzzleLandsOnDrawnPixelsThroughBothFacings
     const auto root=std::filesystem::path(__FILE__).parent_path().parent_path()/"assets";
     UiGunsmithArt art;
     ASSERT_TRUE(art.load(renderer,root/"gunsmith/v1"));
+    ASSERT_TRUE(art.loadNative39(root/"gunsmith/native39"));
     ASSERT_TRUE(art.loadHeldScalePilot(renderer,root/"gunsmith/held_scale_pilot_v1"));
     const auto &content=publishedContentRegistry();
     for (const auto &item : content.items()) {
         if (!item.weaponUse) continue;
         auto profile=makeNewAlphaProfile("muzzle-qa",content);
-        const auto weapon=profile.assets.create(item,EquippedAssetLocation{item.compatibleEquipmentSlots.front()});
+        const auto store=[&](const auto& def) {
+            const auto stash=ProfileContainerId::stash();
+            const auto spot=findFirstProfileFit(profile,content,stash,def,ItemOrientation::Degrees0);
+            return spot ? profile.assets.create(def,StoredAssetLocation{stash,*spot}) : AssetInstanceId{};
+        };
+        const auto weapon=store(item);
+        ASSERT_NE(weapon,0U) << item.definitionId.value();
         for (const bool fitted : {false,true}) {
-            if (fitted && item.definitionId.value()=="item.weapon.m14") {
-                static_cast<void>(profile.assets.create(content.item(ItemDefinitionId{"item.component.m14_tactical_frame"}),
-                                              InstalledWeaponComponentLocation{weapon}));
-                ++profile.revision;
-            } else if (fitted) {
-                const auto part=std::find_if(content.items().begin(),content.items().end(),
-                    [&](const auto &part){return weaponComponentSlotFor(part,item.definitionId).has_value();});
-                if (part==content.items().end()) continue;
-                static_cast<void>(profile.assets.create(*part,InstalledWeaponComponentLocation{weapon}));
-                ++profile.revision;
+            if (fitted) {
+                // A declared slot alone need not accept the item on the stock
+                // receiver. Exercise the first real, successful installation.
+                bool platform=false, mounted=false;
+                std::string reason;
+                for (const auto& part:content.items()) {
+                    const auto slot=weaponComponentSlotFor(part,item.definitionId);
+                    if (!slot) continue;
+                    platform=true;
+                    if (item.definitionId.value()=="item.weapon.m14" &&
+                        part.definitionId.value()!="item.component.m14_tactical_frame") continue;
+                    const auto pid=store(part);
+                    ASSERT_NE(pid,0U);
+                    const auto receipt=executeWeaponComponentChange(profile,content,{weapon,*slot,pid},
+                        {profile.revision,"muzzle-fixture"});
+                    if (receipt.succeeded) { mounted=true; break; }
+                    reason=receipt.message;
+                    ASSERT_TRUE(profile.assets.erase(pid));
+                }
+                if (!platform) continue;
+                ASSERT_TRUE(mounted) << item.definitionId.value() << ": " << reason;
             }
             for (bool left : {false,true}) for (float ads : {0.F,.42F,1.F}) {
                 SCOPED_TRACE(std::string(item.definitionId.value())+(left?" left ":" right ")+std::to_string(ads));
-                const auto id=item.definitionId.value();
-                const auto kind=id=="item.weapon.g17" || id=="item.weapon.pistol_basic" ? AuthoredGunKind::Pistol :
-                    id=="item.weapon.mp5" || id=="item.weapon.carbine_5_45_compact" ? AuthoredGunKind::Compact : AuthoredGunKind::Rifle;
+                const auto kind=item.visualRecoilFamily==WeaponRecoilFamily::Pistol ? AuthoredGunKind::Pistol :
+                    item.visualRecoilFamily==WeaponRecoilFamily::Compact ? AuthoredGunKind::Compact : AuthoredGunKind::Rifle;
                 AuthoredWeaponPoseInput input;
                 input.active={weapon,kind}; input.motion.left=left; input.adsProgress=ads; input.aimRequested=ads>0;
                 input.aimDirection={left?-.8F:.8F,-.6F};
@@ -518,10 +535,11 @@ TEST_F(AuthoredWeaponLayerTest, VisualMuzzleLandsOnDrawnPixelsThroughBothFacings
                     const auto near=sprite->anchors.find("grip_near");
                     const auto grip = near==sprite->anchors.end() ? std::nullopt : std::optional{near->second};
                     replacement.emplace(AuthoredGunSprite{sprite->texture.get(),sprite->content,grip,{},
-                                                           sprite->nativeWorldPixels,sprite->muzzleExit});
+                                                           sprite->nativeWorldPixels,sprite->muzzleExit,{},sprite->casingLength,
+                                                           sprite->worldPixelSize});
                 } else ASSERT_TRUE(item.compatibilityOnly);
                 const auto *image=replacement ? &*replacement : nullptr;
-                constexpr SDL_FRect bounds{81,51,90,90};
+                const SDL_FRect bounds{left ? 121.F : 45.F,78,90,90};
                 const auto pt=layer.muzzlePoint(bounds,gun,image);
                 ASSERT_TRUE(pt);
                 SDL_SetRenderDrawColor(renderer,0,0,0,0); SDL_RenderClear(renderer);
@@ -546,6 +564,7 @@ TEST_F(AuthoredWeaponLayerTest, VisualMuzzleLandsOnDrawnPixelsThroughBothFacings
         // A different profile may reuse the same numeric asset identity and revision.
         art=UiGunsmithArt{};
         ASSERT_TRUE(art.load(renderer,root/"gunsmith/v1"));
+        ASSERT_TRUE(art.loadNative39(root/"gunsmith/native39"));
         ASSERT_TRUE(art.loadHeldScalePilot(renderer,root/"gunsmith/held_scale_pilot_v1"));
     }
 }

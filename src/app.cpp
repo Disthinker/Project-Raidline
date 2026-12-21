@@ -1,4 +1,5 @@
 #include "app.h"
+#include "gun_catalog.h"
 #include "ui_field_item_info.h"
 #include "ui_town_survival.h"
 #include "vfx_town_survival.h"
@@ -157,6 +158,7 @@ bool App::loadTextures()
     }
     if (!gunsmithArt_.load(renderer_, std::filesystem::u8path(assetRoot) / "gunsmith/v1"))
         return false;
+    if (!gunsmithArt_.loadNative39(std::filesystem::u8path(assetRoot) / "gunsmith/native39")) return false;
     gunsmithArt_.loadHeldScalePilot(renderer_, std::filesystem::u8path(assetRoot) / "gunsmith/held_scale_pilot_v1");
     if (!muzzleVfx_.load(renderer_, std::filesystem::u8path(assetRoot) / "vfx/player_muzzle_v43")) return false;
     if (!explosionSmoke_.load(std::filesystem::u8path(assetRoot) / "vfx/explosion_smoke_c_v1"))
@@ -240,7 +242,7 @@ bool App::loadTextures()
     for (const auto &item : publishedContentRegistry().items())
     {
         if (!item.visualAssetsPublished || legacyItemId(item.definitionId) ||
-            (!item.weaponUse && !item.weaponComponent))
+            (!item.weaponUse && !item.weaponComponent && !gun39::isExpansion(item.definitionId.value())))
             continue;
         auto icon = loadInventoryTexture(renderer_,
             std::filesystem::u8path(assetRoot + item.inventoryTexturePath));
@@ -257,7 +259,7 @@ bool App::loadTextures()
     const auto inventoryRoot = economy / "inventory_r4";
     for (const auto &item : publishedContentRegistry().items()) {
         const auto &id = item.definitionId;
-        if (item.category == ItemCategory::Weapon || item.category == ItemCategory::WeaponComponent) continue;
+        if (item.category == ItemCategory::Weapon || item.category == ItemCategory::WeaponComponent || gun39::isExpansion(id.value())) continue;
         const auto path = inventoryRoot / (std::string{id.value()} + ".png");
         auto icon = loadInventoryTexture(renderer_, path);
         if (!icon.valid() ||

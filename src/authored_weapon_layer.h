@@ -34,6 +34,7 @@ struct AuthoredGunSprite {
     std::optional<SDL_FPoint> muzzleExit;
     std::optional<SDL_FPoint> ejectionPort;
     float casingLength{};
+    float worldPixelSize{1.F};
 };
 
 struct AuthoredWeaponComposition

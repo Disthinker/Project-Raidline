@@ -1,4 +1,5 @@
 #include "profile_validation.h"
+#include "gun_ammo.h"
 #include "base_construction_domain.h"
 #include "base_engineering_training_domain.h"
 #include "base_morale_domain.h"
@@ -120,6 +121,11 @@ ProfileValidationResult validateOwnership(
                 }
             }
         }
+        else if (fixedFeedCapacity(*definition))
+        {
+            if (!validFixedFeed(asset, *definition, content))
+                return {false, "fixed feed contains incompatible or excessive ammunition"};
+        }
         else if (!asset.magazineRounds.empty())
         {
             return {false, "non-magazine asset contains rounds"};
@@ -176,7 +182,8 @@ ProfileValidationResult validateOwnership(
             }
             if (!content.magazineFitsWeapon(
                     definition->definitionId,
-                    weaponDefinition->definitionId))
+                    weaponDefinition->definitionId) ||
+                !compatibleWithChamber(*weapon, definition->definitionId, content))
             {
                 return {false, "installed magazine is incompatible"};
             }

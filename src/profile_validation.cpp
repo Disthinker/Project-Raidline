@@ -1,3 +1,4 @@
+#include "gun_presets.h"
 #include "profile_validation.h"
 #include "base_corpse_domain.h"
 #include "base_construction_domain.h"
@@ -252,6 +253,7 @@ ProfileValidationResult validateHeader(
         if (!knownExtractionPermission(content, id))
             return {false, "Raid extraction permission is unknown"};
     if (const auto squad = validateRaidSquad(profile, content); !squad.valid) return squad;
+    if (const auto presets = validateGunPresets(profile, content); !presets.valid) return presets;
     if (const auto components = validateWeaponComponents(profile, content); !components.valid)
         return components;
     if (const auto devices = validateTacticalDevices(profile, content); !devices.valid) return devices;

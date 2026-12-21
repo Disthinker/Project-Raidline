@@ -1,4 +1,5 @@
 #include "ui_gunsmith_art.h"
+#include "ui_native_gun.h"
 
 #include "content_registry.h"
 #include "profile_state.h"
@@ -11,6 +12,13 @@
 #include <fstream>
 
 namespace {
+std::vector<std::string> definitions(const std::vector<UiGunsmithMountedPart>& parts) {
+    std::vector<std::string> out;
+    out.reserve(parts.size());
+    for (const auto& part : parts) out.push_back(part.definition);
+    return out;
+}
+
 SDL_FPoint point(const nlohmann::json& p) {
     const auto xy = p.get<std::array<float,2>>();
     if (!std::isfinite(xy[0]) || !std::isfinite(xy[1]))
@@ -113,6 +121,27 @@ bool UiGunsmithArt::load(SDL_Renderer* renderer, const std::filesystem::path& ro
     return ready();
 }
 
+bool UiGunsmithArt::loadNative39(const std::filesystem::path& root) {
+    if (!std::filesystem::is_regular_file(root / "index.json") ||
+        !std::filesystem::is_directory(root / "png")) return false;
+    nativeRoot_ = root;
+    nativeCatalogEnabled_ = true;
+    instances_.clear();
+    drafts_.clear();
+    return true;
+}
+
+const UiGunsmithArt::Sprite* UiGunsmithArt::preview(SDL_Renderer* renderer,
+    std::string_view gun, const std::vector<std::string>& partIds, bool left) const {
+    if (!renderer || nativeRoot_.empty()) return nullptr;
+    Draft key{std::string(gun),partIds,left};
+    if (const auto found = drafts_.find(key); found != drafts_.end()) return &found->second;
+    auto image = composeNativeGun(renderer,nativeRoot_,gun,partIds,left,false);
+    if (!image) return nullptr;
+    if (drafts_.size() >= 128) drafts_.erase(drafts_.begin());
+    return &drafts_.emplace(std::move(key),std::move(*image)).first->second;
+}
+
 bool UiGunsmithArt::loadHeldScalePilot(SDL_Renderer* renderer, const std::filesystem::path& root)
 {
     struct Model {
@@ -159,6 +188,11 @@ void UiGunsmithArt::refreshInstalled(const ProfileState& profile, const ContentR
         cachedProfileId_ = profile.profileId;
         installed_.clear();
         for (const auto& [partId,part] : profile.assets.records()) {
+            if (const auto* magazine = std::get_if<InstalledMagazineLocation>(&part.location)) {
+                if (content.item(part.definitionId).inventoryTexturePath.starts_with("gunsmith/native39/"))
+                    installed_[magazine->weaponAssetId].push_back({"magazine",std::string(part.definitionId.value())});
+                continue;
+            }
             const auto* location = std::get_if<InstalledWeaponComponentLocation>(&part.location);
             if (!location) continue;
             const auto* parent = profile.assets.find(location->weaponAssetId);
@@ -180,22 +214,48 @@ const std::vector<UiGunsmithMountedPart>& UiGunsmithArt::mountedParts(
 
 const UiGunsmithArt::Sprite* UiGunsmithArt::sprite(SDL_Renderer* renderer, const ProfileState& profile,
     const ContentRegistry& content, std::uint64_t id, std::optional<bool> facingLeft, bool held) {
-    if (!ready()) return nullptr;
+    if (!renderer || (!ready() && nativeRoot_.empty())) return nullptr;
     const auto* weapon = profile.assets.find(id);
     if (!weapon) return nullptr;
-    const auto gun = guns_.find(weapon->definitionId.value());
-    if (gun == guns_.end()) return nullptr;
+    const auto definition = weapon->definitionId.value();
+    if (!definition.starts_with("item.weapon.")) return nullptr;
+    const auto gun = guns_.find(definition);
     const auto& parts = mountedParts(profile, content, id);
     auto& instance = instances_[id];
-    if (instance.definition != gun->first || instance.parts != parts) {
-        instance.definition = gun->first;
+    if (instance.definition != definition || instance.parts != parts) {
+        instance.definition = definition;
         instance.parts = parts;
         instance.directions = {};
     }
+    const auto standardFeed = [&](const auto& part) {
+        if (!part.definition.starts_with("item.magazine.")) return false;
+        // These two starter platforms also accept the historic save defaults.
+        if ((definition=="item.weapon.g17" && part.definition=="item.magazine.g17_17") ||
+            (definition=="item.weapon.mp5" && part.definition=="item.magazine.mp5_30")) return true;
+        const auto& standard=content.item(weapon->definitionId).compatibleMagazineDefinitionId;
+        return standard && standard->value()==part.definition;
+    };
+    const bool newerPart = std::ranges::any_of(parts, [&](const auto& part) {
+        return part.definition.starts_with("item.component.native_") ||
+            (part.definition.starts_with("item.magazine.") && !standardFeed(part));
+    });
+    // Only the five calibrated pilot sprites have their own world scale.
+    // Fitting other long guns into the legacy pose shrinks them on unequip.
+    const bool useCatalog = gun == guns_.end() || newerPart ||
+        (nativeCatalogEnabled_ && (!held || !heldScalePilot_.contains(definition)));
+    if (useCatalog && !nativeRoot_.empty()) {
+        const bool left = facingLeft.value_or(false);
+        auto& sprite = instance.directions[static_cast<std::size_t>(left) + (held ? 2U : 0U)];
+        if (!sprite) sprite = composeNativeGun(renderer,nativeRoot_,definition,definitions(parts),left,held);
+        if (sprite) return &*sprite;
+        if (newerPart || gun==guns_.end()) return nullptr;
+    }
+    if (gun == guns_.end()) return nullptr;
     const bool left = facingLeft.value_or(gun->second.facingLeft);
     const auto pilot = held ? heldScalePilot_.find(gun->first) : heldScalePilot_.end();
     const bool native = pilot != heldScalePilot_.end();
-    auto& entry = instance.directions[static_cast<std::size_t>(left) + (native ? 2U : 0U)];
+    auto& entry = instance.directions[static_cast<std::size_t>(left) +
+        ((native || (held && nativeCatalogEnabled_)) ? 2U : 0U)];
     if (entry) return &*entry;
     const auto& body = selectVariant(gun->second, parts);
     const bool opposite = left != gun->second.facingLeft;
@@ -237,7 +297,7 @@ const UiGunsmithArt::Sprite* UiGunsmithArt::sprite(SDL_Renderer* renderer, const
             assembly.anchors["ejection_port"] = left ? port->left : port->right;
             casingLength=port->length;
         }
-        if (parts.empty()) {
+        if (std::ranges::all_of(parts,standardFeed)) {
             assembly.muzzleExit = pilotMuzzles_.at(gun->first)[left];
             const auto *texture = preview.get();
             assembly.layers = {{&preview, {-artwork.x, -artwork.y,
@@ -301,7 +361,8 @@ const UiGunsmithArt::Sprite* UiGunsmithArt::sprite(SDL_Renderer* renderer, const
 
 SDL_FRect UiGunsmithArt::place(const Sprite &sprite, SDL_FRect bounds) noexcept
 {
-    const float scale = std::min(bounds.w / sprite.content.w, bounds.h / sprite.content.h);
+    const float fit = std::min(bounds.w / sprite.content.w, bounds.h / sprite.content.h);
+    const float scale = fit >= 1.F ? std::floor(fit) : fit;
     const float width = sprite.content.w * scale, height = sprite.content.h * scale;
     return {bounds.x + (bounds.w - width) / 2, bounds.y + (bounds.h - height) / 2, width, height};
 }
@@ -389,8 +450,23 @@ std::optional<UiGunsmithArt::Anchors> UiGunsmithArt::draw(SDL_Renderer* renderer
     const std::string& id, const std::vector<UiGunsmithMountedPart>& installed,
     SDL_FRect box, std::optional<bool> facingLeft, SDL_FRect* contentBounds) const
 {
+    if (box.w <= 0 || box.h <= 0) return std::nullopt;
+    if (nativeCatalogEnabled_) {
+        if (const auto* image = preview(renderer,id,definitions(installed),facingLeft.value_or(false))) {
+            const auto placed = place(*image,box);
+            if (!SDL_RenderTexture(renderer,image->texture.get(),&image->content,&placed)) return std::nullopt;
+            if (contentBounds) *contentBounds = placed;
+            auto anchors = image->anchors;
+            for (auto& [name, p] : anchors) p = placeAnchor(*image,placed,p);
+            return anchors;
+        }
+        if (std::ranges::any_of(installed,[](const auto& part) {
+                return part.definition.starts_with("item.component.native_") ||
+                    part.definition.starts_with("item.magazine.");
+            })) return std::nullopt;
+    }
     const auto it = guns_.find(id);
-    if (it == guns_.end() || box.w <= 0 || box.h <= 0) return std::nullopt;
+    if (it == guns_.end()) return std::nullopt;
     const auto& gun = it->second;
     const auto& body = selectVariant(gun, installed);
     const bool opposite = facingLeft && *facingLeft != gun.facingLeft;

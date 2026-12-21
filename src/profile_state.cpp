@@ -1,3 +1,5 @@
+#include "gun_catalog.h"
+#include "gun_presets.h"
 #include "profile_state.h"
 #include "inventory_ownership.h"
 #include "profile_validation.h"
@@ -188,7 +190,7 @@ std::size_t populatePublishedWarehouseCatalog(
     definitions.reserve(content.items().size());
     for (const ItemDefinition &definition : content.items())
     {
-        if (definition.compatibilityOnly) continue;
+        if (definition.compatibilityOnly || gun39::isExpansion(definition.definitionId.value())) continue;
         // Workshop-only outputs and fixed field loot are earned in play.
         if (definition.definitionId.value() == "item.medical.bandage_roll_basic" ||
             definition.definitionId == kExpanding545AmmunitionId ||
@@ -338,6 +340,7 @@ WarehouseCatalogGrantReceipt grantWarehouseCatalog(
     {
         return {false, false, false, 0U, profile.revision, error.what()};
     }
+    learnGunComponents(candidate,content);
     candidate.committedTransactions.emplace(transactionId);
     ++candidate.revision;
     const ProfileValidationResult validation =
@@ -643,6 +646,7 @@ ProfileState makeNewPublishedProfile(
     ProfileState profile = makeNewAlphaProfile(
         std::move(profileId), content);
     static_cast<void>(populatePublishedWarehouseCatalog(profile, content));
+    learnGunComponents(profile,content);
     const ProfileValidationResult validation =
         validateProfileState(profile, content);
     if (!validation.valid)

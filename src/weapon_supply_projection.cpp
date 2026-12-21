@@ -1,4 +1,5 @@
 #include "weapon_supply_projection.h"
+#include "gun_ammo.h"
 
 #include <algorithm>
 #include <array>
@@ -118,6 +119,7 @@ WeaponSupplyReadiness projectWeapon(const ProfileState &profile,
   if (definition == nullptr || definition->category != ItemCategory::Weapon)
     return result;
   result.definitionKnown = true;
+  result.fixedCapacity = fixedFeedCapacity(*definition);
   const WeaponAmmoPlan fire =
       queryFireWeapon(profile, content, FireWeaponCommand{weaponId});
   result.fireResult = fire.result;
@@ -127,6 +129,8 @@ WeaponSupplyReadiness projectWeapon(const ProfileState &profile,
   if (result.installedMagazineId.has_value())
     result.installedMagazineRounds =
         magazineRoundCount(profile, *result.installedMagazineId);
+  else if (fixedFeedCapacity(*definition))
+    result.installedMagazineRounds = weapon->magazineRounds.size();
   result.quickReloadMagazineId =
       selectRaidReloadMagazine(profile, content, weaponId);
   if (result.quickReloadMagazineId.has_value()) {
@@ -177,7 +181,7 @@ WeaponSupplyReadiness projectWeapon(const ProfileState &profile,
       if (stored || result.installedMagazineId == id)
         magazines.push_back(&asset);
       if (stored && carried && !asset.magazineRounds.empty()) {
-        if (quickPocket(rig, asset)) {
+        if (quickPocket(rig, asset) && compatibleWithChamber(*weapon, asset.definitionId, content)) {
           ++result.quickReloadLoadedMagazineCount;
           result.quickReloadLoadedRounds += asset.magazineRounds.size();
         } else {
@@ -202,6 +206,21 @@ WeaponSupplyReadiness projectWeapon(const ProfileState &profile,
       result.suggestions.push_back(
           {WeaponSupplySuggestionKind::MaintainWeapon, id, weaponId});
     }
+  }
+
+  if (fixedFeedCapacity(*definition)) {
+    if (feedRoom(*definition, *weapon)) {
+      for (const auto *stack : ammunition) {
+        if (queryWeaponAmmo(profile, content,
+                            LoadMagazineCommand{weaponId, stack->instanceId, 0U})
+                .canCommit) {
+          result.suggestions.push_back(
+              {WeaponSupplySuggestionKind::LoadMagazine, stack->instanceId, weaponId});
+          break;
+        }
+      }
+    }
+    return result;
   }
 
   // Prefer the installed magazine, then loaded spare magazines, then
@@ -245,6 +264,7 @@ WeaponSupplyReadiness projectWeapon(const ProfileState &profile,
       }
     }
     if (magazine->magazineRounds.empty() ||
+        !compatibleWithChamber(*weapon, magazine->definitionId, content) ||
         !std::holds_alternative<StoredAssetLocation>(magazine->location))
       continue;
     if (!hasSuggestion(result, WeaponSupplySuggestionKind::InstallMagazine) &&

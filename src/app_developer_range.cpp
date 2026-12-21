@@ -446,7 +446,7 @@ void App::renderLightingConsole()
         if (muzzleCross_) {
             const auto &parts=gunsmithArt_.mountedParts(gameSession_.profile(),publishedContentRegistry(),
                                                        playerWeaponPose_.frame().weaponId);
-            missingMuzzleArt=std::any_of(parts.begin(),parts.end(),[](const auto &p){return p.slot=="muzzle";});
+            missingMuzzleArt=std::any_of(parts.begin(),parts.end(),[](const auto &p){return p.slot=="muzzle" && !p.definition.starts_with("item.component.native_");});
         }
         uiFinalText(renderer_, uiTextRenderer_, {376,600,528,24},
             fireMelee ? "射击油桶 · V 轻击 · Alt+V 重击 · F9 整帧计时" :

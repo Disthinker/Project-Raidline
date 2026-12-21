@@ -78,6 +78,7 @@ bool applyInventoryChanges(ProfileState &target,
     }
   }
   target.assets.setNextAssetIdForLoad(std::max(target.assets.nextAssetId(), request.nextAssetId));
+  learnGunComponents(target,publishedContentRegistry());
   target.committedTransactions.insert(request.transaction);
   ++target.revision;
   if (request.advanceTutorial && target.tutorial == TutorialProgress::PrepareLoadout &&

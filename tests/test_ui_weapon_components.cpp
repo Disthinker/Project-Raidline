@@ -1,5 +1,6 @@
 #include "test_software_render_target.h"
 #include "app.h"
+#include "gun_presets.h"
 #include "ui_app_persistence_wait.h"
 #include "test_temp_directory.h"
 #include <algorithm>
@@ -14,6 +15,13 @@ struct UiWeaponComponentsTestAccess {
     static auto &flow(App &a) { return a.gameFlow_; }
     static auto &session(App &a) { return a.gameSession_; }
     static auto &rows(App &a) { a.refreshWeaponComponents(); return a.componentRows_; }
+    static auto &presets(App &a) { return a.gunPresets_; }
+    static void details(App &a, AssetInstanceId id) {
+        a.gameFlow_.closeBaseFacility();
+        a.resetBaseSupplyUi();
+        a.inventoryOverlayState_.openContainerInventory();
+        a.profileDetailsAsset_ = id;
+    }
     static auto &art(App &a) { return a.gunsmithArt_; }
     static auto &text(App &a) { return a.uiTextRenderer_; }
     static auto &message(App &a) { return a.uiMessage_; }
@@ -192,10 +200,122 @@ protected:
         else A::draw(*app);
         ASSERT_TRUE(SDL_RenderPresent(renderer));
         if (const char *dir = std::getenv("RAIDLINE_COMPONENT_QA_DIR")) {
-            std::filesystem::create_directories(dir); ASSERT_TRUE(SDL_SaveBMP(surface, (std::filesystem::path(dir) / (name + ".bmp")).string().c_str()));
+            std::filesystem::create_directories(dir);
+            if (name.starts_with("presets-")) {
+                ASSERT_TRUE(IMG_SavePNG(surface, (std::filesystem::path(dir) / (name + ".png")).string().c_str())) << SDL_GetError();
+            } else {
+                ASSERT_TRUE(SDL_SaveBMP(surface, (std::filesystem::path(dir) / (name + ".bmp")).string().c_str()));
+            }
         }
     }
 };
+}
+
+TEST_F(UiWeaponComponentsTest, NativePresetsUseRealPKeySaveAndApplyToTheChosenWeapon) {
+    ASSERT_TRUE(A::art(*app).loadNative39(std::filesystem::path{__FILE__}.parent_path().parent_path() /
+                                         "assets/gunsmith/native39"));
+    A::text(*app).setLanguage(UiLanguage::SimplifiedChinese);
+    const ItemDefinitionId model{"item.weapon.m4a1"}, optic{"item.component.panoramic_red_dot"};
+    const auto other = create(model), gun = create(model);
+    ASSERT_NE(create(optic), 0U);
+    auto target = currentGunPreset(profile(), gun);
+    target.parts.insert(optic);
+    ASSERT_TRUE(queryGunPreset(profile(), content, gun, target).canApply);
+    const auto before = profileStateFingerprint(profile());
+    A::details(*app, gun);
+    key(SDL_SCANCODE_P); A::frame(*app);
+    auto &panel = A::presets(*app);
+    ASSERT_TRUE(panel.active());
+    EXPECT_EQ(A::weapon(*app), gun);
+    click({446,435,420,42});
+    ASSERT_TRUE(panel.view().canSave);
+    ASSERT_TRUE(panel.view().canApply);
+    draw("presets-current-and-planned");
+    click({896,651,158,44});
+    draw("presets-confirm-save");
+    EXPECT_EQ(profileStateFingerprint(profile()), before);
+    key(SDL_SCANCODE_RETURN); A::frame(*app);
+    ASSERT_FALSE(panel.active());
+    EXPECT_EQ(A::message(*app), "预设已保存");
+    ASSERT_TRUE(profile().gunPresets.contains({model, "preset.a"}));
+    EXPECT_EQ(profile().gunPresets.at({model, "preset.a"}), target);
+    EXPECT_TRUE(currentGunPreset(profile(), gun).parts.empty());
+    draw("presets-saved");
+    key(SDL_SCANCODE_P); A::frame(*app);
+    ASSERT_TRUE(panel.active());
+    click({364,651,112,44});
+    ASSERT_TRUE(panel.view().canApply);
+    click({1070,651,178,44});
+    ASSERT_TRUE(currentGunPreset(profile(), gun).parts.empty());
+    click({661,390,194,46});
+    ASSERT_FALSE(panel.active());
+    EXPECT_EQ(A::message(*app), "配装已应用");
+    EXPECT_EQ(currentGunPreset(profile(), gun), target);
+    EXPECT_TRUE(currentGunPreset(profile(), other).parts.empty());
+    draw("presets-applied");
+    GameSession reloaded;
+    reloaded.configurePersistence(path);
+    ASSERT_TRUE(reloaded.continueProfile());
+    EXPECT_EQ(reloaded.profile().gunPresets.at({model, "preset.a"}), target);
+    EXPECT_EQ(currentGunPreset(reloaded.profile(), gun), target);
+}
+
+TEST_F(UiWeaponComponentsTest, NativePresetsPageThroughAllKnownComponentsWithoutGrantingAny) {
+    ASSERT_TRUE(A::art(*app).loadNative39(std::filesystem::path{__FILE__}.parent_path().parent_path() /
+                                         "assets/gunsmith/native39"));
+    A::text(*app).setLanguage(UiLanguage::SimplifiedChinese);
+    const ItemDefinitionId model{"item.weapon.m4a1"};
+    const auto gun = create(model);
+    std::map<WeaponComponentSlot, std::vector<ItemDefinitionId>> options;
+    for (const auto &part : content.items()) {
+        if (!part.weaponComponent || part.magazineUse) continue;
+        if (const auto slot = weaponComponentSlotFor(part, model)) {
+            options[*slot].push_back(part.definitionId);
+            profile().knownGunComponents.insert(part.definitionId);
+        }
+    }
+    ++profile().revision;
+    A::open(*app, gun);
+    const auto before = profileStateFingerprint(profile());
+    key(SDL_SCANCODE_P); A::frame(*app);
+    auto &panel = A::presets(*app);
+    ASSERT_TRUE(panel.active());
+    std::size_t group{}, checked{};
+    using Clock = std::chrono::steady_clock;
+    std::vector<double> selectionMs;
+    for (const auto &[slot, parts] : options) {
+        if (group && group % 5 == 0) click({378,344,34,34});
+        const SDL_FRect row{42,390.f + 45.f * static_cast<float>(group % 5),370,42};
+        click(row);
+        std::size_t i{};
+        for (const auto &part : parts) {
+            SCOPED_TRACE(std::string(part.value()));
+            ++i;
+            const auto start = Clock::now();
+            if (i % 5 == 0) wheel({660,444},1);
+            click({446,390.f + 45.f * static_cast<float>(i % 5),420,42});
+            selectionMs.push_back(std::chrono::duration<double,std::milli>(Clock::now()-start).count());
+            const auto pick = std::ranges::find(panel.draft(), weaponComponentSlotKey(slot), &UiGunPresets::Pick::slot);
+            ASSERT_NE(pick, panel.draft().end());
+            ASSERT_EQ(pick->component, part.value());
+            EXPECT_FALSE(panel.view().canApply);
+            EXPECT_FALSE(panel.view().issues.empty());
+            if (slot == WeaponComponentSlot::Optic && i == parts.size()) draw("presets-last-optic-page");
+            ++checked;
+        }
+        click(row);
+        click({446,390,420,42});
+        ++group;
+    }
+    ASSERT_GT(checked, 40U);
+    EXPECT_GT(group, 5U);
+    std::ranges::sort(selectionMs);
+    RecordProperty("selection_samples",static_cast<int>(selectionMs.size()));
+    RecordProperty("selection_p95_ms",std::to_string(selectionMs[(selectionMs.size()*95-1)/100]));
+    RecordProperty("selection_max_ms",std::to_string(selectionMs.back()));
+    key(SDL_SCANCODE_ESCAPE); A::frame(*app);
+    EXPECT_FALSE(panel.active());
+    EXPECT_EQ(before, profileStateFingerprint(profile()));
 }
 
 TEST_F(UiWeaponComponentsTest, EnterAndBrowseNeverChooseRestoreOrMutateProfile) {
@@ -691,7 +811,8 @@ TEST_F(UiWeaponComponentsTest, FirstBatchMountsAndHoverAtMinimumAndFullHD) {
     const auto m14 = create(ItemDefinitionId{"item.weapon.m14"});
     const auto frame = create(ItemDefinitionId{"item.component.m14_tactical_frame"});
     const auto scope = create(ItemDefinitionId{"item.component.lr01_scope"});
-    ASSERT_NE(m14,0U); ASSERT_NE(frame,0U); ASSERT_NE(scope,0U);
+    const auto lamp = create(ItemDefinitionId{"item.component.weapon_flashlight_basic"});
+    ASSERT_NE(m14,0U); ASSERT_NE(frame,0U); ASSERT_NE(scope,0U); ASSERT_NE(lamp,0U);
     for (const auto size : {UiWindowSize{1024,576}, UiWindowSize{1920,1080}}) {
         detach(); attach(size.width,size.height);
         A::text(*app).setLanguage(UiLanguage::SimplifiedChinese);
@@ -710,6 +831,7 @@ TEST_F(UiWeaponComponentsTest, FirstBatchMountsAndHoverAtMinimumAndFullHD) {
         const auto mounted = variant->anchors.at("optic");
         EXPECT_TRUE(mounted.x != original.x || mounted.y != original.y);
         ASSERT_TRUE(A::rows(*app).supported[static_cast<std::size_t>(WeaponComponentSlot::Tactical)]);
+        ASSERT_TRUE(queryWeaponComponentChange(profile(), content, {m14, WeaponComponentSlot::Tactical, lamp}).canCommit);
         slot(WeaponComponentSlot::Optic);
         const auto& choices = A::rows(*app).choices;
         const auto it = std::find_if(choices.begin(), choices.end(), [scope](const auto& r) { return r.id==scope; });
@@ -721,7 +843,20 @@ TEST_F(UiWeaponComponentsTest, FirstBatchMountsAndHoverAtMinimumAndFullHD) {
         draw("first-batch-m14-hover"+suffix);
         slot(WeaponComponentSlot::Special);
         selectInstalled(); control(Control::Confirm);
-        ASSERT_FALSE(A::rows(*app).supported[static_cast<std::size_t>(WeaponComponentSlot::Tactical)]);
+        // The expanded catalogue keeps the tactical chooser visible. The legacy
+        // flashlight still needs the M14 frame and cannot be fitted after removal.
+        ASSERT_TRUE(A::rows(*app).supported[static_cast<std::size_t>(WeaponComponentSlot::Tactical)]);
+        const auto *restored = A::art(*app).sprite(renderer,profile(),content,m14,false);
+        ASSERT_NE(restored, nullptr);
+        EXPECT_FLOAT_EQ(restored->anchors.at("optic").x,original.x);
+        EXPECT_FLOAT_EQ(restored->anchors.at("optic").y,original.y);
+        slot(WeaponComponentSlot::Tactical);
+        select(lamp);
+        ASSERT_TRUE(A::preview(*app));
+        EXPECT_FALSE(A::preview(*app)->canCommit);
+        EXPECT_TRUE(std::ranges::any_of(A::preview(*app)->mountConflicts,[](const auto &conflict) {
+            return conflict.reason==WeaponMountConflictReason::MissingMount;
+        }));
     }
 }
 

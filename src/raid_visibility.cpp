@@ -474,9 +474,10 @@ RaidVisibilityBoundsQuery::RaidVisibilityBoundsQuery(
         return;
     const Vec2 observer = view.observer;
     const auto pointCount = view.boundary.size();
-    // Construct each retained triangle once; reserved capacity is never
-    // treated as live storage. The original fan and area test stay in order.
-    triangles_.reserve(pointCount);
+    // One triangle at most per edge. Fill live contiguous slots without
+    // a vector growth check per sample; drop skipped edges afterwards.
+    triangles_.assign(pointCount, Triangle{});
+    auto *const prepared = triangles_.data();
     const bool prepareGroups = pointCount >= kMinimumGroupedTriangles &&
         groupedSightEnvironment();
     if (prepareGroups)
@@ -496,12 +497,12 @@ RaidVisibilityBoundsQuery::RaidVisibilityBoundsQuery(
         if (maximum.y < p.y) maximum.y = p.y;
         if (maximum.y < q.y) maximum.y = q.y;
         const Vec2 lastDelta{observer.x - q.x, observer.y - q.y};
-        triangles_.emplace_back(minimum, maximum,
+        prepared[triangleCount] = Triangle{minimum, maximum,
             area > 0 ? 1.0F : -1.0F,
             std::array<Edge, 3>{
              Edge{observer, firstDelta, std::abs(firstDelta.x), std::abs(firstDelta.y)},
              Edge{p, middleDelta, std::abs(middleDelta.x), std::abs(middleDelta.y)},
-             Edge{q, lastDelta, std::abs(lastDelta.x), std::abs(lastDelta.y)}});
+             Edge{q, lastDelta, std::abs(lastDelta.x), std::abs(lastDelta.y)}}};
         if (prepareGroups)
         {
             if (groupCount == 0)
@@ -532,6 +533,7 @@ RaidVisibilityBoundsQuery::RaidVisibilityBoundsQuery(
         std::vector<TriangleGroup>{}.swap(triangleGroups_);
         return;
     }
+    triangles_.resize(triangleCount);
     if (groupCount != 0)
         triangleGroups_.push_back(group);
     if (triangleCount < kMinimumGroupedTriangles)

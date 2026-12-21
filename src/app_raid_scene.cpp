@@ -1,4 +1,5 @@
 #include "app.h"
+#include "ui_native_gun.h"
 #include "frontier_scene_projection.h"
 #include "ui_raid_search.h"
 #include "inventory_domain.h"
@@ -1237,8 +1238,14 @@ void App::renderAlphaRaidLoot(bool visibilityPass)
         const auto *asset = profile.assets.find(id);
         const auto *drop = asset ? std::get_if<RaidDroppedMagazineLocation>(&asset->location) : nullptr;
         if (!drop || drop->spaceId != space || drop->raidId != profile.pendingRaid->raidId) continue;
-        const auto body = footprint(drop->position,{10,20});
-        if (draw(body,[&](const SDL_FRect &r) { rectangle(r,{102,115,106,255},{208,222,204,255}); }))
+        const auto icon=catalogWorldIcons_.find(asset->definitionId);
+        const auto native=nativeGroundArt(content.item(asset->definitionId),nullptr,
+            icon!=catalogWorldIcons_.end() ? &icon->second : nullptr);
+        const auto body = footprint(drop->position,native.texture ? native.size(asset->orientation) : Vec2{10,20});
+        if (draw(body,[&](const SDL_FRect &r) {
+                if (!native.draw(renderer_,r,asset->orientation))
+                    rectangle(r,{102,115,106,255},{208,222,204,255});
+            }))
             renderWorldLabel(body.position.x-16,body.position.y-22,
                 world.raidBoundsObservable(body) ? "MAGAZINE | F" : "MAGAZINE");
     }
@@ -1249,8 +1256,15 @@ void App::renderAlphaRaidLoot(bool visibilityPass)
         const auto *ground = asset ? std::get_if<RaidGroundAssetLocation>(&asset->location) : nullptr;
         if (!ground || ground->raidId != profile.pendingRaid->raidId) continue;
         const auto &definition = content.item(asset->definitionId);
-        const auto body = footprint(loot.position,definition.worldRenderSize);
+        const auto* assembly = definition.weaponUse
+            ? gunsmithArt_.sprite(renderer_,profile,content,asset->instanceId) : nullptr;
+        const auto worldIcon=catalogWorldIcons_.find(asset->definitionId);
+        const auto native=nativeGroundArt(definition,assembly,
+            worldIcon!=catalogWorldIcons_.end() ? &worldIcon->second : nullptr);
+        const auto body = footprint(loot.position,native.texture ? native.size(asset->orientation) :
+            definition.worldRenderSize);
         const auto paint = [&](const SDL_FRect &destination) {
+            if (native.draw(renderer_,destination,asset->orientation)) return;
             if (definition.definitionId == kFreightCrateKeyId) {
                 const float middle = destination.y+destination.h*0.5F;
                 const SDL_FRect bow{destination.x+3,middle-4,8,8};
@@ -1262,8 +1276,6 @@ void App::renderAlphaRaidLoot(bool visibilityPass)
                 SDL_RenderLine(renderer_,bit-4,middle,bit-4,middle+3);
                 return;
             }
-            const auto *assembly = definition.weaponUse
-                ? gunsmithArt_.sprite(renderer_,profile,content,asset->instanceId) : nullptr;
             const Texture *icon = nullptr;
             if (assembly) icon = &assembly->texture;
             else if (const auto legacy = legacyItemId(asset->definitionId))

@@ -278,13 +278,13 @@ TEST(ContentRegistryTest, PublishedRegistryPreservesCurrentContentContract)
     EXPECT_EQ(comfort.category, BaseSupplyCategory::Recreation);
     EXPECT_EQ(comfort.requiredContribution, 14U);
     EXPECT_FALSE(comfort.sourceHint.empty());
-    ASSERT_EQ(registry.items().size(), 102U);
+    ASSERT_EQ(registry.items().size(), 444U);
     EXPECT_EQ(std::count_if(registry.items().begin(),registry.items().end(),
         [](const auto &item){ return item.compatibilityOnly; }),12U);
     EXPECT_EQ(std::count_if(registry.items().begin(),registry.items().end(),
-        [](const auto &item){ return !item.compatibilityOnly && item.weaponUse.has_value(); }),8U);
+        [](const auto &item){ return !item.compatibilityOnly && item.weaponUse.has_value(); }),39U);
     EXPECT_EQ(std::count_if(registry.items().begin(),registry.items().end(),
-        [](const auto &item){ return !item.compatibilityOnly && item.weaponComponent.has_value(); }),18U);
+        [](const auto &item){ return !item.compatibilityOnly && item.weaponComponent.has_value(); }),246U);
     const auto &light = registry.item(ItemDefinitionId{"item.component.weapon_flashlight_basic"});
     const auto &battery = registry.item(ItemDefinitionId{"item.battery.universal"});
     ASSERT_TRUE(light.weaponLight);
@@ -295,7 +295,7 @@ TEST(ContentRegistryTest, PublishedRegistryPreservesCurrentContentContract)
     EXPECT_EQ(battery.maxStackSize, 10U);
     EXPECT_EQ(battery.maximumCharges, 600000U);
     EXPECT_TRUE(registry.item(ItemDefinitionId{"item.component.rail_handguard"}).weaponComponent->providesLightMount);
-    ASSERT_EQ(registry.calibers().size(), 3U);
+    ASSERT_EQ(registry.calibers().size(), 15U);
     EXPECT_EQ(
         registry.caliber(CaliberDefinitionId{"caliber.5_45x39"})
             .displayName,
@@ -1672,7 +1672,7 @@ TEST(ContentRegistryTest, PublishedResourceFilesExist)
          publishedContentRegistry().publishedResources())
     {
         EXPECT_TRUE(std::filesystem::is_regular_file(
-            assetRoot / resource))
+            assetRoot / std::filesystem::u8path(resource)))
             << resource;
     }
 }
@@ -2268,8 +2268,13 @@ TEST(ContentRegistryTest, RetiredSuppressorPreservesStatsAndItsHistoricalLootSou
     {
         if (definition.weaponUse)
             EXPECT_EQ(definition.weaponUse->acoustics, WeaponAcousticsDefinition{});
-        if (definition.weaponComponent && definition.definitionId != id)
-            EXPECT_EQ(definition.weaponComponent->acoustics, WeaponAcousticsDefinition{});
+        if (definition.weaponComponent && definition.definitionId != id) {
+            const bool suppressor = definition.definitionId.value().starts_with("item.component.native_") &&
+                (definition.displayName.find("抑制") != std::string::npos ||
+                 definition.displayName.find("消音") != std::string::npos);
+            EXPECT_EQ(definition.weaponComponent->acoustics,
+                      suppressor ? component.acoustics : WeaponAcousticsDefinition{}) << definition.displayName;
+        }
     }
 }
 

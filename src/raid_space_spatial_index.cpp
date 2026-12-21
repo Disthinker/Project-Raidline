@@ -201,10 +201,13 @@ bool RaidSpaceBlockerIndex::hasLineOfSight(
     const float rayTop=std::min(start.y,end.y),rayBottom=std::max(start.y,end.y);
     const auto *const blockerData=blockerBounds_.data();
 
-    const float minimumX = std::min(start.x, end.x) - maximumHalfExtent_.x;
-    const float minimumY = std::min(start.y, end.y) - maximumHalfExtent_.y;
-    const float maximumX = std::max(start.x, end.x) + maximumHalfExtent_.x;
-    const float maximumY = std::max(start.y, end.y) + maximumHalfExtent_.y;
+    const auto *const cells = cells_.data();
+    const auto *const preparedCells = sightCells_.data();
+    const auto *const preparedBlockers = sightBlockers_.data();
+    const float minimumX = rayLeft - maximumHalfExtent_.x;
+    const float minimumY = rayTop - maximumHalfExtent_.y;
+    const float maximumX = rayRight + maximumHalfExtent_.x;
+    const float maximumY = rayBottom + maximumHalfExtent_.y;
     const std::size_t firstColumn = clampedColumn(minimumX);
     const std::size_t lastColumn = clampedColumn(maximumX);
     const std::size_t firstRow = clampedRow(minimumY);
@@ -216,15 +219,15 @@ bool RaidSpaceBlockerIndex::hasLineOfSight(
              ++column)
         {
             const std::vector<std::size_t> &cell =
-                cells_[row * columns_ + column];
+                cells[row * columns_ + column];
             if (cell.empty())
             {
                 continue;
             }
             const std::size_t cellIndex = row * columns_ + column;
-            if (prepared && sightCells_[cellIndex].ready)
+            if (prepared && preparedCells[cellIndex].ready)
             {
-                if (!intersectsSightBounds(start, delta, nearX, nearY, sightCells_[cellIndex]))
+                if (!intersectsSightBounds(start, delta, nearX, nearY, preparedCells[cellIndex]))
                     continue;
             }
             else
@@ -257,9 +260,9 @@ bool RaidSpaceBlockerIndex::hasLineOfSight(
                 const Rect &bounds=blockerData[candidate];
                 if(bounds.position.x+bounds.size.x<rayLeft || bounds.position.x>rayRight ||
                    bounds.position.y+bounds.size.y<rayTop || bounds.position.y>rayBottom)continue;
-                if (prepared && sightBlockers_[candidate].ready)
+                if (prepared && preparedBlockers[candidate].ready)
                 {
-                    if (intersectsSightBounds(start, delta, nearX, nearY, sightBlockers_[candidate]))
+                    if (intersectsSightBounds(start, delta, nearX, nearY, preparedBlockers[candidate]))
                         return false;
                 }
                 else if (raidSpaceSegmentIntersectsBlockerInterior(

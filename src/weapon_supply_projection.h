@@ -47,6 +47,7 @@ struct WeaponSupplyReadiness {
   std::uint32_t otherLoadedSpareMagazineCount{};
   std::uint64_t otherLoadedSpareMagazineRounds{};
   std::vector<WeaponSupplySuggestion> suggestions;
+  std::uint32_t fixedCapacity{};
 };
 
 struct WeaponSupplyProjection {

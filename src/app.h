@@ -71,6 +71,7 @@ class VfxTownSurvival;
 #include "town_needs.h"
 #include "ui_weapon_components_presentation.h"
 #include "ui_gunsmith_art.h"
+#include "ui_gun_presets.h"
 #include "ui_base_medical_presentation.h"
 #include "ui_base_workshop_presentation.h"
 #include "ui_base_dormitory_presentation.h"
@@ -1125,6 +1126,9 @@ private:
     void handleProfileContextMenuClick(MousePosition position, bool inRaid);
     AssetInstanceId componentWeapon_{};
     AssetInstanceId componentChoice_{};
+    UiGunPresets gunPresets_;
+    bool handleGunPresetEvent(const SDL_Event&);
+    void openGunPresets();
     UiGunsmithArt gunsmithArt_;
     bool componentPickerOpen_{};
     bool componentWeaponSelectorOpen_{};

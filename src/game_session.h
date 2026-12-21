@@ -5,6 +5,7 @@
 enum class DeveloperLightingPreset;
 
 #include "weapon_component_domain.h"
+#include "gun_presets.h"
 #include "tactical_device_domain.h"
 
 #include <array>
@@ -620,6 +621,7 @@ public:
         AssetInstanceId kitAssetId,
         AssetInstanceId armorAssetId,
         std::string transactionId);
+    [[nodiscard]] InventoryReceipt executeBaseGunPreset(const GunPresetCommand &, const CommandContext &);
     [[nodiscard]] InventoryReceipt executeBaseWeaponComponentChange(const WeaponComponentCommand &, std::string transactionId);
 
     [[nodiscard]] GunsmithMaintenanceReceipt executeBaseGunsmithMaintenance(
@@ -718,6 +720,7 @@ private:
     [[nodiscard]] ProfileUiSubmission requestNightRendezvous();
     [[nodiscard]] bool tryLearnHospitalFloorplan(
         AssetInstanceId, bool inventoryOpen, const RaidObservationKey &);
+    void checkpointGunKnowledge();
     [[nodiscard]] bool prepareRaidSettlementCandidate(RaidResultOutcome, ProfileState &);
     [[nodiscard]] bool prepareSurvivorRescueCandidate(
         ProfileState &raidCandidate, ProfileState &recoveryCandidate, bool nightRendezvous);

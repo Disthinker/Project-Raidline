@@ -12,6 +12,7 @@
 #include "base_morale_domain.h"
 #include "base_population_domain.h"
 #include "profile_state.h"
+#include "gun_catalog.h"
 #include "raid_lifecycle.h"
 
 TEST(ProfileStateTest, NewAlphaProfileCreatesContractAssets)
@@ -146,6 +147,12 @@ TEST(ProfileStateTest, NewPublishedProfileCreatesLegacyCatalogAndExcludesPurchas
                     (!entry.second.reliefBatchId.has_value() ||
                      definition.maxStackSize == 1U);
             });
+        if (gun39::isExpansion(definition.definitionId.value())) {
+            EXPECT_EQ(stored, profile.assets.records().end()) << definition.definitionId.value();
+            EXPECT_FALSE(profile.knownGunComponents.contains(definition.definitionId))
+                << definition.definitionId.value();
+            continue;
+        }
         if (definition.compatibilityOnly || definition.weaponLight || definition.nightVision || definition.battery ||
             definition.meleeUse || definition.noiseDecoyUse || definition.grenadeUse ||
             (definition.weaponComponent &&

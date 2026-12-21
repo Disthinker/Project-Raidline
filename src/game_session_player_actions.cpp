@@ -1,5 +1,6 @@
 #include "home_perimeter_domain.h"
 #include "game_session_event.h"
+#include "gun_ammo.h"
 #include "game_session.h"
 #include "base_world.h"
 #include <algorithm>
@@ -86,7 +87,15 @@ float GameSession::preparePlayerActionInput(GameplayInput &input,float deltaTime
             else if(intent.kind==RaidReloadInputKind::Automatic) {
                 const auto *gun=profile_.assets.find(*context.activeWeapon);
                 const auto magazine=installedMagazine(profile_,*context.activeWeapon);
-                if(gun && !gun->chamberedRound && magazine && magazineRoundCount(profile_,*magazine))started=startAlphaChamber(*context.activeWeapon);
+                if (gun && fixedFeedCapacity(publishedContentRegistry().item(gun->definitionId)))
+                {
+                    if (!gun->chamberedRound && !gun->magazineRounds.empty())
+                        started = startAlphaChamber(*context.activeWeapon);
+                    else if (const auto stack = selectFixedFeedAmmunition(
+                        profile_, publishedContentRegistry(), *context.activeWeapon))
+                        started = startAlphaLoadMagazine(*stack, *context.activeWeapon, 0);
+                }
+                else if(gun && !gun->chamberedRound && magazine && magazineRoundCount(profile_,*magazine))started=startAlphaChamber(*context.activeWeapon);
                 else if(const auto candidate=selectRaidReloadMagazine(profile_,publishedContentRegistry(),*context.activeWeapon))
                     started=beginAlphaReload(*context.activeWeapon,*candidate,RaidReloadSource::AutomaticChestRig);
             }
@@ -125,6 +134,14 @@ void GameSession::advancePlayerAction(const GameplayInput &input, float deltaTim
                     if constexpr (std::is_same_v<Action, ReloadRaidAction> ||
                                   std::is_same_v<Action, ChamberRaidAction>)
                     {
+                        // A held trigger cannot abort the cycle that its
+                        // own shot just started. A new press still can.
+                        if constexpr (std::is_same_v<Action, ChamberRaidAction>)
+                        {
+                            const auto *weapon = profile_.assets.find(action.weaponAssetId);
+                            if (weapon && publishedContentRegistry().item(weapon->definitionId).weaponUse->manualCycle)
+                                return input.fireJustPressed || input.healJustPressed || input.sprint || input.meleeJustPressed;
+                        }
                         return input.firePressed || input.fireJustPressed ||
                                input.healJustPressed || input.sprint ||
                                input.meleeJustPressed;
@@ -132,6 +149,10 @@ void GameSession::advancePlayerAction(const GameplayInput &input, float deltaTim
                     else if constexpr (
                         std::is_same_v<Action, LoadMagazineRaidAction>)
                     {
+                        const auto *feed = profile_.assets.find(action.magazineAssetId);
+                        if (feed && fixedFeedCapacity(publishedContentRegistry().item(feed->definitionId)))
+                            return input.firePressed || input.fireJustPressed || input.sprint ||
+                                input.healJustPressed || input.meleeJustPressed;
                         return input.firePressed || input.fireJustPressed ||
                                (input.reloadJustPressed || input.reloadGestureJustPressed) ||
                                input.healJustPressed;
@@ -285,6 +306,12 @@ void GameSession::advancePlayerAction(const GameplayInput &input, float deltaTim
                 else if (const auto *load =
                              std::get_if<LoadMagazineRaidAction>(&*completed))
                 {
+                    const auto &content = publishedContentRegistry();
+                    const auto *feed = profile_.assets.find(load->magazineAssetId);
+                    const bool fixed = feed && fixedFeedCapacity(content.item(feed->definitionId));
+                    if (fixed && (!assetIsCarried(profile_, load->magazineAssetId) ||
+                                  !assetIsCarried(profile_, load->ammunitionAssetId)))
+                        return;
                     ProfileState candidate = profile_;
                     const WeaponAmmoReceipt receipt = executeWeaponAmmo(
                         candidate,
@@ -292,17 +319,25 @@ void GameSession::advancePlayerAction(const GameplayInput &input, float deltaTim
                         LoadMagazineCommand{
                             load->magazineAssetId,
                             load->ammunitionAssetId,
-                            load->quantity},
+                            fixed ? 1U : load->quantity},
                         CommandContext{
                             profile_.revision,
                             nextRaidTransaction("load-magazine")});
-                    if (receipt.succeeded)
+                    if (receipt.succeeded && !receipt.alreadyCommitted)
                     {
-                        static_cast<void>(commitProfileCandidate(
-                            std::move(candidate),
-                            false));
+                        if (!commitProfileCandidate(std::move(candidate), false)) return;
                         presentationEvents_.push_back(
                             GameSessionPresentationEvent::MagazineLoaded);
+                        // A completed shell is irrevocably in the gun. Each
+                        // next shell rechecks the live owner and source.
+                        if (fixed && !load->quantity)
+                        {
+                            if (const auto stack = selectFixedFeedAmmunition(profile_, content, load->magazineAssetId))
+                                static_cast<void>(startAlphaLoadMagazine(*stack, load->magazineAssetId, 0));
+                        }
+                        else if (fixed && load->quantity > 1)
+                            static_cast<void>(startAlphaLoadMagazine(load->ammunitionAssetId,
+                                load->magazineAssetId, load->quantity - 1));
                     }
                     else
                     {
@@ -488,6 +523,20 @@ void GameSession::advancePlayerAction(const GameplayInput &input, float deltaTim
         }
     }
 
+    // Schedule the pump/bolt only after the session committed one real
+    // discharge. Interruption leaves the chamber empty until a manual R.
+    if (!raidActionState_.active() && !input.developerInfiniteAmmo &&
+        (alphaRaidActive_ ? world_ && world_->shotFiredLastUpdate()
+                          : basePlayerWorld_ && basePlayerWorld_->shotFiredLastUpdate()))
+    {
+        if (const auto active = activeAlphaWeapon())
+        {
+            const auto *gun = profile_.assets.find(*active);
+            if (gun && !gun->chamberedRound && gun->weaponMalfunction == WeaponMalfunctionType::None &&
+                publishedContentRegistry().item(gun->definitionId).weaponUse->manualCycle)
+                static_cast<void>(startAlphaChamber(*active));
+        }
+    }
 }
 
 void GameSession::cancelWeaponOptics() noexcept

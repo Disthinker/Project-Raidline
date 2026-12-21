@@ -1,5 +1,9 @@
 #include "test_software_render_target.h"
 #include "app.h"
+#include "economy_domain.h"
+#include "gun_catalog.h"
+#include <array>
+#include <string_view>
 #include "ui_app_persistence_wait.h"
 #include "test_temp_directory.h"
 #include "alpha_content_ids.h"
@@ -125,8 +129,36 @@ protected:
 }
 
 TEST_F(UiBaseSupplyTest, EveryCatalogRowReachableAndBrowsingNeverTrades) {
-    const auto before=profileStateFingerprint(profile());const auto ids=content.fixedSupplyItemIds();ASSERT_EQ(ids.size(),46);
-    EXPECT_EQ(ids.back(), kRaidLockpickId);
+    const auto before=profileStateFingerprint(profile());
+    const auto &ids=content.fixedSupplyItemIds();
+    // New offers must append without reordering or replacing any of the original 46.
+    static constexpr std::array<std::string_view,46> original{{
+        "item.throwable.noise_decoy", "item.weapon.utility_knife", "item.component.weapon_flashlight_basic",
+        "item.component.auxiliary_flashlight", "item.component.laser_indicator", "item.battery.universal",
+        "item.ammunition.9mm_basic", "item.ammunition.5_45x39_standard", "item.ammunition.7_62x51_standard",
+        "item.magazine.9mm_30", "item.magazine.9mm_15_pistol", "item.magazine.5_45x39_30",
+        "item.magazine.7_62x51_20", "item.magazine.7_62x51_100_box", "item.container.chest_rig_small",
+        "item.container.backpack_small", "item.container.base_storage_crate", "item.medical.medkit_alpha",
+        "item.medical.bandage_basic", "item.medical.tourniquet_basic", "item.medical.painkiller_basic",
+        "item.maintenance.weapon_kit_basic", "item.maintenance.armor_kit_basic", "item.protective_gear.helmet_basic",
+        "item.protective_gear.helmet_scout", "item.protective_gear.body_armor_basic", "item.protective_gear.body_armor_light",
+        "item.throwable.frag_grenade_basic", "item.throwable.smoke_canister", "item.weapon.g17",
+        "item.weapon.mp5", "item.component.x_comp_grip", "item.component.g_mag25",
+        "item.component.s12k_mag10", "item.component.mp5_drum50", "item.component.panoramic_red_dot",
+        "item.component.ar_bastion_grip", "item.component.stock_416_light", "item.component.ak_service_grip",
+        "item.component.ak_mag30", "item.component.ak_mag40", "item.component.m14_mag20",
+        "item.component.m14_tactical_frame", "item.component.service_vertical_grip", "item.component.pkm_belt_box",
+        "item.loot.lockpick",
+    }};
+    std::vector<ItemDefinitionId> additions;
+    for (const auto &item : content.items())
+        if (gun39::isExpansion(item.definitionId.value()) && item.marketBuyPrice > 0 && !item.compatibilityOnly)
+            additions.push_back(item.definitionId);
+    ASSERT_EQ(additions.size(),342U);
+    ASSERT_EQ(ids.size(),original.size()+additions.size());
+    for (std::size_t i=0; i<original.size(); ++i) EXPECT_EQ(ids[i].value(),original[i]);
+    for (std::size_t i=0; i<additions.size(); ++i) EXPECT_EQ(ids[original.size()+i],additions[i]);
+    EXPECT_EQ(ids[original.size()-1], kRaidLockpickId);
     EXPECT_NE(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.weapon_flashlight_basic"}), ids.end());
     EXPECT_NE(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.auxiliary_flashlight"}), ids.end());
     EXPECT_NE(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.laser_indicator"}), ids.end());
@@ -134,14 +166,48 @@ TEST_F(UiBaseSupplyTest, EveryCatalogRowReachableAndBrowsingNeverTrades) {
     EXPECT_EQ(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.suppressor_5_45"}), ids.end());
     EXPECT_NE(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.component.x_comp_grip"}), ids.end());
     EXPECT_NE(std::find(ids.begin(), ids.end(), ItemDefinitionId{"item.throwable.frag_grenade_basic"}), ids.end());
-    for(const auto &id:ids) {select(id);draw("catalog");}
+    const auto offers=rows();
+    ASSERT_EQ(offers.size(),ids.size());
+    const auto buyer = makeNewAlphaProfile("supply-purchase",content);
+    using Clock=std::chrono::steady_clock;
+    std::vector<double> selectionMs;
+    selectionMs.reserve(ids.size());
+    for (std::size_t i=0; i<ids.size(); ++i) {
+        const auto &id=ids[i];
+        SCOPED_TRACE(std::string(id.value()));
+        ASSERT_EQ(offers[i].key.definitionId,id);
+        const auto start=Clock::now();
+        if (i && i % kUiBaseSupplyPageSize == 0) control(Control::Next);
+        click(uiBaseSupplyRowRect(i % kUiBaseSupplyPageSize));
+        selectionMs.push_back(std::chrono::duration<double,std::milli>(Clock::now()-start).count());
+        ASSERT_EQ(A::state(*app).selection,offers[i].key);
+        draw("catalog");
+        // Independent buyers keep the real UI in browsing mode even on a full catalogue.
+        auto candidate=buyer;
+        candidate.currency=100000;
+        const auto result=executeEconomy(candidate,content,PurchaseCommand{id,offers[i].quantity},
+                                         {candidate.revision,"supply-purchase"});
+        ASSERT_TRUE(result.succeeded) << result.message;
+        EXPECT_EQ(100000U-candidate.currency,offers[i].quote);
+        if (content.item(id).weaponComponent && !content.item(id).magazineUse)
+            EXPECT_TRUE(candidate.knownGunComponents.contains(id));
+    }
+    std::ranges::sort(selectionMs);
+    // SDL down/up plus app update, including page changes. Excludes rendering and the independent transaction.
+    RecordProperty("selection_samples",static_cast<int>(selectionMs.size()));
+    RecordProperty("selection_p95_ms",std::to_string(selectionMs[(selectionMs.size()*95-1)/100]));
+    RecordProperty("selection_max_ms",std::to_string(selectionMs.back()));
     tab(Tab::Recycle);control(Control::Next);tab(Tab::Maintenance);tab(Tab::Purchase);
     EXPECT_EQ(profileStateFingerprint(profile()),before);EXPECT_FALSE(A::state(*app).selection);
 }
 TEST_F(UiBaseSupplyTest, LockpickIsSoldIndividuallyWithoutGrantingAFreightKey) {
     const auto offers = projectUiBaseSupplyRows(profile(), content, Tab::Purchase, UiLanguage::SimplifiedChinese);
     ASSERT_FALSE(offers.empty());
-    const auto &tool = offers.back();
+    const auto found=std::ranges::find_if(offers,[](const auto &row) {
+        return row.key.definitionId==kRaidLockpickId;
+    });
+    ASSERT_NE(found,offers.end());
+    const auto &tool=*found;
     ASSERT_EQ(tool.key.definitionId, kRaidLockpickId);
     EXPECT_EQ(tool.shortName, "撬锁工具");
     EXPECT_EQ(tool.quantity, 1U);

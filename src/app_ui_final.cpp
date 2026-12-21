@@ -326,7 +326,7 @@ void App::renderBaseCombatVitals() {
       if(const auto *asset=profile.assets.find(*id)) {
         const auto magazine=installedMagazine(profile,*id);
         weapon=fmt::format("{} · {}+{}",compactUiItemName(content.item(asset->definitionId),uiTextRenderer_.language()),
-            magazine?magazineRoundCount(profile,*magazine):0U,asset->chamberedRound?1:0);
+            magazine?magazineRoundCount(profile,*magazine):asset->magazineRounds.size(),asset->chamberedRound?1:0);
         if(const auto mode=gameSession_.weaponFireMode(*id))
           weapon=std::string(uiWeaponFireModeName(*mode,uiTextRenderer_.language()))+" · "+weapon;
         if(asset->weaponMalfunction!=WeaponMalfunctionType::None)

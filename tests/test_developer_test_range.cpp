@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <chrono>
+#include <set>
 
 namespace {
 const auto &content() { return publishedContentRegistry(); }
@@ -33,8 +34,14 @@ TEST(DeveloperRangeTest, EveryPublishedWeaponAndAmmoCanEquipAValidatedDisposable
             const auto id = *session.activeAlphaWeapon();
             EXPECT_EQ(session.profile().assets.find(id)->chamberedRound->definitionId, ammo);
             const auto magazine = installedMagazine(session.profile(), id);
-            ASSERT_TRUE(magazine);
-            EXPECT_FALSE(session.profile().assets.find(*magazine)->magazineRounds.empty());
+            const auto fixed = content().item(weapon).weaponUse->fixedCapacity;
+            if (fixed) {
+                EXPECT_FALSE(magazine);
+                EXPECT_EQ(session.profile().assets.find(id)->magazineRounds.size() + 1U, fixed);
+            } else {
+                ASSERT_TRUE(magazine);
+                EXPECT_FALSE(session.profile().assets.find(*magazine)->magazineRounds.empty());
+            }
         }
     }
 }
@@ -456,9 +463,13 @@ TEST(DeveloperRangeTest, MuzzleStationEquipsEveryHeldDefinitionOnlyInAnIsolatedL
     EXPECT_FALSE(range.equipMuzzleCalibrationWeapon(alpha_content::rifle));
     GameSession calibration;
     ASSERT_TRUE(calibration.startDeveloperRange(DeveloperLightingPreset::Night));
-    ASSERT_EQ(muzzleCalibrationWeapons().size(),14U);
+    // The calibration station retains six earlier service models alongside
+    // the 39 native guns, even when a service model is not sold.
+    ASSERT_EQ(muzzleCalibrationWeapons().size(), 39U + 6U);
+    std::set<std::string> calibrated;
     for (const auto &id : muzzleCalibrationWeapons()) {
         SCOPED_TRACE(std::string{id.value()});
+        ASSERT_TRUE(calibrated.emplace(id.value()).second);
         ASSERT_TRUE(calibration.equipMuzzleCalibrationWeapon(id));
         const auto equipped=calibration.activeAlphaWeapon();
         ASSERT_TRUE(equipped);

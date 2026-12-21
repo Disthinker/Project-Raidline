@@ -1480,6 +1480,15 @@ struct LastRaidResult
     std::map<RaidSquadRole, RaidFireSupportResult> squadResults;
 };
 
+// Definition identities only. Slot assignment is derived from the specific platform.
+struct GunPreset
+{
+    ItemDefinitionId weapon;
+    WeaponFireMode mode{};
+    std::set<ItemDefinitionId> parts;
+    friend bool operator==(const GunPreset &, const GunPreset &) = default;
+};
+
 struct ProfileState
 {
     // 0 is the continuous warehouse used by schema <= 54; 1 has six 8x8 pages.
@@ -1492,6 +1501,8 @@ struct ProfileState
     std::uint32_t currency{};
     // A preference, never a claim on or reservation of a particular asset.
     std::map<ItemDefinitionId, std::uint32_t> supplyTargets;
+    std::set<ItemDefinitionId> knownGunComponents;
+    std::map<std::pair<ItemDefinitionId,std::string>,GunPreset> gunPresets;
     TutorialProgress tutorial{TutorialProgress::FindStorage};
     int currentHealth{100};
     MedicalStatusState medicalStatus;

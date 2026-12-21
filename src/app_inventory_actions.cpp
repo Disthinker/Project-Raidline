@@ -620,7 +620,8 @@ std::vector<UiItemActionEntry> App::availableProfileItemActions(AssetInstanceId 
             [](const auto &entry) { return entry.id == UiItemAction::UnloadMagazine; });
         if (unload != actions.end()) {
             if (assetIsCarried(profile, id))
-                unload->label = "UNLOAD MAGAZINE (3 SEC)";
+                unload->label = publishedContentRegistry().item(asset->definitionId).weaponUse
+                    ? "UNLOAD FIXED FEED (3 SEC)" : "UNLOAD MAGAZINE (3 SEC)";
             else if (!canUnloadStashMagazine(profile, *asset, context,
                          profileStashInteractive() && !openedBaseGroundContainerId_))
                 actions.erase(unload);
@@ -1162,15 +1163,19 @@ void App::executeProfileContextAction(AssetInstanceId id, bool inRaid)
     }
     const ItemCategory category = publishedContentRegistry()
         .item(asset->definitionId).category;
+    const bool unload = category == ItemCategory::Magazine ||
+        (category == ItemCategory::Weapon &&
+         queryProfileContextAction(gameSession_.profile(), publishedContentRegistry(), id, inRaid) ==
+            ProfileContextActionKind::UnloadMagazine);
     const auto context = gameSession_.playerGameplayContext();
     // The existing Base transaction is for a magazine stored in the accessible
     // warehouse. Carried magazines keep their interruption and timing rules.
-    const bool unloadToStash = !inRaid && category == ItemCategory::Magazine &&
+    const bool unloadToStash = !inRaid && unload &&
         !openedBaseGroundContainerId_ && !gameSession_.playerActionState().active() &&
         canUnloadStashMagazine(gameSession_.profile(), *asset, context, profileStashInteractive());
     if (context.available && !unloadToStash)
     {
-        if (category == ItemCategory::Magazine)
+        if (unload)
         {
             if (gameSession_.startAlphaUnloadMagazine(id))
             {
@@ -1205,7 +1210,7 @@ void App::executeProfileContextAction(AssetInstanceId id, bool inRaid)
         }
         return;
     }
-    if(category==ItemCategory::Magazine)
+    if(unload)
         submitWeaponAmmoUi(UnloadMagazineCommand{id,ProfileContainerId::stash()},nextProfileTransactionId("base-unload"),
             [this](const auto &receipt){uiMessage_=receipt.succeeded?"MAGAZINE UNLOADED":receipt.message;});
     else if(category==ItemCategory::Medical)

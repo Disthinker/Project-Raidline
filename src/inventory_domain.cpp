@@ -1,3 +1,4 @@
+#include "gun_presets.h"
 #include "weapon_ammo_domain.h"
 #include "raid_corpse_search.h"
 #include "tactical_device_domain.h"
@@ -1093,6 +1094,7 @@ InventoryReceipt executeInventory(
             const auto reservations = validateRaidFireSupportStashReservations(profile, content, profile.assets);
             if (!reservations.valid)
                 receipt = failure(DomainErrorCode::Capacity, reservations.message, profile.revision);
+            if (receipt.succeeded) learnGunComponents(profile,content);
         }
     }
     catch (...)

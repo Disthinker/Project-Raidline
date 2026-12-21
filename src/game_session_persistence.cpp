@@ -1,3 +1,4 @@
+#include "gun_presets.h"
 #include "game_session.h"
 
 #include "base_world.h"
@@ -370,6 +371,9 @@ bool GameSession::continueProfile()
         profileRequiresSave = profileRequiresSave ||
             (catalog.succeeded && !catalog.alreadyGranted);
     }
+    // Old saves infer knowledge from the player's property only; merely
+    // opening them does not force a save or grant any part.
+    learnGunComponents(candidate,publishedContentRegistry());
     if (profileRequiresSave)
     {
         const SaveWriteResult saved = saveRepository_->save(
@@ -437,6 +441,8 @@ bool GameSession::commitProfileCandidate(
     ProfileState candidate,
     bool persist)
 {
+    if (!candidate.pendingRaid && !candidate.activeBaseDefense)
+        learnGunComponents(candidate, publishedContentRegistry());
     if(profileUiCommitPending()){persistenceMessage_="WAIT FOR THE ACTIVE SAVE";return false;}
     if (inventoryPersistencePending())
     {

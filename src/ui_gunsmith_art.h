@@ -29,11 +29,17 @@ public:
         bool nativeWorldPixels{};
         std::optional<SDL_FPoint> muzzleExit;
         float casingLength{};
+        float worldPixelSize{1.F};
     };
     [[nodiscard]] static SDL_FRect place(const Sprite &, SDL_FRect bounds) noexcept;
     [[nodiscard]] static SDL_FPoint placeAnchor(const Sprite &, SDL_FRect placed, SDL_FPoint anchor) noexcept;
     bool load(SDL_Renderer*, const std::filesystem::path&);
     bool loadHeldScalePilot(SDL_Renderer*, const std::filesystem::path&);
+    bool loadNative39(const std::filesystem::path&);
+    // Read-only draft. The returned texture is borrowed until preview cache eviction.
+    [[nodiscard]] const Sprite* preview(SDL_Renderer*, std::string_view gun,
+        const std::vector<std::string>& partIds, bool facingLeft = false) const;
+    [[nodiscard]] bool nativeCatalogEnabled() const noexcept { return nativeCatalogEnabled_; }
     [[nodiscard]] const Sprite* sprite(SDL_Renderer*, const ProfileState&, const ContentRegistry&,
         std::uint64_t weaponId, std::optional<bool> facingLeft = {}, bool held = false);
     [[nodiscard]] const Anchors* mounts(std::string_view gun, const std::vector<UiGunsmithMountedPart>& installed) const;
@@ -89,6 +95,15 @@ private:
     std::map<std::string,Gun,std::less<>> guns_;
     std::map<std::string,Part> parts_;
     std::map<std::string,Texture> textures_;
+    std::filesystem::path nativeRoot_;
+    bool nativeCatalogEnabled_{};
+    struct Draft {
+        std::string gun;
+        std::vector<std::string> parts;
+        bool left{};
+        friend auto operator<=>(const Draft&, const Draft&) = default;
+    };
+    mutable std::map<Draft,Sprite> drafts_;
     std::map<std::string,std::array<Texture,2>,std::less<>> heldScalePilot_;
     std::map<std::string, std::array<SDL_FPoint,2>, std::less<>> pilotMuzzles_;
     struct Instance {

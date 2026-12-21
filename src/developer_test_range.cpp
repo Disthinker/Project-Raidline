@@ -326,7 +326,7 @@ const std::vector<ItemDefinitionId>& muzzleCalibrationWeapons()
     static const auto weapons=[] {
         std::vector<ItemDefinitionId> ids;
         for (const auto &item : publishedContentRegistry().items())
-            if (item.weaponUse && !item.compatibleEquipmentSlots.empty() && !item.compatibleMagazineDefinitionIds.empty())
+            if (item.weaponUse && !item.compatibleEquipmentSlots.empty() && (item.weaponUse->fixedCapacity || !item.compatibleMagazineDefinitionIds.empty()))
                 ids.push_back(item.definitionId);
         return ids;
     }();
@@ -337,6 +337,8 @@ bool GameSession::equipMuzzleCalibrationWeapon(const ItemDefinitionId &id)
 {
     if (!developerRange_ || !developerLightingPreset_ || saveRepository_ || profileUiCommitPending()) return false;
     const auto &content=publishedContentRegistry();
+    if (const auto& primary=content.item(id).compatibleAmmunitionDefinitionId; primary)
+        return replaceRangeLoadout(id,*primary,std::nullopt,true);
     for (const auto &item : content.items())
         if (item.ammunitionUse && content.ammunitionFitsWeapon(item.definitionId,id))
             return replaceRangeLoadout(id,item.definitionId,std::nullopt,true);
@@ -357,7 +359,7 @@ bool GameSession::replaceRangeLoadout(const ItemDefinitionId &weaponId, const It
     try {
         const auto &weapon = content.item(weaponId);
         const auto &ammo = content.item(ammoId);
-        if (!weapon.weaponUse || weapon.compatibleEquipmentSlots.empty() || weapon.compatibleMagazineDefinitionIds.empty() ||
+        if (!weapon.weaponUse || weapon.compatibleEquipmentSlots.empty() || (!weapon.weaponUse->fixedCapacity && weapon.compatibleMagazineDefinitionIds.empty()) ||
             (!calibration && (weapon.compatibilityOnly || !weapon.visualAssetsPublished)) ||
             !ammo.ammunitionUse || !content.ammunitionFitsWeapon(ammoId, weaponId)) return false;
         ProfileState candidate = profile_;
@@ -371,9 +373,19 @@ bool GameSession::replaceRangeLoadout(const ItemDefinitionId &weaponId, const It
         static_cast<void>(equip(alpha_content::backpack, EquipmentSlotKind::Backpack));
         static_cast<void>(equip(alpha_content::chestRig, EquipmentSlotKind::ChestRig));
         const auto weaponAsset = equip(weaponId, weapon.compatibleEquipmentSlots.front());
-        const auto &mag = content.item(weapon.compatibleMagazineDefinitionIds.front());
-        const auto magazineAsset = candidate.assets.create(mag, InstalledMagazineLocation{weaponAsset});
-        candidate.assets.findMutable(magazineAsset)->magazineRounds.assign(mag.magazineCapacity, {ammoId, std::nullopt});
+        if (weapon.weaponUse->fixedCapacity) {
+            candidate.assets.findMutable(weaponAsset)->magazineRounds.assign(
+                weapon.weaponUse->fixedCapacity - 1, {ammoId, std::nullopt});
+        } else {
+            const auto &ids = weapon.compatibleMagazineDefinitionIds;
+            const auto match = std::find_if(ids.begin(), ids.end(), [&](const auto &id) {
+                return content.ammunitionFitsMagazine(ammoId, id);
+            });
+            if (match == ids.end()) return false;
+            const auto &mag = content.item(*match);
+            const auto magazineAsset = candidate.assets.create(mag, InstalledMagazineLocation{weaponAsset});
+            candidate.assets.findMutable(magazineAsset)->magazineRounds.assign(mag.magazineCapacity, {ammoId, std::nullopt});
+        }
         candidate.assets.findMutable(weaponAsset)->chamberedRound = MagazineRoundRecord{ammoId, std::nullopt};
         if (armorId) {
             const auto &armor = content.item(*armorId);

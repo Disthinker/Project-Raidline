@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "inventory_domain.h"
+#include "gun_ammo.h"
 #include "medical_domain.h"
 #include "weapon_ammo_domain.h"
 
@@ -42,6 +43,12 @@ std::optional<ProfileContextActionKind> queryProfileContextAction(
         return std::nullopt;
     }
     const ItemDefinition &definition = content.item(asset->definitionId);
+    // In the field R handles the cycle. At the base keep the existing
+    // chamber command available when the chamber is empty.
+    if (fixedFeedCapacity(definition) && (asset->chamberedRound ||
+        (inRaid && !asset->magazineRounds.empty())) &&
+        (!inRaid || assetIsCarried(profile, instanceId)))
+        return ProfileContextActionKind::UnloadMagazine;
     if (inRaid)
     {
         if (definition.category == ItemCategory::Magazine &&
