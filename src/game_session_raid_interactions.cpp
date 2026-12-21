@@ -99,7 +99,11 @@ bool GameSession::exchangeFieldBarter(std::size_t index, AssetInstanceId input, 
     if (fieldIntelligenceTradeStatus() != RaidFieldTradeAccess::Available ||
         (lastIncomingDamage_ && lastIncomingDamage_->damageApplied > 0))
         return false;
-    return executeRaidFieldBarter(profile_, publishedContentRegistry(), index, input, expectedRevision);
+    if (!executeRaidFieldBarter(profile_, publishedContentRegistry(), index, input, expectedRevision))
+        return false;
+    learnGunComponents(profile_,publishedContentRegistry());
+    checkpointGunKnowledge();
+    return true;
 }
 
 RaidFieldCacheReadPlan GameSession::queryFieldCacheClue(AssetInstanceId documentId) const
@@ -134,6 +138,7 @@ bool GameSession::searchFieldCache()
     {
         presentationEvents_.push_back(GameSessionPresentationEvent::LootPickedUp);
         persistenceMessage_ = "FIELD CACHE SEARCHED";
+        checkpointGunKnowledge();
     }
     else
         persistenceMessage_ = receipt.error == DomainErrorCode::Capacity ? "FIELD CACHE STORAGE FULL" : "FIELD CACHE UNAVAILABLE";
@@ -594,7 +599,10 @@ InventoryReceipt GameSession::executeRaidSceneContainerInventory(AssetInstanceId
         return {false, false, DomainErrorCode::IllegalDestination, "Search in progress", profile_.revision};
     const auto receipt = executeInventory(profile_, publishedContentRegistry(), command,
         {profile_.revision, std::move(transactionId)}, &access);
-    if (receipt.succeeded && !receipt.alreadyCommitted) raidSearchTransferred(id);
+    if (receipt.succeeded && !receipt.alreadyCommitted) {
+        checkpointGunKnowledge();
+        raidSearchTransferred(id);
+    }
     return receipt;
 }
 

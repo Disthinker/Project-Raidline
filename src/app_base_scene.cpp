@@ -1,4 +1,5 @@
 #include "app.h"
+#include "ui_native_gun.h"
 #include "ui_town_actor_visibility.h"
 #include "vfx_town_survival.h"
 #include "town_survival_art.h"
@@ -348,8 +349,13 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
         const auto &id=asset->definitionId.value();
         const bool provision=survivalArt_ && (id=="item.loot.canned_meal" || id=="item.loot.sealed_water");
         const auto worldIcon=catalogWorldIcons_.find(asset->definitionId);
+        const auto* assembly=definition.weaponUse ? gunsmithArt_.sprite(renderer_,gameSession_.profile(),
+            publishedContentRegistry(),asset->instanceId) : nullptr;
+        const auto native=nativeGroundArt(definition,assembly,
+            worldIcon!=catalogWorldIcons_.end() ? &worldIcon->second : nullptr);
         const bool looseSupply=worldIcon!=catalogWorldIcons_.end() && definition.category==ItemCategory::Loot;
-        const Vec2 drawSize = provision ? Vec2{32,32} : (definition.basePlacement.has_value() || looseSupply)
+        const Vec2 drawSize = native.texture ? native.size(asset->orientation) :
+            provision ? Vec2{32,32} : (definition.basePlacement.has_value() || looseSupply)
             ? orientedSize(definition.worldRenderSize, asset->orientation)
             : Vec2{
                   static_cast<float>(footprint.width) * cellSize,
@@ -360,6 +366,7 @@ void App::renderBaseWorldScene(Rect visible, bool terrainOnly, bool drawAvatar)
             drawSize.x,
             drawSize.y};
         const auto drawLoose=[&](SDL_FRect area) {
+            if (native.draw(renderer_,area,asset->orientation)) return;
             if (provision && survivalArt_->item(renderer_,id,area)) return;
             if (looseSupply) {
                 auto *tex=worldIcon->second.get();

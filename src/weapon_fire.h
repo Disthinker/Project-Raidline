@@ -75,6 +75,11 @@ struct ShotSpec
 {
     Vec2 direction{};
     float spreadOffsetDegrees{};
+    float sampledHalfAngleDegrees{};
+
+    // Shift the one random sample across the reticle's pre-recoil envelope.
+    // Additional pellets never consume another trigger or RNG step.
+    [[nodiscard]] Vec2 pelletDirection(unsigned index, unsigned count) const noexcept;
 };
 
 // SDL-independent cadence and accuracy state. Center-direction tracking and

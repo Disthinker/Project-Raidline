@@ -1,5 +1,6 @@
 #include "weapon_ammo_domain.h"
 
+#include "gun_ammo.h"
 #include "inventory_ownership.h"
 
 #include <algorithm>
@@ -12,6 +13,12 @@
 
 namespace
 {
+bool hasWeaponFeed(const ItemDefinition &definition) noexcept
+{
+    return definition.category == ItemCategory::Weapon &&
+        (fixedFeedCapacity(definition) || !definition.compatibleMagazineDefinitionIds.empty());
+}
+
 WeaponAmmoReceipt failure(
     DomainErrorCode error,
     std::string message,
@@ -89,17 +96,16 @@ WeaponAmmoReceipt applyLoad(
     }
     const ItemDefinition &magazineDefinition = content.item(magazine->definitionId);
     const ItemDefinition &ammunitionDefinition = content.item(ammunition->definitionId);
-    if (magazineDefinition.category != ItemCategory::Magazine ||
-        ammunitionDefinition.category != ItemCategory::Ammunition ||
-        !content.ammunitionFitsMagazine(
-            ammunition->definitionId, magazine->definitionId))
+    const bool fixed = fixedFeedCapacity(magazineDefinition) != 0;
+    if (ammunitionDefinition.category != ItemCategory::Ammunition ||
+        !(fixed ? content.ammunitionFitsWeapon(ammunition->definitionId, magazine->definitionId)
+                : content.ammunitionFitsMagazine(ammunition->definitionId, magazine->definitionId)))
     {
         return failure(DomainErrorCode::IllegalDestination,
                        "ammunition is incompatible with magazine",
                        candidate.revision);
     }
-    const std::uint32_t available = magazineDefinition.magazineCapacity -
-        static_cast<std::uint32_t>(magazine->magazineRounds.size());
+    const std::uint32_t available = feedRoom(magazineDefinition, *magazine);
     const std::uint32_t requested = command.quantity == 0
         ? std::min(available, ammunition->quantity)
         : command.quantity;
@@ -117,6 +123,13 @@ WeaponAmmoReceipt applyLoad(
         magazine->magazineRounds.end(),
         requested,
         round);
+    // An empty fixed feed is loaded chamber-first. A weapon awaiting a
+    // manual cycle must not skip it merely by topping up the magazine.
+    if (fixed && !magazine->chamberedRound && magazine->magazineRounds.size() == requested)
+    {
+        magazine->chamberedRound = magazine->magazineRounds.front();
+        magazine->magazineRounds.erase(magazine->magazineRounds.begin());
+    }
     ammunition->quantity -= requested;
     if (ammunition->quantity == 0)
     {
@@ -138,8 +151,9 @@ WeaponAmmoReceipt applyUnload(
                        "magazine does not exist", candidate.revision);
     }
     const ItemDefinition &definition = content.item(magazine->definitionId);
-    if (definition.category != ItemCategory::Magazine ||
-        magazine->magazineRounds.empty())
+    const bool fixed = fixedFeedCapacity(definition) != 0;
+    if ((!fixed && definition.category != ItemCategory::Magazine) ||
+        (magazine->magazineRounds.empty() && !(fixed && magazine->chamberedRound)))
     {
         return failure(DomainErrorCode::InvalidQuantity,
                        "magazine has no rounds to unload", candidate.revision);
@@ -148,6 +162,8 @@ WeaponAmmoReceipt applyUnload(
         ItemDefinitionId,
         std::optional<std::string>>;
     std::map<UnloadedRoundKey, std::uint32_t> quantities;
+    if (fixed && magazine->chamberedRound)
+        ++quantities[{magazine->chamberedRound->definitionId, magazine->chamberedRound->reliefBatchId}];
     for (const MagazineRoundRecord &round : magazine->magazineRounds)
     {
         ++quantities[{round.definitionId, round.reliefBatchId}];
@@ -169,6 +185,7 @@ WeaponAmmoReceipt applyUnload(
     }
     magazine = candidate.assets.findMutable(command.magazineAssetId);
     magazine->magazineRounds.clear();
+    if (fixed) magazine->chamberedRound.reset();
     return {true, false, DomainErrorCode::None, {}, candidate.revision,
             WeaponAmmoResult::Unloaded, std::nullopt};
 }
@@ -185,9 +202,9 @@ WeaponAmmoReceipt applyInstall(
         return failure(DomainErrorCode::MissingAsset,
                        "weapon or magazine does not exist", candidate.revision);
     }
-    const ItemDefinition &weaponDefinition = content.item(weapon->definitionId);
     if (!content.magazineFitsWeapon(
-            magazine->definitionId, weapon->definitionId))
+            magazine->definitionId, weapon->definitionId) ||
+        !compatibleWithChamber(*weapon, magazine->definitionId, content))
     {
         return failure(DomainErrorCode::IllegalDestination,
                        "magazine is incompatible with weapon", candidate.revision);
@@ -306,8 +323,7 @@ WeaponAmmoReceipt applyChamber(
                        "weapon does not exist", candidate.revision);
     }
     const ItemDefinition &definition = content.item(weapon->definitionId);
-    if (definition.category != ItemCategory::Weapon ||
-        definition.compatibleMagazineDefinitionIds.empty())
+    if (!hasWeaponFeed(definition))
     {
         return failure(DomainErrorCode::IllegalDestination,
                        "asset is not a magazine-fed weapon",
@@ -319,9 +335,8 @@ WeaponAmmoReceipt applyChamber(
                        "weapon is already chambered", candidate.revision);
     }
     const auto installed = installedMagazine(candidate, command.weaponAssetId);
-    AssetRecord *magazine = installed.has_value()
-        ? candidate.assets.findMutable(*installed)
-        : nullptr;
+    AssetRecord *magazine = fixedFeedCapacity(definition) ? weapon :
+        (installed ? candidate.assets.findMutable(*installed) : nullptr);
     if (!feedChamber(*weapon, magazine))
     {
         return failure(DomainErrorCode::InvalidQuantity,
@@ -367,8 +382,7 @@ WeaponAmmoReceipt applyFire(
     if (const char *error = ammoAccessError(candidate, command.weaponAssetId))
         return failure(DomainErrorCode::IllegalDestination, error, candidate.revision);
     const ItemDefinition &definition = content.item(weapon->definitionId);
-    if (definition.category != ItemCategory::Weapon ||
-        definition.compatibleMagazineDefinitionIds.empty() ||
+    if (!hasWeaponFeed(definition) ||
         !queryWeaponFireMode(candidate, content, command.weaponAssetId))
     {
         return failure(DomainErrorCode::IllegalDestination,
@@ -390,9 +404,8 @@ WeaponAmmoReceipt applyFire(
         }
     }
     const auto installed = installedMagazine(candidate, command.weaponAssetId);
-    AssetRecord *magazine = installed.has_value()
-        ? candidate.assets.findMutable(*installed)
-        : nullptr;
+    AssetRecord *magazine = fixedFeedCapacity(definition) ? weapon :
+        (installed ? candidate.assets.findMutable(*installed) : nullptr);
     const auto feed = [&weapon, &magazine]()
     {
         return feedChamber(*weapon, magazine);
@@ -479,7 +492,7 @@ WeaponAmmoReceipt applyFire(
                     condition.wearPerSuccessfulShotCenti
                 : 0U;
     }
-    if (!malfunctioned)
+    if (!malfunctioned && !(definition.weaponUse && definition.weaponUse->manualCycle))
     {
         static_cast<void>(feed());
     }
@@ -507,8 +520,7 @@ WeaponAmmoReceipt inspectFire(
     if (const char *error = ammoAccessError(profile, command.weaponAssetId))
         return failure(DomainErrorCode::IllegalDestination, error, profile.revision);
     const ItemDefinition &definition = content.item(weapon->definitionId);
-    if (definition.category != ItemCategory::Weapon ||
-        definition.compatibleMagazineDefinitionIds.empty() ||
+    if (!hasWeaponFeed(definition) ||
         !queryWeaponFireMode(profile, content, command.weaponAssetId))
     {
         return failure(DomainErrorCode::IllegalDestination,
@@ -536,9 +548,8 @@ WeaponAmmoReceipt inspectFire(
                 weapon->chamberedRound->definitionId};
     }
     const auto installed = installedMagazine(profile, command.weaponAssetId);
-    const AssetRecord *magazine = installed.has_value()
-        ? profile.assets.find(*installed)
-        : nullptr;
+    const AssetRecord *magazine = fixedFeedCapacity(definition) ? weapon :
+        (installed ? profile.assets.find(*installed) : nullptr);
     if (magazine != nullptr && !magazine->magazineRounds.empty())
     {
         return {true, false, DomainErrorCode::None,
@@ -566,8 +577,7 @@ bool validFireParticipants(
         }
         const ItemDefinition &weaponDefinition =
             content.item(weapon->definitionId);
-        if (weaponDefinition.category != ItemCategory::Weapon ||
-            weaponDefinition.compatibleMagazineDefinitionIds.empty() ||
+        if (!hasWeaponFeed(weaponDefinition) ||
             !queryWeaponFireMode(profile, content, weaponAssetId))
         {
             return false;
@@ -607,6 +617,8 @@ bool validFireParticipants(
         {
             return false;
         }
+        if (fixedFeedCapacity(weaponDefinition))
+            return !magazineAssetId && validFixedFeed(*weapon, weaponDefinition, content);
         if (!magazineAssetId.has_value())
         {
             return true;
@@ -624,6 +636,7 @@ bool validFireParticipants(
             magazineDefinition.category != ItemCategory::Magazine ||
             !content.magazineFitsWeapon(
                 magazine->definitionId, weapon->definitionId) ||
+            !compatibleWithChamber(*weapon, magazine->definitionId, content) ||
             magazine->magazineRounds.size() >
                 magazineDefinition.magazineCapacity)
         {
@@ -666,9 +679,8 @@ WeaponAmmoReceipt applyClearMalfunction(
     }
     weapon->weaponMalfunction = WeaponMalfunctionType::None;
     const auto installed = installedMagazine(candidate, command.weaponAssetId);
-    AssetRecord *magazine = installed.has_value()
-        ? candidate.assets.findMutable(*installed)
-        : nullptr;
+    AssetRecord *magazine = fixedFeedCapacity(definition) ? weapon :
+        (installed ? candidate.assets.findMutable(*installed) : nullptr);
     static_cast<void>(feedChamber(*weapon, magazine));
     return {true, false, DomainErrorCode::None, {}, candidate.revision,
             WeaponAmmoResult::MalfunctionCleared, std::nullopt};
@@ -1161,6 +1173,7 @@ bool validBinding(const ProfileState &candidate, const ProfileState &facts,
         (!binding.oldMagazineAssetId || (*binding.oldMagazineAssetId != binding.newMagazineAssetId &&
                                        *binding.oldMagazineAssetId != binding.weaponAssetId)) && weapon && fresh &&
         validMagazine(*fresh,content,weapon->definitionId) &&
+        compatibleWithChamber(*weapon, fresh->definitionId, content) &&
         (!binding.oldMagazineAssetId || (old && validMagazine(*old,content,weapon->definitionId))) &&
         std::holds_alternative<EquippedAssetLocation>(weapon->location) && queryWeaponFireMode(candidate,content,binding.weaponAssetId).has_value();
 }
@@ -1411,7 +1424,8 @@ RaidReloadPlan queryRaidReload(const ProfileState &profile, const ContentRegistr
         {
             const auto *stored = std::get_if<StoredAssetLocation>(&asset.location);
             if (!stored || !isChestRigStored(profile, *stored) || asset.magazineRounds.empty() ||
-                !content.magazineFitsWeapon(asset.definitionId, weapon->definitionId)) continue;
+                !content.magazineFitsWeapon(asset.definitionId, weapon->definitionId) ||
+                !compatibleWithChamber(*weapon, asset.definitionId, content)) continue;
             const auto *best = profile.assets.find(plan.binding.newMagazineAssetId);
             if (!best || asset.magazineRounds.size() > best->magazineRounds.size() ||
                 (asset.magazineRounds.size() == best->magazineRounds.size() && id < best->instanceId))

@@ -1,3 +1,4 @@
+#include "gun_presets.h"
 #include "save_repository.h"
 #include "save_envelope_contract.h"
 
@@ -1283,6 +1284,30 @@ void ProfileReader::readHeader(ProfileState &profile) const
     profile.profileId = payload.at("profile_id").get<std::string>();
     profile.revision = payload.at("revision").get<ProfileRevision>();
     profile.currency = payload.at("currency").get<std::uint32_t>();
+    if (payload.contains("gun_presets_v1")) {
+        const auto &data = payload.at("gun_presets_v1");
+        const auto &known = data.at("known");
+        const auto &presets = data.at("presets");
+        if (!known.is_array() || !presets.is_array() || known.size() > content.items().size() ||
+            presets.size() > content.items().size()*kGunPresetNames.size())
+            throw std::invalid_argument{"invalid gunsmith catalogue"};
+        for (const auto &part : known)
+            if (!profile.knownGunComponents.emplace(part.get<std::string>()).second)
+                throw std::invalid_argument{"duplicate known component"};
+        for (const auto &entry : presets) {
+            GunPreset preset{ItemDefinitionId{entry.at("weapon").get<std::string>()},
+                             parseFireMode(entry.at("fire_mode")), {}};
+            const auto &parts = entry.at("parts");
+            if (!parts.is_array() || parts.size() > static_cast<std::size_t>(WeaponComponentSlot::Count))
+                throw std::invalid_argument{"invalid component count"};
+            for (const auto &part : parts)
+                if (!preset.parts.emplace(part.get<std::string>()).second)
+                    throw std::invalid_argument{"duplicate preset component"};
+            const auto key = std::pair{preset.weapon, entry.at("name").get<std::string>()};
+            if (!profile.gunPresets.emplace(key,std::move(preset)).second)
+                throw std::invalid_argument{"duplicate gun preset"};
+        }
+    }
     if (payload.contains("supply_targets")) {
         const auto &targets = payload.at("supply_targets");
         if (!targets.is_object() || targets.size() > content.items().size())

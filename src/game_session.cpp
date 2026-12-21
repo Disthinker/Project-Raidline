@@ -1,3 +1,5 @@
+#include "equipment_access.h"
+#include "gun_presets.h"
 #include "profile_combat_domain.h"
 #include "game_session_event.h"
 #include "self_recovery_domain.h"
@@ -182,6 +184,44 @@ ItemInstanceId
 GameSession::nextItemInstanceId() const noexcept
 {
     return world_->nextItemInstanceId();
+}
+
+InventoryReceipt GameSession::executeBaseGunPreset(const GunPresetCommand &command,
+                                                     const CommandContext &context)
+{
+    if (alphaRaidActive_ || carriedGearOnly(basePlayerWorld_) || playerActionState().active() ||
+        profileUiCommitPending() || inventoryPersistencePending())
+        return {false,false,DomainErrorCode::IllegalDestination,"GUNSMITH UNAVAILABLE",profile_.revision};
+    auto candidate=profile_;
+    auto receipt=executeGunPreset(candidate,publishedContentRegistry(),command,context);
+    if (!receipt.succeeded || receipt.alreadyCommitted) return receipt;
+    if (!commitProfileCandidate(std::move(candidate)))
+        return {false,false,DomainErrorCode::InvalidProfile,persistenceMessage_,profile_.revision};
+    if (command.destination.empty()) {
+        configuredWeaponAssetId_.reset();
+        configuredBaseWeaponAssetId_.reset();
+        developerWeaponOverrides_.clear();
+    }
+    return receipt;
+}
+
+void GameSession::checkpointGunKnowledge()
+{
+    // The abnormal-exit snapshot must retain only discovery, never live loot.
+    if (!activeRaidRecoveryProfile_ || developerRange_ ||
+        activeRaidRecoveryProfile_->knownGunComponents==profile_.knownGunComponents) return;
+    auto recovery=*activeRaidRecoveryProfile_;
+    if (recovery.revision==std::numeric_limits<ProfileRevision>::max()) {
+        persistenceMessage_="GUNSMITH KNOWLEDGE CHECKPOINT BLOCKED";
+        return;
+    }
+    recovery.knownGunComponents.insert(profile_.knownGunComponents.begin(),profile_.knownGunComponents.end());
+    ++recovery.revision;
+    if (saveRepository_) {
+        const auto result=saveRepository_->save(recovery,publishedContentRegistry().contentVersion());
+        if (!result.succeeded) { persistenceMessage_=result.message; return; }
+    }
+    activeRaidRecoveryProfile_=std::move(recovery);
 }
 
 bool GameSession::deployAlpha(
@@ -941,6 +981,7 @@ void GameSession::updateAlphaRaid(
                 &world_->raidObservation(), &currentObservation, &reloadAccess);
             if (receipt.succeeded)
             {
+                checkpointGunKnowledge();
                 std::erase(droppedRaidMagazineIds_, *loot);
                 if (recoveringPack)
                 {

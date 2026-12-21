@@ -1,3 +1,15 @@
+# 当前状态 · 39 款枪械及改装预设联合试玩
+
+**v1.3 瞄准高度微调**　013d69f2fa15 完全瞄准比 v1.2 提高一美术格，中间按抬枪进度插值。SDL 离屏 39 款普通持枪像素相同，78 个双向瞄准样本枪身采样区最佳匹配均上移 2 逻辑像素。Windows 定向 110/110、封包 47/47、隔离 F8 切换通过，主备档保持，11e1e3a2c367 可回退。对照 E:/Raidline/Build/verification/gunsmith-39-v1/aim-review.png。待游戏复验。
+
+**v1.2 姿势高度修正**　用户要求下调持枪与瞄准。11e1e3a2c367 由统一上身姿态下移枪和双手，普通 2 美术格、完全瞄准 4 格，取枪按进度过渡。未改尺寸及玩法。Windows 定向 110/110、封包 47/47、F8 独立档全枪切换通过，主备档不变。39 枪三阶段与双向离屏取样，对照 E:/Raidline/Build/verification/gunsmith-39-v1/pose-review.png。待游戏复验，678914ad90ef 可回退。
+
+**v1.1 持枪尺寸修正**　用户反馈部分枪械过小。候选 678914ad90ef 使 M14、S12K、M4A1 默认持枪使用原生图层和握点，保留五款独立标定。原生 SDL 同姿势 39 款双向逐像素对照仅三款六格变化。Windows 定向 78/78、封包 47/47、独立档 F8 全枪切换通过，待人验。证据 E:/Raidline/Build/verification/gunsmith-39-v1/size-fix/visual/compare.png。旧包与原档保留。
+
+工程整顿与街景版已合入 #252，基线 86c85351b82b。上版候选 2935fc1d0fd6 完成 Windows Debug 4076 项全量、封包 47 项及 45 枪实际切换，现作回退。未提交、推送或合并。[任务记录](../exec-plans/active/gunsmith-39-v1.md)。
+
+## 以下为此前记录
+
 # 当前状态 · 小镇街景前景遮挡修复
 
 首枪版 #251 已合入 427a88d47e22。RL-TOWN-STREET-REVEAL-v1 仅在独立本地复验程序 34ab0a50222f 中，试验档 street-reveal-v1，未人验，未发布。定向 106/106，封包复核 11/11。见[前景修复记录](../exec-plans/active/town-street-reveal-v1.md)。以下为早前记录。

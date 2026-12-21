@@ -277,10 +277,11 @@ std::optional<ProfileDropTarget> profileDropTargetAt(
                                   externalContainerId, presentation, canvas, raidSearch);
             dragged != nullptr && hit.has_value())
         {
-            const ItemCategory category = publishedContentRegistry()
-                .item(hit->asset->definitionId).category;
+            const auto &targetDefinition = publishedContentRegistry().item(hit->asset->definitionId);
+            const ItemCategory category = targetDefinition.category;
             if (draggedCategory == ItemCategory::Ammunition &&
-                category == ItemCategory::Magazine)
+                (category == ItemCategory::Magazine ||
+                 (targetDefinition.weaponUse && targetDefinition.weaponUse->fixedCapacity)))
             {
                 return MagazineLoadTarget{hit->asset->instanceId};
             }

@@ -308,6 +308,7 @@ void App::processEvents()
             }
             continue;
         }
+        if (handleGunPresetEvent(event)) continue;
         input_.handleEvent(event);
         if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
              event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&

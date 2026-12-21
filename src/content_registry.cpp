@@ -303,6 +303,7 @@ bool ContentRegistry::magazineFitsWeapon(
         const ItemDefinition &weapon = item(weaponId);
         const ItemDefinition &magazine = item(magazineId);
         if (weapon.category != ItemCategory::Weapon ||
+            (weapon.weaponUse && weapon.weaponUse->fixedCapacity) ||
             magazine.category != ItemCategory::Magazine)
         {
             return false;
@@ -325,6 +326,14 @@ bool ContentRegistry::ammunitionFitsWeapon(
     try
     {
         const ItemDefinition &weapon = item(weaponId);
+        if (weapon.weaponUse && weapon.weaponUse->fixedCapacity)
+        {
+            const auto &round = item(ammunitionId);
+            const auto &standard = item(*weapon.compatibleAmmunitionDefinitionId);
+            return round.category == ItemCategory::Ammunition && round.ammunitionUse &&
+                standard.ammunitionUse &&
+                round.ammunitionUse->caliberDefinitionId == standard.ammunitionUse->caliberDefinitionId;
+        }
         return std::any_of(
             weapon.compatibleMagazineDefinitionIds.begin(),
             weapon.compatibleMagazineDefinitionIds.end(),

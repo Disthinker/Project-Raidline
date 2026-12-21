@@ -196,6 +196,11 @@ struct WeaponUseDefinition
     bool providesOpticMount{};
     WeaponOpticMode optic{WeaponOpticMode::None};
 
+    std::uint32_t fixedCapacity{};
+    bool manualCycle{};
+    std::uint32_t pelletCount{1};
+    float pelletSpreadDegrees{};
+
     friend bool operator==(
         const WeaponUseDefinition &,
         const WeaponUseDefinition &) = default;

@@ -1,3 +1,4 @@
+#include "gun_presets.h"
 #include "economy_domain.h"
 #include "home_town_progress.h"
 
@@ -61,6 +62,10 @@ RaidCapabilityInventory raidCapabilityInventory(
         }
 
         const ItemDefinition &definition = content.item(asset.definitionId);
+        if (definition.weaponUse && definition.weaponUse->fixedCapacity) {
+            result.weapon = true;
+            result.magazine = true;
+        }
         if (definition.category == ItemCategory::Weapon &&
             !definition.compatibleMagazineDefinitionIds.empty())
         {
@@ -93,7 +98,7 @@ RaidCapabilityInventory raidCapabilityInventory(
             ++result.ammunition;
         }
     }
-    result.magazine = std::any_of(
+    result.magazine = result.magazine || std::any_of(
         ownedMagazineDefinitions.begin(),
         ownedMagazineDefinitions.end(),
         [&compatibleMagazineDefinitions](const ItemDefinitionId &owned)
@@ -619,7 +624,7 @@ WeaponSalvagePlan queryWeaponSalvage(const ProfileState &profile, const ContentR
         return {false, DomainErrorCode::IllegalDestination, "RESERVED WEAPONS CANNOT BE SALVAGED"};
     if (!location || location->container != ProfileContainerId::stash() || !content.item(weapon->definitionId).weaponUse)
         return {false, DomainErrorCode::IllegalDestination, "SALVAGE REQUIRES A WEAPON IN YOUR STASH"};
-    if (weapon->chamberedRound || installedMagazine(profile, weaponId))
+    if (hasStoredAmmunition(*weapon) || installedMagazine(profile, weaponId))
         return {false, DomainErrorCode::IllegalDestination, "UNLOAD THE CHAMBER AND REMOVE THE MAGAZINE"};
     const auto &material = content.item(kWeaponSalvageMaterialId);
     for (const auto &[id, child] : profile.assets.records())
@@ -734,12 +739,14 @@ EconomyReceipt executeEconomy(
     }
 
     ProfileState candidate = profile;
+    learnGunComponents(candidate, content); // include a legacy part even if this transaction sells it
     EconomyReceipt receipt = apply(candidate, content, command);
     if (!receipt.succeeded)
     {
         receipt.revision = profile.revision;
         return receipt;
     }
+    learnGunComponents(candidate, content);
     candidate.committedTransactions.insert(context.transactionId);
     ++candidate.revision;
     const ProfileValidationResult validation =

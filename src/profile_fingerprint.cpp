@@ -133,6 +133,20 @@ void hashIdentityAndRegionalState(std::uint64_t &hash, const ProfileState &profi
     hashBytes(hash, profile.profileId);
     hashInteger(hash, profile.revision);
     hashInteger(hash, profile.currency);
+    if (!profile.knownGunComponents.empty() || !profile.gunPresets.empty()) {
+        hashBytes(hash,"gun_presets_v1");
+        hashInteger(hash,profile.knownGunComponents.size());
+        for (const auto &id : profile.knownGunComponents) hashBytes(hash,id.value());
+        hashInteger(hash,profile.gunPresets.size());
+        for (const auto &[key, preset] : profile.gunPresets) {
+            hashBytes(hash,key.first.value());
+            hashBytes(hash,key.second);
+            hashBytes(hash,preset.weapon.value());
+            hashInteger(hash,static_cast<unsigned>(preset.mode));
+            hashInteger(hash,preset.parts.size());
+            for (const auto &part : preset.parts) hashBytes(hash,part.value());
+        }
+    }
     if (!profile.supplyTargets.empty()) {
         hashBytes(hash,"supply_targets");
         hashInteger(hash,profile.supplyTargets.size());

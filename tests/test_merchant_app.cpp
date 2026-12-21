@@ -1,5 +1,6 @@
 #include "alpha_content_ids.h"
 #include "app.h"
+#include "gun_catalog.h"
 #include <SDL3_image/SDL_image.h>
 #include "weapon_fire.h"
 #include "town_needs.h"
@@ -30,6 +31,12 @@ struct UiMerchantAppTestAccess {
                 if (def.category==ItemCategory::Weapon || def.category==ItemCategory::WeaponComponent) continue;
                 const auto *icon=a.inventoryIconFor(def.definitionId);
                 ASSERT_TRUE(icon && icon->valid()) << def.definitionId.value();
+                if (def.inventoryTexturePath.starts_with("gunsmith/native39/")) {
+                    ASSERT_TRUE(def.magazineUse);
+                    ASSERT_GT(icon->get()->w,0);
+                    ASSERT_GT(icon->get()->h,0);
+                    continue;
+                }
                 ASSERT_EQ(icon->get()->w,ui_field_item_info::inventoryCellPixels*def.inventoryWidthCells);
                 ASSERT_EQ(icon->get()->h,ui_field_item_info::inventoryCellPixels*def.inventoryHeightCells);
                 ++count;
@@ -50,7 +57,8 @@ struct UiMerchantAppTestAccess {
             const std::string id{def.definitionId.value()};
             SCOPED_TRACE(id);
             // Decode by identity independently of the runtime icon table and fallback paths.
-            const auto file = (root / (id + ".png")).u8string();
+            const auto file = (gun39::isExpansion(def.definitionId.value())
+                ? app.assetRoot_ / std::filesystem::u8path(def.inventoryTexturePath) : root / (id + ".png")).u8string();
             Surface original{IMG_Load(reinterpret_cast<const char *>(file.c_str())), SDL_DestroySurface};
             ASSERT_TRUE(original) << SDL_GetError();
             const auto *bound = app.inventoryIconFor(def.definitionId);
@@ -67,7 +75,9 @@ struct UiMerchantAppTestAccess {
             SDL_BlendMode previous{};
             ASSERT_TRUE(SDL_GetTextureBlendMode(texture, &previous));
             ASSERT_TRUE(SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE));
-            const bool drawn = ui_field_item_info::drawGridIcon(renderer, texture, def, cell, 0);
+            const bool drawn=def.inventoryTexturePath.starts_with("gunsmith/native39/")
+                ? SDL_RenderTexture(renderer,texture,nullptr,&cell)
+                : ui_field_item_info::drawGridIcon(renderer, texture, def, cell, 0);
             ASSERT_TRUE(SDL_SetTextureBlendMode(texture, previous));
             ASSERT_TRUE(drawn) << SDL_GetError();
             Surface rendered{SDL_RenderReadPixels(renderer, &rect), SDL_DestroySurface};

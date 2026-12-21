@@ -135,6 +135,7 @@ private:
     WeaponFireState weaponFire_;
     WeaponAimState weaponAim_;
     int weaponBaseDamage_{kDefaultWeaponDamage};
+    std::uint32_t weaponPelletCount_{1};
     int weaponPenetration_{};
     int weaponUnarmoredDamageBonus_{};
     float weaponMaximumRange_{2048.0F};

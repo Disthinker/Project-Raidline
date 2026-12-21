@@ -2370,6 +2370,17 @@ Json profilePayload(const ProfileState &profile, std::uint32_t schemaVersion,
         {"next_asset_id", profile.assets.nextAssetId()},
         {"committed_transactions", std::move(transactions)},
         {"assets", std::move(assets)}};
+    if (!profile.knownGunComponents.empty() || !profile.gunPresets.empty()) {
+        Json known = Json::array(), presets = Json::array();
+        for (const auto &id : profile.knownGunComponents) known.push_back(id.value());
+        for (const auto &[key, preset] : profile.gunPresets) {
+            Json parts = Json::array();
+            for (const auto &part : preset.parts) parts.push_back(part.value());
+            presets.push_back({{"weapon",preset.weapon.value()}, {"name",key.second},
+                               {"fire_mode",fireModeName(preset.mode)}, {"parts",std::move(parts)}});
+        }
+        payload["gun_presets_v1"] = {{"known",std::move(known)}, {"presets",std::move(presets)}};
+    }
     if (!profile.supplyTargets.empty()) {
         auto &targets = payload["supply_targets"];
         for (const auto &[id, count] : profile.supplyTargets) targets[id.value()] = count;

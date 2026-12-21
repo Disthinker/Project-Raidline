@@ -112,8 +112,9 @@ bool App::drawMerchantItem(const UiMerchantItem &item, SDL_FRect bounds)
 {
     const auto &content = publishedContentRegistry();
     const auto &def = content.item(item.definition);
-    const auto *assembled = item.instance && def.weaponUse
-        ? gunsmithArt_.sprite(renderer_, gameSession_.profile(), content, item.instance) : nullptr;
+    const auto *assembled = !def.weaponUse ? nullptr : item.instance
+        ? gunsmithArt_.sprite(renderer_, gameSession_.profile(), content, item.instance)
+        : gunsmithArt_.preview(renderer_,item.definition.value(),{});
     const auto *image = assembled ? &assembled->texture : inventoryIconFor(item.definition);
     if (!image || !image->valid()) return false;
     if (ui_field_item_info::drawGridIcon(renderer_,image->get(),def,bounds,static_cast<int>(item.orientation))) return true;
@@ -134,7 +135,12 @@ void App::refreshBaseSupplyRows(bool force) {
     const auto &p = gameSession_.profile();
     if (force || supplyRowsRevision_ != p.revision || supplyRowsProfile_ != p.profileId ||
         supplyRowsLanguage_ != uiTextRenderer_.language() || supplyRowsTab_ != supplyUi_.tab || supplyRowsSelection_ != supplyUi_.selection) {
-        supplyRows_ = projectUiBaseSupplyRows(p, publishedContentRegistry(), supplyUi_.tab, uiTextRenderer_.language());
+        // Purchase rows are a pure projection of the immutable published catalogue
+        // and locale. Reconcile every input against live state without localising
+        // hundreds of static names again on pointer down, up and selection.
+        if (supplyUi_.tab != Tab::Purchase || supplyRows_.empty() ||
+            supplyRowsTab_ != Tab::Purchase || supplyRowsLanguage_ != uiTextRenderer_.language())
+            supplyRows_ = projectUiBaseSupplyRows(p, publishedContentRegistry(), supplyUi_.tab, uiTextRenderer_.language());
         supplyRowsRevision_ = p.revision;
         supplyRowsProfile_ = p.profileId;
         supplyRowsLanguage_ = uiTextRenderer_.language();
@@ -266,6 +272,13 @@ void App::executeBaseSupplyAction() {
 
 void App::renderBaseSupplyImage(const ItemDefinitionId &id, const SDL_FRect &bounds) {
     const auto &d = publishedContentRegistry().item(id);
+    if (d.weaponUse) {
+        if (const auto* image=gunsmithArt_.preview(renderer_,id.value(),{})) {
+            const auto placed=UiGunsmithArt::place(*image,bounds);
+            SDL_RenderTexture(renderer_,image->texture.get(),&image->content,&placed);
+            return;
+        }
+    }
     const Texture *texture = inventoryIconFor(id);
     if (!texture && (d.smokeUse || d.fireZoneUse || d.alarmUse)) {
         renderAreaThrowableIcon(d, bounds, 255);
@@ -295,6 +308,16 @@ void App::renderBaseSupply() {
     }
     refreshBaseSupplyRows();
     const auto &p = gameSession_.profile(); const auto &c = publishedContentRegistry();
+    const auto drawSupplyItem=[&](const UiBaseSupplyKey& key,SDL_FRect box) {
+        if (key.instanceId && c.item(key.definitionId).weaponUse) {
+            if (const auto* image=gunsmithArt_.sprite(renderer_,p,c,key.instanceId)) {
+                const auto placed=UiGunsmithArt::place(*image,box);
+                SDL_RenderTexture(renderer_,image->texture.get(),&image->content,&placed);
+                return;
+            }
+        }
+        renderBaseSupplyImage(key.definitionId,box);
+    };
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
     const SDL_FRect panel{40,70,1200,600}, detail{636,190,580,354};
     SDL_SetRenderDrawColor(renderer_, 21,29,31,252); SDL_RenderFillRect(renderer_, &panel);
@@ -321,7 +344,7 @@ void App::renderBaseSupply() {
     for (std::size_t i=0;i<kUiBaseSupplyPageSize && first+i<supplyRows_.size();++i) {
         const auto &row=supplyRows_[first+i]; const auto box=uiBaseSupplyRowRect(i);
         renderFoundationButton(3240+static_cast<int>(i),box,"",true,false,supplyUi_.selection==row.key,{},14);
-        renderBaseSupplyImage(row.key.definitionId,{box.x+14,box.y+5,52,32});
+        drawSupplyItem(row.key,{box.x+14,box.y+5,52,32});
         text({box.x+78,box.y+10,262,22},row.shortName,14,UiTextAlign::Left,1);
         const auto price=row.quote?fmt::format("{}",*row.quote):"—";
         text({box.x+346,box.y+11,190,20},fmt::format("{}x{}   {}",row.relief?"* ":"",row.quantity,price),12,UiTextAlign::Right,1);
@@ -340,12 +363,12 @@ void App::renderBaseSupply() {
         const auto &plan=*supplyCollectionPlan_;enabled=plan.canCommit;action="COLLECT SERVICED WEAPON";
         const auto *asset=p.assets.find(p.gunsmithMaintenanceJob->weaponAssetId);
         text({656,200,540,42},"HELD MAINTENANCE WEAPON",18);
-        if(asset) {renderBaseSupplyImage(asset->definitionId,{672,248,508,124});text({656,388,540,40},c.item(asset->definitionId).displayName,16);}
+        if(asset) {drawSupplyItem({asset->definitionId,asset->instanceId},{672,248,508,124});text({656,388,540,40},c.item(asset->definitionId).displayName,16);}
         status=plan.canCommit?"GUNSMITH READY | COLLECT TO STASH":plan.message;
     } else if (selected) {
         const auto &d=c.item(selected->key.definitionId);
         text({656,200,540,42},d.displayName,18);
-        renderBaseSupplyImage(d.definitionId,{672,248,508,124});
+        drawSupplyItem(selected->key,{672,248,508,124});
         text({656,386,260,26},fmt::format("QUANTITY {}",selected->quantity));
         text({916,386,280,26},selected->quote?fmt::format("TOTAL {}",*selected->quote):"TOTAL —",18,UiTextAlign::Right);
         if (supplyUi_.tab==Tab::Purchase) status="SELECT THEN PURCHASE | DELIVERED TO STASH";

@@ -651,6 +651,16 @@ assets:
       inventory_item_utility_proximity_alarm: assets/items/town_economy_v1/inventory_r4/item.utility.proximity_alarm.png
       inventory_item_weapon_utility_knife: assets/items/town_economy_v1/inventory_r4/item.weapon.utility_knife.png
 
+  - id: gunsmith_native39
+    family: items
+    type: runtime_reference_art
+    status: approved_offline
+    approved_in_batch: RL-ART-39-HANDOFF-v4.1
+    final:
+      catalog: assets/gunsmith/native39/index.json
+      paths: assets/gunsmith/native39/paths.json
+      mapping: assets/gunsmith/native39/plan.json
+
 deferred_families:
   - character_layers
   - weapon_attachments

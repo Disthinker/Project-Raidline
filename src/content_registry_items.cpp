@@ -10,6 +10,27 @@ using namespace content_json;
 
 namespace
 {
+// These five published pairs were serialized before the native gun catalog.
+// They remain optional secondary feeds. Never use one to validate a changed
+// primary caliber or to admit a different gun, magazine or ammunition ID.
+bool retainedMagazine(const ItemDefinition &weapon, const ItemDefinitionId &magazine)
+{
+    if (!weapon.compatibleAmmunitionDefinitionId ||
+        weapon.compatibleMagazineDefinitionId == magazine) return false;
+    const auto gun = weapon.definitionId.value();
+    const auto ammo = weapon.compatibleAmmunitionDefinitionId->value();
+    const auto mag = magazine.value();
+    return (mag == "item.magazine.5_45x39_30" &&
+            ((gun == "item.weapon.akm" && ammo == "item.ammunition.762x39_standard") ||
+             (gun == "item.weapon.m4a1" && ammo == "item.ammunition.556_standard"))) ||
+           (gun == "item.weapon.s12k" && ammo == "item.ammunition.12g_standard" &&
+            mag == "item.magazine.9mm_30") ||
+           (gun == "item.weapon.awm" && ammo == "item.ammunition.338_standard" &&
+            mag == "item.magazine.7_62x51_20") ||
+           (gun == "item.weapon.pkm" && ammo == "item.ammunition.762x54r_standard" &&
+            mag == "item.magazine.7_62x51_100_box");
+}
+
 std::uint32_t requiredWeaponAttribute(
     const Json &parent,
     std::string_view field)
@@ -574,6 +595,17 @@ void ContentRegistry::Reader::readItems()
         definition.weaponMaintenance = parseWeaponMaintenance(itemValue);
         definition.armorMaintenance = parseArmorMaintenance(itemValue);
         definition.weaponUse = parseWeaponUse(itemValue);
+        if (definition.weaponUse) {
+            const auto &data = itemValue.at("weapon_use");
+            auto &use = *definition.weaponUse;
+            use.fixedCapacity = data.value("fixed_capacity", 0U);
+            use.manualCycle = data.value("manual_cycle", false);
+            use.pelletCount = data.value("pellet_count", 1U);
+            use.pelletSpreadDegrees = data.value("pellet_spread", 0.0F);
+            if (use.fixedCapacity > 100 || !use.pelletCount || use.pelletCount > 32 ||
+                !(use.pelletSpreadDegrees >= 0 && use.pelletSpreadDegrees <= 45))
+                fail("invalid feed or pellet specification");
+        }
         if (definition.weaponUse) definition.visualRecoilFamily = parseVisualRecoilFamily(itemValue);
         readThrowables(itemValue, definition);
         readMeleeAndComponents(itemValue, definition);
@@ -833,7 +865,11 @@ void ContentRegistry::Reader::readMeleeAndComponents(const Json &itemValue, Item
         if (!std::isfinite(acoustics.noiseRadiusMultiplier) || acoustics.noiseRadiusMultiplier <= 0.0F || acoustics.noiseRadiusMultiplier > 1.0F ||
             !std::isfinite(acoustics.fireGain) || acoustics.fireGain < 0.0F || acoustics.fireGain > 1.0F ||
             !std::isfinite(acoustics.outdoorTailGain) || acoustics.outdoorTailGain < 0.0F || acoustics.outdoorTailGain > 1.0F ||
-            (component.slot != WeaponComponentSlot::Muzzle && acoustics != WeaponAcousticsDefinition{}))
+            (component.slot != WeaponComponentSlot::Muzzle &&
+             !(component.slot == WeaponComponentSlot::Barrel &&
+               (definition.definitionId.value()=="item.component.native_f_ar_barrel_int" ||
+                definition.definitionId.value()=="item.component.native_x_mp5_integral")) &&
+             acoustics != WeaponAcousticsDefinition{}))
             fail("invalid weapon component acoustics");
         const bool optic = component.slot == WeaponComponentSlot::Optic;
         if (!component.unassigned && component.mounts.empty() && (optic != (component.optic != WeaponOpticMode::None) ||
@@ -1132,6 +1168,10 @@ void ContentRegistry::Reader::validateItem(const ItemDefinition &definition) con
     {
         fail("charged medical item requires medical capability");
     }
+    const bool fixedFeed = definition.weaponUse && definition.weaponUse->fixedCapacity != 0;
+    const bool validFeed = fixedFeed
+        ? definition.compatibleAmmunitionDefinitionId.has_value() && definition.compatibleMagazineDefinitionIds.empty()
+        : !definition.compatibleMagazineDefinitionIds.empty();
     if (definition.weaponCondition.has_value())
     {
         const WeaponConditionDefinition &condition =
@@ -1149,7 +1189,7 @@ void ContentRegistry::Reader::validateItem(const ItemDefinition &definition) con
             totalWeight += malfunction.weight;
         }
         if (definition.category != ItemCategory::Weapon ||
-            definition.compatibleMagazineDefinitionIds.empty() ||
+            !validFeed ||
             condition.maximumDurabilityCenti != 10000 ||
             condition.wearPerSuccessfulShotCenti >
                 condition.maximumDurabilityCenti ||
@@ -1172,7 +1212,7 @@ void ContentRegistry::Reader::validateItem(const ItemDefinition &definition) con
         if (definition.category != ItemCategory::Weapon ||
             definition.compatibleEquipmentSlots.empty() ||
             definition.equipmentSlot.has_value() ||
-            definition.compatibleMagazineDefinitionIds.empty() ||
+            !validFeed ||
             use.recoilControl > 100U || use.stability > 100U ||
             use.handlingSpeed > 100U || use.ergonomics > 100U ||
             use.accuracy > 100U ||
@@ -1369,6 +1409,12 @@ void ContentRegistry::Reader::validateItemLinks()
         }
         if (definition.category == ItemCategory::Weapon)
         {
+            if (definition.weaponUse && definition.weaponUse->fixedCapacity)
+            {
+                const auto &round = registry.item(*definition.compatibleAmmunitionDefinitionId);
+                if (round.category != ItemCategory::Ammunition || !round.ammunitionUse)
+                    fail("fixed feed requires ammunition with a caliber");
+            }
             for (const ItemDefinitionId &magazineId :
                  definition.compatibleMagazineDefinitionIds)
             {
@@ -1376,7 +1422,7 @@ void ContentRegistry::Reader::validateItemLinks()
                 if (definition.compatibleAmmunitionDefinitionId.has_value() &&
                     !registry.ammunitionFitsMagazine(
                         *definition.compatibleAmmunitionDefinitionId,
-                        magazineId))
+                        magazineId) && !retainedMagazine(definition, magazineId))
                 {
                     fail("weapon legacy ammunition is incompatible with magazine");
                 }

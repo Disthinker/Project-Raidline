@@ -178,10 +178,11 @@ void App::renderDebugText()
             p.weapon=compactUiItemName(publishedContentRegistry().item(a->definitionId),uiTextRenderer_.language());
             if(const auto mode=gameSession_.weaponFireMode(*id))p.weapon+=" · "+std::string(uiWeaponFireModeName(*mode,uiTextRenderer_.language()));
             const auto magazine=installedMagazine(profile,*id);
-            p.ammunition=fmt::format("{} {} + {}   ·   R {}",tr("弹药","AMMO"),magazine?magazineRoundCount(profile,*magazine):0U,a->chamberedRound?1:0,tr("换弹","RELOAD"));
+            const auto remaining=magazine?magazineRoundCount(profile,*magazine):a->magazineRounds.size();
+            p.ammunition=fmt::format("{} {} + {}   ·   R {}",tr("弹药","AMMO"),remaining,a->chamberedRound?1:0,tr("换弹","RELOAD"));
             if(a->weaponMalfunction!=WeaponMalfunctionType::None)p.condition=tr("卡弹 · 移动鼠标排障","MALFUNCTION · SWEEP MOUSE TO CLEAR");
             else if(!a->currentDurability)p.condition=tr("枪械损坏 · 需要维修","WEAPON BROKEN · REPAIR REQUIRED");
-            else if(!a->chamberedRound && magazine && magazineRoundCount(profile,*magazine)>0)
+            else if(!a->chamberedRound && remaining>0)
                 p.condition=tr("空膛 · R上膛","EMPTY CHAMBER · R TO CHAMBER");
         }
         for(std::size_t i=0;i<kWeaponEquipmentSlots.size();++i){

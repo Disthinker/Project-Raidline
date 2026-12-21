@@ -220,6 +220,7 @@ bool WorldShootingRuntime::restoreCheckpoint(const WorldShootingCheckpoint &s)
     // Static component capability is derived from the current asset tree by
     // the activity before restoring its transient shot/aim checkpoint.
     candidate.weaponAcoustics_ = weaponAcoustics_;
+    candidate.weaponPelletCount_ = weaponPelletCount_;
     candidate.weaponOptic_ = weaponOptic_;
     candidate.opticTransitionDurationSeconds_ = opticTransitionDurationSeconds_;
     const auto &f = s.fireConfig;
@@ -539,48 +540,34 @@ WorldShootingAdvance WorldShootingRuntime::advanceShots(
         const Vec2 shotOrigin{
             shooterCenter.x + shot->direction.x * muzzleDistance,
             shooterCenter.y + shot->direction.y * muzzleDistance};
-        const float maximumDistance = std::max(
-            0.001F,
-            std::min(
-                distanceToWorldBoundary(
-                    shotOrigin, shot->direction, worldSize),
-                weaponMaximumRange_));
-        const ShotResolution resolution = resolveShotCommand(ShotCommand{
-            nextShotId_,
-            shotOrigin,
-            shot->direction,
-            weaponLogicalBallisticSpeed_,
-            kShotExtent,
-            std::max(
-                1,
-                static_cast<int>(std::lround(
-                    static_cast<float>(weaponBaseDamage_) *
-                    weaponAim_.damageMultiplier()))),
-            maximumDistance,
-            aimIntentAt(
-                weaponAim_.actualWorldPosition(), shotOrigin, targets),
-            weaponPenetration_,
-            weaponUnarmoredDamageBonus_,
-            weaponUnarmoredDamageBonus_ > 0 ? weaponAim_.config_.effectiveRange : 0.0F});
-        if (!resolution.accepted())
+        const auto aim = aimIntentAt(weaponAim_.actualWorldPosition(), shotOrigin, targets);
+        const int damage = std::max(1, static_cast<int>(std::lround(
+            static_cast<float>(weaponBaseDamage_) * weaponAim_.damageMultiplier())));
+        // Each flight needs positive integral damage. Preserve the shell's
+        // total (including range falloff), never multiply it per pellet.
+        const int count = std::min(damage, static_cast<int>(weaponPelletCount_));
+        for (int i = 0; i < count; ++i)
         {
-            throw std::logic_error{"World shooting produced an invalid shot"};
-        }
-        logicalBallistics_.emplace_back(
-            resolution,
-            activeWeaponOptic_ == WeaponOpticMode::High ? TracerStyle::None : weaponTracerStyle_,
-            weaponTracerLength_,
-            weaponTracerOpacity_,
-            weaponTracerLifetimeSeconds_);
-        if (!shotFeedbackPresentation_.recordAcceptedShot(
-                resolution.shotId,
-                resolution.origin,
-                resolution.direction))
-        {
-            throw std::logic_error{"World shooting feedback rejected shot"};
+            const Vec2 direction = shot->pelletDirection(i, count);
+            const float maximumDistance = std::max(0.001F, std::min(
+                distanceToWorldBoundary(shotOrigin, direction, worldSize), weaponMaximumRange_));
+            const int bonus = i == 0 ? weaponUnarmoredDamageBonus_ : 0;
+            const ShotResolution resolution = resolveShotCommand(ShotCommand{
+                nextShotId_, shotOrigin, direction, weaponLogicalBallisticSpeed_, kShotExtent,
+                damage / count + (i < damage % count ? 1 : 0), maximumDistance, aim,
+                weaponPenetration_, bonus, bonus > 0 ? weaponAim_.config_.effectiveRange : 0.0F});
+            if (!resolution.accepted())
+                throw std::logic_error{"World shooting produced an invalid shot"};
+            logicalBallistics_.emplace_back(
+                resolution,
+                i != 0 || activeWeaponOptic_ == WeaponOpticMode::High ? TracerStyle::None : weaponTracerStyle_,
+                weaponTracerLength_, weaponTracerOpacity_, weaponTracerLifetimeSeconds_);
+            if (i == 0 && !shotFeedbackPresentation_.recordAcceptedShot(
+                    resolution.shotId, resolution.origin, resolution.direction))
+                throw std::logic_error{"World shooting feedback rejected shot"};
+            ++nextShotId_;
         }
         weaponAim_.applyShotRecoil(shotOrigin);
-        ++nextShotId_;
     }
 
     std::vector<ShotCollisionCandidate> candidates;
@@ -716,10 +703,12 @@ void WorldShootingRuntime::configureWeapon(
     const WeaponHandlingParameters &handling,
     bool preserveTransientState)
 {
+    weaponPelletCount_ = std::clamp(definition.pelletCount, 1U, 32U);
+    const float pattern = weaponPelletCount_ > 1 ? definition.pelletSpreadDegrees : 0.F;
     const WeaponFireConfig fireConfig{
         definition.shotIntervalSeconds,
-        handling.minimumSpreadDegrees,
-        handling.maximumSpreadDegrees,
+        handling.minimumSpreadDegrees + pattern,
+        handling.maximumSpreadDegrees + pattern,
         handling.spreadPerShotDegrees,
         handling.recoveryDelaySeconds,
         handling.spreadRecoveryDegreesPerSecond,

@@ -154,7 +154,11 @@ bool GameplayWorld::advanceRaidEnemies(float deltaTime, std::span<RaidFireSuppor
     std::vector<EnemyNavigationIntent> navigationIntents(enemyCount);
     auto *const intents = navigationIntents.data();
     // The solo specialization allocates and queries no companion state.
-    struct CompanionTarget { RaidCompanionRuntime *actor{}; bool visible{}; };
+    struct CompanionTarget {
+        RaidCompanionRuntime *actor{};
+        bool visible{};
+        bool checkedPlayer{}, seesPlayer{};
+    };
     std::vector<CompanionTarget> companionTargets;
     if constexpr (CompanionsEnabled)
         companionTargets.resize(enemyCount);
@@ -267,14 +271,24 @@ bool GameplayWorld::advanceRaidEnemies(float deltaTime, std::span<RaidFireSuppor
                     const float playerDistance = distanceSquared(position, playerPosition);
                     const float acquire = enemy.acquireTargetDistance();
                     float closest = playerDistance;
+                    // A squad and its escort share one player sight query per enemy
+                    // within this substep. Positions and smoke are unchanged here.
+                    const auto seesPlayer = [&]() {
+                        if (!choice.checkedPlayer) {
+                            choice.seesPlayer = canSee(position, playerPosition);
+                            choice.checkedPlayer = true;
+                        }
+                        return choice.seesPlayer;
+                    };
                     const auto consider = [&](RaidCompanionRuntime *actor) {
                         if (!actor || !actor->alive()) return;
                         const Vec2 candidate = actor->center();
                         const float distance = distanceSquared(position, candidate);
                         if ((distance < closest || (!choice.actor && distance <= acquire * acquire &&
-                                !canSee(position, playerPosition))) && canSee(position, candidate))
+                                !seesPlayer())) && canSee(position, candidate))
                         {
-                            choice = {actor, true};
+                            choice.actor = actor;
+                            choice.visible = true;
                             closest = distance;
                         }
                     };
@@ -371,6 +385,9 @@ bool GameplayWorld::advanceRaidEnemies(float deltaTime, std::span<RaidFireSuppor
                 const auto choice = companionTargets[enemyIndex];
                 if (choice.visible)
                     intent.targetVisible = true;
+                else if (!choice.actor && choice.checkedPlayer &&
+                         (!ScavengersEnabled || infectedGuardTargets[enemyIndex].guard < 0))
+                    intent.targetVisible = !skipNoiseSight && choice.seesPlayer;
                 else if (choice.actor && !choice.actor->alive())
                     intent.targetVisible = false;
                 else

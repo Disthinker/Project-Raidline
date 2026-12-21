@@ -1,5 +1,6 @@
 #include "game_session.h"
 #include "game_session_event.h"
+#include "gun_ammo.h"
 
 #include "base_world.h"
 #include "raid_fire_support_runtime.h"
@@ -72,7 +73,10 @@ bool GameSession::startAlphaChamber(AssetInstanceId weaponAssetId)
     if (!plan.canCommit) return false;
     const float efficiency = hasPain(profile_.medicalStatus) &&
         !painIsSuppressed(profile_.medicalStatus) ? 0.9F : 1.0F;
-    return raidActionState_.start(ChamberRaidAction{weaponAssetId, 0, 0.5F / efficiency});
+    const auto &use = publishedContentRegistry().item(
+        profile_.assets.find(weaponAssetId)->definitionId).weaponUse;
+    const float seconds = use && use->manualCycle ? use->shotIntervalSeconds : 0.5F;
+    return raidActionState_.start(ChamberRaidAction{weaponAssetId, 0, seconds / efficiency});
 }
 
 bool GameSession::upgradeAlphaReloadEmergency(AssetInstanceId expectedWeaponId)
@@ -263,14 +267,12 @@ bool GameSession::startAlphaLoadMagazine(
     }
     try
     {
-        const std::uint32_t capacity = publishedContentRegistry()
-            .item(magazine->definitionId).magazineCapacity;
-        const std::uint32_t available = capacity - static_cast<std::uint32_t>(
-            magazine->magazineRounds.size());
+        const auto &definition = publishedContentRegistry().item(magazine->definitionId);
+        const std::uint32_t available = feedRoom(definition, *magazine);
         const std::uint32_t requested = quantity == 0
             ? std::min(available, ammunition->quantity)
             : quantity;
-        const float duration = std::clamp(
+        const float duration = fixedFeedCapacity(definition) ? 0.5F : std::clamp(
             static_cast<float>(requested) * 0.2F,
             0.5F,
             6.0F);

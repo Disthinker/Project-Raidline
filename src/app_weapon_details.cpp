@@ -1,5 +1,6 @@
 #include "app.h"
 #include "content_registry.h"
+#include "gun_catalog.h"
 
 #include <algorithm>
 #include <cmath>
@@ -88,7 +89,10 @@ bool App::weaponDiagramAvailable() const {
 std::vector<std::string> App::weaponDiagramSlots(const ProfileState &profile,const AssetRecord &weapon) {
     const auto &content=publishedContentRegistry();
     const auto &parts=gunsmithArt_.mountedParts(profile,content,weapon.instanceId);
-    const auto *authored=gunsmithArt_.slots(weapon.definitionId.value(),parts);
+    // V1 lists only the old mount subset. The active item definitions describe
+    // the valid slots for each of the new assemblies, including the old eight.
+    const auto *authored=gunsmithArt_.nativeCatalogEnabled() ? nullptr :
+        gunsmithArt_.slots(weapon.definitionId.value(),parts);
     std::vector<std::string> slots=authored ? *authored : std::vector<std::string>{};
     bool lightRail=false, underbarrel=false;
     for (const auto &part:parts) {
@@ -101,12 +105,16 @@ std::vector<std::string> App::weaponDiagramSlots(const ProfileState &profile,con
     const auto installed=[&](const ItemDefinitionId &id) {
         return std::ranges::any_of(parts,[&](const auto &part){return part.definition==id.value();});
     };
+    std::vector<std::string> installedIds;
+    for (const auto& part:parts) installedIds.push_back(part.definition);
     for (const auto &def:content.items()) {
         const auto mount=weaponComponentSlotFor(def,weapon.definitionId);
         if (!mount || (authored && *mount!=WeaponComponentSlot::AuxiliaryLight && *mount!=WeaponComponentSlot::Laser))
             continue;
         const auto &cap=*def.weaponComponent;
-        if ((cap.requiresLightMount && !lightRail) || (cap.requiresUnderbarrel && !underbarrel)) continue;
+        if ((cap.requiresLightMount && !lightRail && !gun39::isExpansion(def.definitionId.value())) ||
+            (cap.requiresUnderbarrel && !underbarrel) ||
+            gun39::missingMount(weapon.definitionId.value(),def.definitionId.value(),installedIds)) continue;
         const auto *rule=cap.mountFor(weapon.definitionId);
         if (rule && (!std::ranges::all_of(rule->requiresAll,installed) || std::ranges::any_of(rule->excludes,installed)))
             continue;

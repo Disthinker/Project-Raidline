@@ -255,8 +255,8 @@ std::optional<ShotSpec> WeaponFireState::update(
         return std::nullopt;
     }
 
-    const float offset =
-        nextSignedUnit() * spreadDegreesAtDistance(context.aimDistance);
+    const float halfAngle = spreadDegreesAtDistance(context.aimDistance);
+    const float offset = nextSignedUnit() * halfAngle;
     cooldownRemaining_ = config_.shotInterval;
     recoveryDelayRemaining_ = config_.recoveryDelay;
     const float baseEnvelope = baseSpreadEnvelopeDegrees();
@@ -270,7 +270,17 @@ std::optional<ShotSpec> WeaponFireState::update(
     refreshSpread();
     ++burstShotCount_;
 
-    return ShotSpec{rotated(normalized(baseAimDirection), offset), offset};
+    return ShotSpec{rotated(normalized(baseAimDirection), offset), offset, halfAngle};
+}
+
+Vec2 ShotSpec::pelletDirection(unsigned index, unsigned count) const noexcept
+{
+    if (index == 0 || index >= count || sampledHalfAngleDegrees <= 0.F)
+        return direction;
+    const float width = 2.F * sampledHalfAngleDegrees;
+    float delta = width * static_cast<float>(index) / static_cast<float>(count);
+    if (spreadOffsetDegrees + delta > sampledHalfAngleDegrees) delta -= width;
+    return rotated(direction, delta);
 }
 
 float WeaponFireState::spreadDegrees() const noexcept

@@ -1,4 +1,5 @@
 #include "weapon_component_domain.h"
+#include "gun_catalog.h"
 #include "recovery_task_domain.h"
 #include <algorithm>
 #include <limits>
@@ -31,6 +32,7 @@ bool prerequisitesMet(const WeaponMountRule &rule, const std::set<ItemDefinition
 ProfileValidationResult validateWeaponComponents(const ProfileState &profile, const ContentRegistry &content)
 {
     std::set<std::pair<AssetInstanceId, WeaponComponentSlot>> slots;
+    std::set<AssetInstanceId> checked;
     try
     {
         for (const auto &[id, asset] : profile.assets.records())
@@ -46,6 +48,15 @@ ProfileValidationResult validateWeaponComponents(const ProfileState &profile, co
             const auto slot = *weaponComponentSlotFor(definition, weapon->definitionId);
             if (!slots.emplace(weapon->instanceId, slot).second)
                 return {false, "invalid installed weapon component"};
+            if (checked.insert(weapon->instanceId).second) {
+                std::vector<std::string> ids;
+                for (const auto &pid : installedParts(profile,weapon->instanceId)) ids.emplace_back(pid.value());
+                for (const auto &pid : ids)
+                    if (gun39::missingMount(weapon->definitionId.value(),pid,ids))
+                        return {false,"MOUNT PREREQUISITE REQUIRED"};
+                if (!gun39::conflicts(weapon->definitionId.value(),ids).empty())
+                    return {false,"CONFLICTING COMPONENT INSTALLED"};
+            }
             if (const auto *rule = definition.weaponComponent->mountFor(weapon->definitionId);
                 rule && (!rule->requiresAll.empty() || !rule->excludes.empty())) {
                 const auto parts = installedParts(profile, weapon->instanceId);
@@ -60,7 +71,7 @@ ProfileValidationResult validateWeaponComponents(const ProfileState &profile, co
                 profile.recoveryTask->recoveredAssetIds.contains(id) !=
                     profile.recoveryTask->recoveredAssetIds.contains(weapon->instanceId))
                 return {false, "component recovery outcome differs from weapon"};
-            if (definition.weaponComponent->requiresUnderbarrel || definition.weaponComponent->requiresLightMount)
+            if (definition.weaponComponent->requiresUnderbarrel || (definition.weaponComponent->requiresLightMount && !gun39::isExpansion(asset.definitionId.value())))
             {
                 bool supported = false;
                 for (const auto &[otherId, other] : profile.assets.records())
@@ -175,6 +186,8 @@ WeaponComponentPlan prepare(ProfileState &candidate, const ContentRegistry &cont
     for (;;) {
         bool rail = false, lightMount = false;
         const auto parts = installedParts(candidate, command.weaponAssetId);
+        std::vector<std::string> ids;
+        for (const auto &pid : parts) ids.emplace_back(pid.value());
         for (const auto &part : parts) {
             const auto &cap = *content.item(part).weaponComponent;
             rail |= cap.providesUnderbarrel;
@@ -187,7 +200,8 @@ WeaponComponentPlan prepare(ProfileState &candidate, const ContentRegistry &cont
             const auto &cap = *content.item(asset.definitionId).weaponComponent;
             const auto *rule = cap.mountFor(weapon->definitionId);
             if ((rule && !prerequisitesMet(*rule, parts)) || (!rail && cap.requiresUnderbarrel) ||
-                (!lightMount && cap.requiresLightMount)) {
+                (!lightMount && cap.requiresLightMount && !gun39::isExpansion(asset.definitionId.value())) ||
+                gun39::missingMount(weapon->definitionId.value(),asset.definitionId.value(),ids)) {
                 noteConflict(cap, WeaponMountConflictReason::MissingMount);
                 if (id == command.componentAssetId)
                     return reject(DomainErrorCode::IncompatibleEquipment, cap.requiresLightMount
@@ -196,6 +210,10 @@ WeaponComponentPlan prepare(ProfileState &candidate, const ContentRegistry &cont
             }
         }
         if (removed.empty()) {
+            for (const auto &[a,b] : gun39::conflicts(weapon->definitionId.value(),ids)) {
+                noteConflict(*content.item(ItemDefinitionId{a}).weaponComponent, WeaponMountConflictReason::IncompatiblePart);
+                noteConflict(*content.item(ItemDefinitionId{b}).weaponComponent, WeaponMountConflictReason::IncompatiblePart);
+            }
             for (const auto &part : parts) {
                 const auto *rule = content.item(part).weaponComponent->mountFor(weapon->definitionId);
                 if (!rule) continue;

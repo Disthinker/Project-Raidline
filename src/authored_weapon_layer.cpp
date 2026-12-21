@@ -407,11 +407,18 @@ AuthoredWeaponComposition AuthoredWeaponLayer::compose(const AuthoredWeaponPoseF
         aimAngle = std::remainder(std::atan2(pose.aimDirection.y, pose.aimDirection.x) * 180.0F /
                                   std::numbers::pi_v<float> - (left ? 180.0F : 0.0F), 360.0F);
     // A stowed gun keeps its authored angle; the near hand steers it after pickup.
+    float carried = 1.0F;
     if (pose.drawing)
     {
         const float lift = small ? 35.0F / 210.0F : 75.0F / 315.0F;
-        aimAngle *= std::clamp((pose.drawProgress - lift) / (1.0F - lift), 0.0F, 1.0F);
+        carried = std::clamp((pose.drawProgress - lift) / (1.0F - lift), 0.0F, 1.0F);
+        aimAngle *= carried;
     }
+    // Lower the shared grip in body space before rotating or projecting sockets.
+    // At 90 world units per 64 pose units this drops hip/ADS by 2/3 art pixels.
+    const float drop = (4.0F + 2.0F * height) * (64.0F / 90.0F) * carried;
+    for (auto *piece : {&overlay.gun, &overlay.nearHand, &overlay.farHand})
+        piece->at.y += drop;
     overlay.gun.angle += aimAngle;
     for (auto *hand : {&overlay.farHand, &overlay.nearHand})
     {
@@ -448,7 +455,8 @@ struct HeldTransform {
 HeldTransform heldTransform(const AuthoredSpriteDraw &gun, const AuthoredGunSprite &art)
 {
     const auto src = art.source;
-    return {art.nativeWorldPixels ? 64.0F / 90.0F : std::min(gun.source.w / src.w, gun.source.h / src.h),
+    return {art.nativeWorldPixels ? art.worldPixelSize * (64.0F / 90.0F) :
+                std::min(gun.source.w / src.w, gun.source.h / src.h),
             art.nearGrip ? subtract(*art.nearGrip, {src.x, src.y})
                          : SDL_FPoint{gun.pivot.x * src.w / gun.source.w, gun.pivot.y * src.h / gun.source.h}};
 }

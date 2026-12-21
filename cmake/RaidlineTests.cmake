@@ -103,6 +103,8 @@ raidline_add_tests(BaseUiTests raidline::sdl_client SOURCES
     tests/test_ui_base_supply.cpp
     tests/test_merchant_app.cpp
     tests/test_ui_town_needs.cpp
+    tests/test_ui_gun_presets.cpp
+    tests/test_ui_native_gun.cpp
     tests/test_ui_merchant.cpp
     tests/test_ui_merchant_projection.cpp
     tests/test_ui_base_medical.cpp
@@ -180,9 +182,11 @@ raidline_add_tests(GrenadePerformanceTest raidline::services TIMED SOURCES tests
 
 raidline_add_tests(HealthTest raidline::domain SOURCES tests/test_health.cpp)
 
+raidline_add_tests(GunAmmoTest raidline::services TIMED SOURCES tests/test_gun_ammo.cpp tests/test_gun_presets.cpp)
 raidline_add_tests(InventoryDomainTests raidline::domain SOURCES
     tests/test_profile_state.cpp
     tests/test_inventory_domain.cpp
+    tests/test_gun_catalog.cpp
     tests/test_weapon_ammo_domain.cpp
     tests/test_loadout_progression.cpp
     tests/test_item_definition.cpp

@@ -576,7 +576,7 @@ std::optional<AuthoredGunSprite> App::heldPlayerSprite()
             };
             replacement = AuthoredGunSprite{sprite->texture.get(), sprite->content, grip("grip_near"), grip("grip_far"),
                 sprite->nativeWorldPixels, sprite->muzzleExit,grip("ejection_port"),
-                sprite->casingLength};
+                sprite->casingLength,sprite->worldPixelSize};
         }
     }
     return replacement;

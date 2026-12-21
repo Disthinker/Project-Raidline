@@ -61,12 +61,15 @@ std::vector<std::string> projectUiAmmoInspectionLines(
     std::vector<std::string> lines;
     const AssetRecord *magazine = nullptr;
     if (definition.weaponUse &&
-        content.ammunitionFitsWeapon(kExpanding545AmmunitionId, definition.definitionId)) {
+        (definition.weaponUse->fixedCapacity ||
+         content.ammunitionFitsWeapon(kExpanding545AmmunitionId, definition.definitionId))) {
         const auto chamber = asset.chamberedRound
             ? localizeUiText(language, content.item(asset.chamberedRound->definitionId).displayName)
             : std::string{chinese ? "空" : "Empty"};
         lines.push_back(fmt::format("{} {}", chinese ? "枪膛" : "Chamber", chamber));
-        if (const auto id = installedMagazine(profile, asset.instanceId))
+        if (definition.weaponUse->fixedCapacity)
+            magazine = &asset;
+        else if (const auto id = installedMagazine(profile, asset.instanceId))
             magazine = profile.assets.find(*id);
     } else if (definition.magazineUse &&
                content.ammunitionFitsMagazine(kExpanding545AmmunitionId, definition.definitionId)) {
@@ -148,7 +151,8 @@ std::vector<UiItemActionEntry> projectUiItemActions(
         switch (*action) {
         case ProfileContextActionKind::UnloadMagazine:
             result.push_back({UiItemAction::UnloadMagazine,
-                inRaid ? "UNLOAD MAGAZINE (3 SEC)" : "UNLOAD ALL TO STASH"});
+                inRaid ? (definition.weaponUse ? "UNLOAD FIXED FEED (3 SEC)" : "UNLOAD MAGAZINE (3 SEC)")
+                       : "UNLOAD ALL TO STASH"});
             break;
         case ProfileContextActionKind::ChamberWeapon:
             result.push_back({UiItemAction::ChamberRound, "CHAMBER ROUND"});
@@ -360,27 +364,36 @@ std::vector<std::string> projectUiWeaponSupplyLines(
   else
     lines.emplace_back(
         "CANNOT FIRE: NO FEED | LOOSE OR SPARE AMMO IS NOT LOADED");
-  lines.push_back(
-      fmt::format("CURRENT CHAMBER {} | INSTALLED MAG {} | CARRIED LOOSE {}",
-                  weapon.chamberedRounds, weapon.installedMagazineRounds,
-                  weapon.carriedLooseRounds));
-  lines.push_back(
-      weapon.quickReloadMagazineId
-          ? fmt::format(
-                "R CANDIDATE: {} ROUNDS | {}", weapon.quickReloadMagazineRounds,
-                weapon.quickReloadCanInstall ? "CAN RELOAD" : "CANNOT INSTALL")
-          : "R CANDIDATE: NONE | USE WORN CHEST RIG");
-  lines.push_back(
-      fmt::format("OTHER LOADED SPARES {} / {} ROUNDS | NOT R-READY",
-                  weapon.otherLoadedSpareMagazineCount,
-                  weapon.otherLoadedSpareMagazineRounds));
+  if (weapon.fixedCapacity) {
+    const auto loaded = weapon.chamberedRounds + weapon.installedMagazineRounds;
+    lines.push_back(fmt::format("FIXED FEED {} / {} | CARRIED LOOSE {}",
+                                loaded, weapon.fixedCapacity, weapon.carriedLooseRounds));
+    if (loaded < weapon.fixedCapacity)
+      lines.emplace_back("PRESS R TO LOAD CARRIED ROUNDS ONE AT A TIME");
+  } else {
+    lines.push_back(
+        fmt::format("CURRENT CHAMBER {} | INSTALLED MAG {} | CARRIED LOOSE {}",
+                    weapon.chamberedRounds, weapon.installedMagazineRounds,
+                    weapon.carriedLooseRounds));
+    lines.push_back(
+        weapon.quickReloadMagazineId
+            ? fmt::format(
+                  "R CANDIDATE: {} ROUNDS | {}", weapon.quickReloadMagazineRounds,
+                  weapon.quickReloadCanInstall ? "CAN RELOAD" : "CANNOT INSTALL")
+            : "R CANDIDATE: NONE | USE WORN CHEST RIG");
+    lines.push_back(
+        fmt::format("OTHER LOADED SPARES {} / {} ROUNDS | NOT R-READY",
+                    weapon.otherLoadedSpareMagazineCount,
+                    weapon.otherLoadedSpareMagazineRounds));
+  }
   if (inRaid && activeSlot != weapon.slot)
     lines.emplace_back(
         "CLOSE TAB; SELECT THIS WEAPON BEFORE RELOADING OR CLEARING");
   for (const auto &suggestion : weapon.suggestions) {
     switch (suggestion.kind) {
     case WeaponSupplySuggestionKind::LoadMagazine:
-      lines.emplace_back("DRAG COMPATIBLE AMMO TO A MAGAZINE TO LOAD IT");
+      if (!weapon.fixedCapacity)
+        lines.emplace_back("DRAG COMPATIBLE AMMO TO A MAGAZINE TO LOAD IT");
       break;
     case WeaponSupplySuggestionKind::InstallMagazine:
       lines.emplace_back(

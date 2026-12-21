@@ -1,4 +1,5 @@
 #include "raid_action.h"
+#include "gun_ammo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -146,7 +147,8 @@ std::optional<AssetInstanceId> selectRaidReloadMagazine(
                          static_cast<std::uint32_t>(index))))
             {
                 if (!asset->magazineRounds.empty() && content.magazineFitsWeapon(
-                        asset->definitionId, weapon->definitionId))
+                        asset->definitionId, weapon->definitionId) &&
+                    compatibleWithChamber(*weapon, asset->definitionId, content))
                 {
                     candidates.push_back(asset);
                 }

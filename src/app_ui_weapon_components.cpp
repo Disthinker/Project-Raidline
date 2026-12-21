@@ -27,6 +27,7 @@ void App::clearWeaponComponentAction() {
     componentDetailScroll_ = 0;
 }
 void App::resetWeaponComponentsUi() {
+    gunPresets_={};
     clearWeaponComponentAction();
     componentWeapon_ = 0; componentSlot_ = WeaponComponentSlot::Barrel;
     componentWeaponPage_ = componentChoicePage_ = 0;
@@ -57,41 +58,27 @@ void App::refreshWeaponComponents(bool force) {
         if (componentActionSelected_) uiMessage_ = "COMPONENT STATE CHANGED - SELECT AGAIN";
         clearWeaponComponentAction();
         if (componentRowsProfile_ != p.profileId) componentWeapon_ = 0;
+        if (gunPresets_.active()) {
+            if (!componentWeapon_ || componentRows_.carriedOnly!=carriedOnly) gunPresets_={};
+            else gunPresets_.refresh();
+        }
     }
     if (!force && !changed && componentRowsRevision_ && componentRowsWeapon_ == componentWeapon_ &&
         componentRowsSlot_ == componentSlot_ && componentRowsLanguage_ == uiTextRenderer_.language()) return;
     const auto project = [&] {
         auto rows = projectUiWeaponComponents(p, publishedContentRegistry(), componentWeapon_, componentSlot_, uiTextRenderer_.language(), carriedOnly);
-        if (const auto* gun = rows.current ? p.assets.find(componentWeapon_) : nullptr) {
+        if (rows.current && p.assets.find(componentWeapon_)) {
             rows.powerDevices = findWeaponPowerDevices(p, publishedContentRegistry(), componentWeapon_);
-            std::vector<UiGunsmithMountedPart> installed;
-            for (std::size_t i = 0; i < rows.installed.size(); ++i)
-                if (const auto* part = p.assets.find(rows.installed[i]))
-                    installed.push_back({std::string(weaponComponentSlotKey(static_cast<WeaponComponentSlot>(i))),
-                                         std::string(part->definitionId.value())});
-            if (const auto* slots = gunsmithArt_.slots(gun->definitionId.value(), installed)) {
-                for (std::size_t i = 0; i < rows.supported.size(); ++i) {
-                    const auto key = weaponComponentSlotKey(static_cast<WeaponComponentSlot>(i));
-                    if (key == "aux_light" || key == "laser") {
-                        const auto &content = publishedContentRegistry();
-                        const bool rail = std::any_of(installed.begin(), installed.end(), [&](const auto &part) {
-                            const auto &component = content.item(ItemDefinitionId{part.definition}).weaponComponent;
-                            return component && component->providesLightMount;
-                        });
-                        rows.supported[i] = rows.supported[i] && rail;
-                    } else {
-                        rows.supported[i] = std::find(slots->begin(), slots->end(), key) != slots->end();
-                    }
-                }
-                if (renderer_) {
-                    if (const auto* sprite = gunsmithArt_.sprite(renderer_, p, publishedContentRegistry(), componentWeapon_)) {
-                        const auto placed = UiGunsmithArt::place(*sprite, kUiComponentPicture);
-                        for (std::size_t i = 0; i < rows.mounts.size(); ++i) {
-                            const auto key = std::string(weaponComponentSlotKey(static_cast<WeaponComponentSlot>(i)));
-                            const auto anchor = sprite->anchors.find(key);
-                            if (anchor != sprite->anchors.end())
-                                rows.mounts[i] = UiGunsmithArt::placeAnchor(*sprite, placed, anchor->second);
-                        }
+            // Mount support comes from the domain. An older sprite catalogue
+            // cannot hide a real slot or make an unsupported one selectable.
+            if (renderer_) {
+                if (const auto *sprite=gunsmithArt_.sprite(renderer_,p,publishedContentRegistry(),componentWeapon_)) {
+                    const auto placed=UiGunsmithArt::place(*sprite,kUiComponentPicture);
+                    for (std::size_t i=0; i<rows.mounts.size(); ++i) {
+                        const auto key=std::string(weaponComponentSlotKey(static_cast<WeaponComponentSlot>(i)));
+                        const auto anchor=sprite->anchors.find(key);
+                        if (rows.supported[i] && anchor!=sprite->anchors.end())
+                            rows.mounts[i]=UiGunsmithArt::placeAnchor(*sprite,placed,anchor->second);
                     }
                 }
             }
@@ -149,7 +136,7 @@ void App::closeWeaponComponentsUi() {
     input_.suppressPrimaryPointerUntilRelease();
 }
 void App::handleWeaponComponentsEvent(Kind kind, Vec2 position, int delta) {
-    if(profileUiBusy())return;
+    if(gunPresets_.active() || profileUiBusy())return;
     componentPointer_=position;
     const bool base = gameFlow_.state() == GameFlowState::Base;
     const bool raid = gameFlow_.state() == GameFlowState::Raid;
@@ -277,6 +264,14 @@ constexpr std::array<SlotIcon,kUiComponentSlotCount> mountIcons{{
 
 void App::renderWeaponComponents() {
     refreshWeaponComponents();
+    if (gunPresets_.active()) {
+        if (componentWeapon_ && !componentRows_.carriedOnly) {
+            gunPresets_.draw(renderer_,uiTextRenderer_,uiPointerInside_
+                ? std::optional{SDL_FPoint{componentPointer_.x,componentPointer_.y}} : std::nullopt);
+            return;
+        }
+        gunPresets_={};
+    }
     const auto &profile = gameSession_.profile();
     const auto &content = publishedContentRegistry();
     const auto language = uiTextRenderer_.language();
@@ -532,6 +527,8 @@ void App::renderWeaponComponents() {
     fill({0,670,1280,50},{17,20,23,255});
     text({34,680,360,29},inventoryWeaponComponentsOpen_ ? (en ? "Esc   Back to inventory" : "Esc   返回背包") : "Esc",14,muted);
 
+    if (weapon && componentRows_.current && !componentRows_.carriedOnly)
+        text({436,680,404,29},en ? "P   Gunsmith presets" : "P   改枪台 · 配装预设",14,accent);
     const auto weaponName=weapon && componentRows_.current
         ? compactUiItemName(content.item(weapon->definitionId),language) : std::string{};
     if (weaponComponentsOpen_ && !inventoryWeaponComponentsOpen_) {
