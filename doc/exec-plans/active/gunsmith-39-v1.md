@@ -19,3 +19,6 @@
 
 
 联合验收通过，用户要求双平台 CI 通过后合并。39枪 v1.3 联合人验通过。提交钩子要求修正离线生成器格式和类型注解，已验证三份输出字节相同，程序、资源、入口不变。 原始测试与产物等价验证见 publish13-resume/catalog-fix。交付重验见 publish13-fixed。
+
+
+PR #253 Ubuntu GCC 11 编译遇到常量求值循环上限，改用数组实际长度构造 string_view。仅编译兼容，原验收包和入口不变。 失败日志见 publish13-fixed/ubuntu-full.txt，生成字面量逐字节对照和完整注册 CTest 见 publish13-gcc。

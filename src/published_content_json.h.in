@@ -2,5 +2,8 @@
 
 #include <string_view>
 
-inline constexpr std::string_view kPublishedContentJson =
+// Supply the byte count directly so GCC need not scan the whole catalog at compile time.
+inline constexpr char kPublishedContentBytes[] =
     @RAIDLINE_PUBLISHED_CONTENT_LITERALS@;
+inline constexpr std::string_view kPublishedContentJson{kPublishedContentBytes,
+                                                        sizeof(kPublishedContentBytes) - 1};
